@@ -109,7 +109,12 @@ export function ProfilesClient({ brand, origin, env, profiles, connectors, apiIn
                       return (
                         <article key={p.id} className="min-w-0 rounded-md border border-border bg-surface p-3 shadow-card">
                           <div className="flex items-start gap-3 border-b border-border pb-3">
-                            <KAvatar name={p.name} />
+                            <span className="relative shrink-0">
+                              <KAvatar name={p.name} src={p.avatar} />
+                              <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-full border border-border bg-surface" title={s.name}>
+                                <NetworkIcon kind={p.kind} className="h-2.5 w-2.5" />
+                              </span>
+                            </span>
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-[13.5px] font-semibold text-text" title={p.name}>{p.name}</div>
                               <div className="truncate text-[12.5px] text-text-2" title={p.handle}>{p.handle || "n/a"}</div>

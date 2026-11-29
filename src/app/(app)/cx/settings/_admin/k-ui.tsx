@@ -89,8 +89,10 @@ export function ColorDialog({ open, title, value, onClose, onSave, busy, error }
 
 /** Initials avatar (or an image when given). */
 export function KAvatar({ name, src, className }: { name: string; src?: string | null; className?: string }) {
+  const [failed, setFailed] = useState(false);
   const initials = (name || "?").replace(/^[@#]/, "").split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
-  if (src) return <img src={src} alt="" className={cn("h-9 w-9 shrink-0 rounded-full object-cover", className)} />;
+  // Fall back to initials if the remote photo fails to load (Facebook/Instagram picture URLs can expire).
+  if (src && !failed) return <img src={src} alt="" onError={() => setFailed(true)} className={cn("h-9 w-9 shrink-0 rounded-full object-cover", className)} />;
   return <span aria-hidden className={cn("inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[12.5px] font-semibold text-link", className)}>{initials}</span>;
 }
 

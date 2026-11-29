@@ -1,6 +1,6 @@
 import { query } from "@/lib/db";
 import { AppError } from "@/lib/domain";
-import { colorFor, isHexColor, profileHandle } from "./pure/settings";
+import { colorFor, isHexColor, profileAvatar, profileHandle } from "./pure/settings";
 import { iso } from "./util";
 
 /**
@@ -14,6 +14,7 @@ export type Profile = {
   name: string;
   handle: string;
   config: Record<string, any>;
+  avatar: string | null;
   status: "active" | "paused" | "error";
   last_error: string | null;
   last_synced_at: string | null;
@@ -27,7 +28,7 @@ export type Profile = {
 };
 
 export async function listProfiles(projectId: string): Promise<Profile[]> {
-  const rows = await query<Omit<Profile, "handle"> & { color: string | null }>(
+  const rows = await query<Omit<Profile, "handle" | "avatar"> & { color: string | null }>(
     `SELECT ch.id,ch.kind,ch.name,ch.config,ch.status,ch.last_error,ch.last_synced_at,ch.created_at,(ch.secret_enc IS NOT NULL) AS has_secret,
             m.color, m.created_by, COALESCE(NULLIF(u.name,''),u.email) AS creator,
             (SELECT count(*)::int FROM cx_tickets t WHERE t.channel_id=ch.id) AS tickets,
@@ -36,7 +37,7 @@ export async function listProfiles(projectId: string): Promise<Profile[]> {
       WHERE ch.project_id=$1 ORDER BY ch.created_at`,
     [projectId],
   );
-  return rows.map((r) => ({ ...r, color: isHexColor(r.color) ? r.color : colorFor(r.id), handle: profileHandle(r.kind, r.config ?? {}), last_synced_at: iso(r.last_synced_at), created_at: iso(r.created_at)! }));
+  return rows.map((r) => ({ ...r, color: isHexColor(r.color) ? r.color : colorFor(r.id), handle: profileHandle(r.kind, r.config ?? {}), avatar: profileAvatar(r.kind, r.config ?? {}), last_synced_at: iso(r.last_synced_at), created_at: iso(r.created_at)! }));
 }
 
 /** Record who added a profile (first writer wins) and optionally its color. */

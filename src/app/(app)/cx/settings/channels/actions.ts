@@ -103,6 +103,16 @@ export async function saveChannelAction(brand: string, kind: "livechat" | "webfo
       const { setChannelResult } = await import("@/lib/cx/inbox/channels");
       await subscribePage(String(clean.accountId), secret).then(() => setChannelResult(id!, null), (e) => setChannelResult(id!, `Webhook subscription: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300)));
     }
+    if (kind === "instagram" && secret) {
+      // Cache the Instagram profile photo for the card (IG has no public-by-id picture URL). Best-effort.
+      try {
+        const { graph } = await import("@/lib/cx/inbox/social");
+        const r = await graph(`${String(clean.accountId)}?fields=profile_picture_url`, secret);
+        if (typeof r.profile_picture_url === "string" && r.profile_picture_url) await updateChannel(brand, id, { config: { avatar: r.profile_picture_url } });
+      } catch {
+        /* leave the initials avatar */
+      }
+    }
     done();
     return { ok: true, data: id };
   } catch (e) {

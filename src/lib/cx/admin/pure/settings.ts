@@ -71,6 +71,19 @@ export function profileHandle(kind: string, config: Record<string, unknown>): st
   return s(config.label) || s(config.accountId);
 }
 
+/**
+ * Card photo for a connected profile. Facebook uses its stable, public Page picture (no token, always
+ * current); other networks use a photo URL cached in config (e.g. Instagram's profile_picture_url,
+ * fetched on connect). Null falls back to initials.
+ */
+export function profileAvatar(kind: string, config: Record<string, unknown>): string | null {
+  const cached = typeof config.avatar === "string" && /^https?:\/\//.test(config.avatar) ? config.avatar : null;
+  if (cached) return cached;
+  const id = typeof config.accountId === "string" ? config.accountId : typeof config.accountId === "number" ? String(config.accountId) : "";
+  if (kind === "facebook" && id) return `https://graph.facebook.com/${encodeURIComponent(id)}/picture?type=square`;
+  return null;
+}
+
 // ---------------------------------------------------------------- clusters
 
 export type ClusterInput = { name: string; description?: string; channelIds: string[]; topicIds: string[]; sources?: string[]; isDefault?: boolean; color?: string };
