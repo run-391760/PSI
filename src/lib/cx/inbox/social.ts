@@ -179,6 +179,36 @@ export async function pollInstagramTags(projectId: string) {
 }
 
 /** Subscribe the app to a Page's webhook fields (messages, comments/posts, mentions). */
+/**
+ * Cache Instagram profile photos for the brand's active IG channels. Instagram has no public-by-id
+ * picture URL and its CDN links expire, so we fetch `profile_picture_url` with each channel's token and
+ * store it in config. Runs on the 5-minute inbox chain; only refetches when the photo is missing or
+ * older than three days, a few profiles per run — so it backfills existing profiles and keeps them fresh.
+ */
+export async function refreshMetaAvatars(projectId: string) {
+  const stale = new Date(Date.now() - 3 * 86_400_000).toISOString();
+  const rows = await query<{ id: string; config: Obj | null; secret_enc: string | null; project_id: string }>(
+    `SELECT id, config, secret_enc, project_id FROM cx_channels
+      WHERE project_id=$1 AND kind='instagram' AND status<>'paused'
+        AND (config->>'avatar' IS NULL OR COALESCE(config->>'avatarAt','') < $2)
+      ORDER BY (config->>'avatar') NULLS FIRST LIMIT 20`,
+    [projectId, stale],
+  );
+  for (const ch of rows) {
+    const accountId = ch.config?.accountId;
+    if (!accountId) continue;
+    const token = await metaToken(ch, "instagram").catch(() => null);
+    if (!token) continue;
+    try {
+      const r = await graph(`${encodeURIComponent(String(accountId))}?fields=profile_picture_url`, token);
+      const url = typeof r.profile_picture_url === "string" && r.profile_picture_url ? r.profile_picture_url : null;
+      if (url) await query("UPDATE cx_channels SET config = config || $2::jsonb WHERE id=$1", [ch.id, JSON.stringify({ avatar: url, avatarAt: new Date().toISOString() })]);
+    } catch {
+      /* token/permission issue: leave the initials avatar */
+    }
+  }
+}
+
 export async function subscribePage(pageId: string, token: string) {
   await graph(`${pageId}/subscribed_apps`, token, { subscribed_fields: "messages,feed,mention,ratings" });
 }
