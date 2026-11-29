@@ -121,19 +121,27 @@ export function DrillDrawer({ brand, spec, onClose }: { brand: string; spec: Dri
       router.push(ticketHref(brand, r.data.id));
     });
 
-  /** Delete a Facebook / Instagram comment ticket's comment on the platform; the ticket stays in the inbox. */
-  const deleteComment = (i: DrillItem) =>
-    start(async () => {
-      if (!i.ticketId) return;
-      const net = i.network === "instagram" ? "Instagram" : "Facebook";
-      const ok = await confirm({ title: `Delete this comment on ${net}?`, description: `The comment by ${i.author} is removed from ${net} for everyone. Ticket #${i.ticketNumber ?? ""} stays in the inbox, marked deleted. This can't be undone.`, tone: "danger" });
-      if (!ok) return;
-      setBusy(i.key);
-      const r = await drillDeleteCommentAction(brand, i.ticketId);
-      setBusy(null);
-      if (!r.ok) return setError(r.error);
-      setDeleted((d) => new Set(d).add(i.key));
+  /** Delete a Facebook / Instagram comment ticket's comment on the platform; the ticket stays in the inbox.
+   *  Runs the confirm directly (not inside a transition, which could swallow the dialog) and surfaces any
+   *  reason it can't proceed instead of failing silently. */
+  const deleteComment = async (i: DrillItem) => {
+    if (!i.ticketId) {
+      setError("This comment isn't linked to a ticket yet, so it can't be deleted from here. Open it in the inbox and delete it there.");
+      return;
+    }
+    const net = i.network === "instagram" ? "Instagram" : "Facebook";
+    const ok = await confirm({
+      title: `Delete this comment on ${net}?`,
+      description: `The comment by ${i.author} is removed from ${net} for everyone. Ticket #${i.ticketNumber ?? ""} stays in the inbox, marked deleted. This can't be undone.`,
+      tone: "danger",
     });
+    if (!ok) return;
+    setBusy(i.key);
+    const r = await drillDeleteCommentAction(brand, i.ticketId);
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    setDeleted((d) => new Set(d).add(i.key));
+  };
 
   const win = spec ? drillWindow(spec) : null;
   return (
