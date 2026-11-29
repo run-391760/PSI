@@ -7,6 +7,7 @@ import { dateLabel, money } from "@/lib/format";
 import { monthlySpend } from "@/lib/providers/dataforseo";
 import { globalBudgetUsd, integrations, maxMonthlyUsd, systemInfo } from "@/lib/reports/platform";
 import { credentialStatus } from "@/lib/integrations/registry";
+import { appConfiguredNames } from "@/lib/integrations/app-credentials";
 import { AccountSummary } from "@/components/settings/account-summary";
 import { ApiKeyMap } from "@/components/settings/api-key-map";
 import { BudgetForm, DeleteAccount, PasswordForm, ProfileForm, SignOutOthers, ThemeSelector } from "@/components/settings/account-forms";
@@ -146,8 +147,9 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   );
 }
 
-function Integrations() {
+async function Integrations() {
   const list = integrations();
+  const appKeys = await appConfiguredNames();
   const sys = systemInfo();
   const missing = list.flatMap((i) => i.envVars.filter((v) => !v.set && (v.required || i.status === "not-configured")).map((v) => ({ ...v, provider: i.name })));
   const snippet = [
@@ -159,7 +161,7 @@ function Integrations() {
       <Card id="api-keys">
         <CardHeader title="API keys & where they're used" description="Every key the SEO and CX workspaces read, whether it is set, and each feature it powers." />
         <CardBody>
-          <ApiKeyMap status={credentialStatus()} workspace="SEO" />
+          <ApiKeyMap status={credentialStatus(appKeys)} workspace="SEO" />
         </CardBody>
       </Card>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">

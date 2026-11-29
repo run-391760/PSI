@@ -1,3 +1,4 @@
+import { isConfigurable } from "./app-credentials";
 import { channelAvailable } from "@/lib/cx/providers";
 import { googleConfigured, oauthConfigured, serviceAccount } from "@/lib/google/oauth";
 import { liveEngine } from "@/lib/providers/ai-engines";
@@ -603,9 +604,10 @@ export type CredentialStatus = {
   /** Not configured, but a default applies (no action needed). */
   unsetOk: boolean;
   statusLabel: string;
-  /** Each alternative with whether each variable is set (names only). */
-  env: { name: string; set: boolean }[][];
-  optional: { name: string; set: boolean }[];
+  /** Each alternative with whether each variable is set (names only). `configurable`: can be set in-app;
+   *  `app`: currently provided by an in-app value rather than the server env. */
+  env: { name: string; set: boolean; configurable: boolean; app: boolean }[][];
+  optional: { name: string; set: boolean; configurable: boolean; app: boolean }[];
   hint: string | null;
   savedAt: Credential["savedAt"] | null;
   powers: Power[];
@@ -614,7 +616,8 @@ export type CredentialStatus = {
 };
 
 /** Configured flags for every credential. Never returns secret values. */
-export function credentialStatus(): { llm: boolean; llmLabel: string | null; items: CredentialStatus[] } {
+export function credentialStatus(appNames: Set<string> = new Set()): { llm: boolean; llmLabel: string | null; items: CredentialStatus[] } {
+  const v = (name: string) => ({ name, set: isSet(name), configurable: isConfigurable(name), app: appNames.has(name) });
   const items = CREDENTIALS.map((c): CredentialStatus => {
     const on = c.configured ? c.configured() : null;
     const detail = on && c.detail ? c.detail() : null;
@@ -627,8 +630,8 @@ export function credentialStatus(): { llm: boolean; llmLabel: string | null; ite
       configured: on,
       unsetOk: on === false && (c.unsetOk ? c.unsetOk() : !!c.unsetNote),
       statusLabel: on == null ? `Saved in ${c.savedAt?.workspace ?? "CX"} settings` : on ? (detail ? `Configured · ${detail}` : "Configured") : c.kind === "free" ? "Off" : "Not set",
-      env: c.env.map((g) => g.map((name) => ({ name, set: isSet(name) }))),
-      optional: (c.optional ?? []).map((name) => ({ name, set: isSet(name) })),
+      env: c.env.map((g) => g.map(v)),
+      optional: (c.optional ?? []).map(v),
       hint: on && c.hint ? c.hint() : !on && on !== null ? (c.unsetNote ?? null) : null,
       savedAt: c.savedAt ?? null,
       powers: c.powers,

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import type { CredentialStatus, Workspace } from "@/lib/integrations/registry";
 import { Badge } from "@/components/ui/badge";
+import { ConfigureKey } from "@/components/settings/configure-key";
 import { cn } from "@/lib/utils";
 
 type Status = { llm: boolean; llmLabel: string | null; items: CredentialStatus[] };
@@ -68,7 +69,7 @@ export function ApiKeyMap({ status, workspace = "SEO", brandId, className }: { s
         ) : null,
       )}
       <p className="flex items-start gap-1.5 text-[12px] text-text-3">
-        <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Server keys are environment variables read on the server; restart after changing them. Values are never shown.
+        <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Keys with a <span className="font-medium text-text">Configure</span> button can be set here — saved encrypted and applied immediately, no restart or redeploy. Other server variables are read from the environment; values are never shown.
       </p>
     </div>
   );
@@ -113,6 +114,7 @@ function Row({ c, href, order }: { c: CredentialStatus; href: (h: string, w: Wor
                       {v.name}
                       {v.set && <span className="ml-1 text-good-ink">✓</span>}
                     </code>
+                    {v.configurable && <ConfigureKey name={v.name} app={v.app} set={v.set} />}
                   </Fragment>
                 ))}
               </Fragment>
@@ -123,10 +125,13 @@ function Row({ c, href, order }: { c: CredentialStatus; href: (h: string, w: Wor
           <p>
             <span className="text-text-3">Optional: </span>
             {c.optional.map((v) => (
-              <code key={v.name} className={cn(code, "mr-1 inline-block")}>
-                {v.name}
-                {v.set && <span className="ml-1 text-good-ink">✓</span>}
-              </code>
+              <Fragment key={v.name}>
+                <code className={cn(code, "mr-1 inline-block")}>
+                  {v.name}
+                  {v.set && <span className="ml-1 text-good-ink">✓</span>}
+                </code>
+                {v.configurable && <ConfigureKey name={v.name} app={v.app} set={v.set} />}
+              </Fragment>
             ))}
           </p>
         )}

@@ -1,0 +1,85 @@
+import "server-only";
+import { query } from "@/lib/db";
+import { decryptSecret, encryptSecret } from "@/lib/secrets";
+
+/**
+ * Server-wide API keys configured in the app (Settings → Integrated Apps) instead of the VM env.
+ *
+ * Stored encrypted in `app_credentials` (AES-256-GCM, APP_SECRET) and OVERLAID onto `process.env` at
+ * boot and on every save. Because every reader already reads `process.env` — the registry's `isSet()`,
+ * all `src/lib/providers/*`, and each credential's `configured()` — nothing else has to change, and a
+ * key can be added, rotated or removed with no developer, no VM access and no redeploy. Values are
+ * never returned to the client (the settings UI is write-only).
+ */
+
+/** The env vars that may be set from the app: provider keys + their model/tuning vars. */
+export const CONFIGURABLE = new Set<string>([
+  "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL",
+  "OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_IMAGE_MODEL",
+  "GEMINI_API_KEY", "GEMINI_MODEL",
+  "SARVAM_API_KEY", "SARVAM_MODEL",
+  "PERPLEXITY_API_KEY", "PERPLEXITY_MODEL", "PERPLEXITY_PRESET",
+  "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD",
+  "PAGESPEED_API_KEY",
+]);
+
+export const isConfigurable = (name: string) => CONFIGURABLE.has(name);
+
+let loaded = false;
+let appNames = new Set<string>();
+
+/**
+ * Decrypt every stored credential and overlay it onto `process.env`. Idempotent; called at boot
+ * (instrumentation.ts) and after each write. A value that cannot be decrypted (APP_SECRET changed)
+ * is skipped, leaving the env as it was.
+ */
+export async function loadAppCredentials(): Promise<void> {
+  try {
+    const rows = await query<{ name: string; secret_enc: string }>("SELECT name, secret_enc FROM app_credentials");
+    const names = new Set<string>();
+    for (const r of rows) {
+      if (!CONFIGURABLE.has(r.name)) continue;
+      try {
+        process.env[r.name] = decryptSecret(r.secret_enc);
+        names.add(r.name);
+      } catch {
+        /* un-decryptable (APP_SECRET changed): keep the existing env value */
+      }
+    }
+    appNames = names;
+    loaded = true;
+  } catch {
+    /* table missing / DB not ready yet: env-only until the next load */
+  }
+}
+
+/** Names currently provided by the app DB (vs the VM env). Loads once if it has not run yet. */
+export async function appConfiguredNames(): Promise<Set<string>> {
+  if (!loaded) await loadAppCredentials();
+  return new Set(appNames);
+}
+
+/** Encrypt, store and overlay a key so it takes effect immediately and survives restarts. */
+export async function setAppCredential(name: string, value: string, userId: string): Promise<void> {
+  if (!CONFIGURABLE.has(name)) throw new Error("That key cannot be configured in the app.");
+  const v = value.trim();
+  if (!v) throw new Error("Enter a value.");
+  const enc = encryptSecret(v);
+  await query(
+    `INSERT INTO app_credentials(name, secret_enc, updated_by, updated_at) VALUES($1,$2,$3,now())
+     ON CONFLICT(name) DO UPDATE SET secret_enc=$2, updated_by=$3, updated_at=now()`,
+    [name, enc, userId],
+  );
+  process.env[name] = v;
+  appNames.add(name);
+}
+
+/**
+ * Remove an app-configured key. If the same variable was also set in the VM env, that value returns
+ * only after the next restart (the live overlay is cleared now).
+ */
+export async function clearAppCredential(name: string): Promise<void> {
+  await query("DELETE FROM app_credentials WHERE name=$1", [name]);
+  delete process.env[name];
+  appNames.delete(name);
+}

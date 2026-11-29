@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { query } from "@/lib/db";
 import { CHANNELS } from "@/lib/cx/channels";
 import { credentialStatus } from "@/lib/integrations/registry";
+import { appConfiguredNames } from "@/lib/integrations/app-credentials";
 import { networkName } from "@/lib/cx/admin/pure/settings";
 import { settingsPage, SettingsHeader } from "../_admin/settings-page";
 
@@ -30,6 +31,7 @@ const more = (href: string, label: string) => <Link href={href} className="inlin
 /** Integrated Apps: what this brand has connected (profiles, publishing accounts, API tokens, webhooks, external APIs) and every server API key with the features it powers. */
 export default async function IntegrationsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { el, ctx } = await settingsPage(await searchParams, { title: "Integrated Apps", path: "/cx/settings/integrations", perm: null });
+  const appKeys = await appConfiguredNames();
   if (!ctx) return el;
   const id = ctx.brand.id;
   const [channels, pub, tokens, hooks, apis, alertsInt] = await Promise.all([
@@ -88,7 +90,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         <div className="xl:col-span-2">
           <Block icon={<KeyRound className="h-4 w-4 text-text-2" />} title="API keys & where they're used" action={more("/settings?tab=integrations", "SEO Settings")}>
             <p className="mb-3 text-[12.5px] text-text-2">Server keys are set by your administrator and shared by the SEO and CX workspaces. Keys that CX uses come first.</p>
-            <ApiKeyMap status={credentialStatus()} workspace="CX" brandId={id} />
+            <ApiKeyMap status={credentialStatus(appKeys)} workspace="CX" brandId={id} />
           </Block>
         </div>
       </div>

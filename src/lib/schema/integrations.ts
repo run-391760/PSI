@@ -23,4 +23,12 @@ CREATE TABLE IF NOT EXISTS project_google (
   ga4_property_name text,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+-- Server-wide API keys configured in-app (Settings → Integrated Apps) instead of the VM env.
+-- Overlaid onto process.env at boot so every existing reader works unchanged. Encrypted with APP_SECRET.
+CREATE TABLE IF NOT EXISTS app_credentials (
+  name text PRIMARY KEY,
+  secret_enc text NOT NULL,
+  updated_by text,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
 `;
