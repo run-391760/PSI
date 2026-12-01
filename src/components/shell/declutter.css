@@ -15,11 +15,11 @@
   --spacing: 0.2rem;
 }
 [data-density="compact"] main table {
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 [data-density="compact"] main h1 {
-  font-size: 19px;
+  font-size: 20px;
 }
 [data-density="compact"] main section > header h2 {
-  font-size: 13.5px;
+  font-size: 14.5px;
 }

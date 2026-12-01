@@ -17,16 +17,20 @@ export function useNow(ms = 30_000) {
 }
 
 /** Relative time ("2 hours ago"), or the absolute date when the user turned on "Normal date". */
-export function Ago({ iso, className, absolute }: { iso: string | null; className?: string; absolute?: boolean }) {
+export function Ago({ iso, className, absolute, href }: { iso: string | null; className?: string; absolute?: boolean; href?: string | null }) {
   useNow();
   const ctxAbs = useContext(PrefsContext).prefs.absoluteDates;
   const abs = absolute ?? ctxAbs;
   if (!iso) return <span className={className}>n/a</span>;
-  return (
-    <time dateTime={iso} title={abs ? timeAgo(iso) : dateTimeLabel(iso)} className={className} suppressHydrationWarning>
+  const linked = !!href && /^https?:\/\//i.test(href);
+  const time = (
+    <time dateTime={iso} title={linked ? `Open original post or comment · ${dateTimeLabel(iso)}` : abs ? timeAgo(iso) : dateTimeLabel(iso)} className={cn(className, linked && "text-link underline decoration-link/30 underline-offset-2")} suppressHydrationWarning>
       {abs ? dateTimeLabel(iso) : timeAgo(iso)}
     </time>
   );
+  return linked ? (
+    <a href={href} target="_blank" rel="noopener noreferrer" title="Open original post or comment" className="shrink-0 rounded-sm hover:text-link hover:underline hover:[&_time]:text-link focus-visible:underline" data-ui="source-date">{time}</a>
+  ) : time;
 }
 
 /** Compact SLA indicator for the list: the most urgent running/breached clock. */

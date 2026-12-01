@@ -85,7 +85,7 @@ export function SensorChart({ data, height = 280, defaultRange = "30d", personal
                 fill="var(--text-3)"
                 fillOpacity={0.09}
                 strokeOpacity={0}
-                label={long ? undefined : { value: `${u.name} (reference)`, position: "insideTopLeft", fill: "var(--text-3)", fontSize: 10 }}
+                label={long ? undefined : { value: `${u.name} (reference)`, position: "insideTopLeft", fill: "var(--text-3)", fontSize: 11 }}
               />
             ))}
             <Tooltip content={<SensorTooltip />} cursor={{ fill: "var(--surface-3)", opacity: 0.6 }} />

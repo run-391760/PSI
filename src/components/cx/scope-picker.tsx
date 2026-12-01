@@ -3,7 +3,7 @@
 import { ChevronDown, GitBranch, MessageCircle, Search, Share2, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { EMPTY_SCOPE, filterOptions, normalizeScope, scopeFromParams, scopeNames, withScopeParam, type ScopeOptions, type ScopeSection, type ScopeValue } from "@/lib/cx/ops/scope-model";
+import { EMPTY_SCOPE, filterOptions, isEmptyScope, normalizeScope, sameScope, scopeFromParams, scopeNames, withScopeParam, type ScopeOptions, type ScopeSection, type ScopeValue } from "@/lib/cx/ops/scope-model";
 import { cn } from "@/lib/utils";
 import { NetworkIcon } from "./network-icon";
 
@@ -68,14 +68,14 @@ export function ScopePicker({
 
   const toggleOpen = () => {
     if (!open) {
-      setDraft(current);
+      setDraft(isEmptyScope(current) ? allIds : current);
       setQ("");
     }
     setOpen(!open);
   };
 
   const save = () => {
-    const next = normalizeScope(draft);
+    const next = sameScope(draft, allIds) ? EMPTY_SCOPE : normalizeScope(draft);
     setOpen(false);
     onChange?.(next);
     if (sync) {

@@ -112,6 +112,14 @@ test("parseStreamFilters validates and normalises the query string", () => {
   assert.equal(s.moreFilterCount({ sentiment: "positive", attach: true, kind: "message" }), 3);
 });
 
+test("stream dates default to a week while preserving custom and all-time filters", () => {
+  const now = new Date(2026, 11, 1, 12);
+  assert.deepEqual(s.streamDateRange(undefined, undefined, now), { from: "2026-11-25", to: "2026-12-01" });
+  assert.deepEqual(s.streamDateRange("2026-10-01", "2026-10-31", now), { from: "2026-10-01", to: "2026-10-31" });
+  assert.deepEqual(s.streamDateRange("all", undefined, now), { from: undefined, to: undefined });
+  assert.deepEqual(s.streamDateRange(undefined, "2026-10-31", now), { from: undefined, to: "2026-10-31" });
+});
+
 test("patchQuery, toggleListValue, presets", () => {
   assert.equal(s.patchQuery("brand=b&page=4&media=news", { media: null }), "?brand=b");
   assert.equal(s.patchQuery("brand=b", { page: "2" }), "?brand=b&page=2");

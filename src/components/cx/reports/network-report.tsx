@@ -80,7 +80,7 @@ export async function NetworkReport({ network: NET, searchParams }: { network: N
               ]}
             />
             {p.history.length >= 2 ? (
-              <TrendChart data={p.history} xKey="key" xFormat="day" series={[{ key: "followers", label: "Followers" }]} height={170} yFormat="compact" />
+              <TrendChart appearance="soft" data={p.history} xKey="key" xFormat="day" series={[{ key: "followers", label: "Followers" }]} height={170} yFormat="compact" />
             ) : (
               <p className="text-[12px] text-text-3">Follower history builds from daily snapshots taken when Social analytics or this report loads{p.history[0] ? ` (first snapshot ${dateLabel(p.history[0].key)})` : ""}.</p>
             )}

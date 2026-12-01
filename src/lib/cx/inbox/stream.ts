@@ -7,6 +7,7 @@
  * - text segments for card bodies (links, #hashtags, @handles) and the READ MORE clamp rule
  * - mapping of ticket / message / mention / bookmark rows to one card shape (`CardItem`)
  */
+import { publicLink } from "./links";
 import { linkSegments, toPlainText } from "./model";
 import { isPublicMedia, mediaNetwork, parseMediaParam } from "@/lib/cx/ops/model";
 
@@ -80,9 +81,16 @@ export function matchPreset(from?: string, to?: string, now = new Date()) {
   return DATE_PRESETS.find(([id]) => { const p = presetRange(id, now); return p?.from === from && p?.to === to; })?.[0] ?? "custom";
 }
 
-export function parseStreamFilters(sp: SearchParams): StreamFilters {
-  let from = parseDate(str(sp, "from")), to = parseDate(str(sp, "to"));
+/** Missing dates use the last week; ?from=all explicitly keeps the full history available. */
+export function streamDateRange(fromValue?: string | null, toValue?: string | null, now = new Date()) {
+  let from = parseDate(fromValue), to = parseDate(toValue);
+  if (!from && !to && fromValue !== "all") ({ from, to } = presetRange("7", now)!);
   if (from && to && from > to) [from, to] = [to, from];
+  return { from, to };
+}
+
+export function parseStreamFilters(sp: SearchParams): StreamFilters {
+  const { from, to } = streamDateRange(str(sp, "from"), str(sp, "to"));
   const sort = str(sp, "sort") ?? "latest";
   const sentiment = str(sp, "sentiment")?.toLowerCase();
   const priority = str(sp, "priority")?.toLowerCase();
@@ -215,6 +223,7 @@ export type TicketCardRow = {
   crm_status: string; media_type: string; first_body: string | null; first_at: string | null; post_key: string | null; post_url: string | null; post_tickets: number;
   bookmarked: boolean; tasks_open: number; parent_id: string | null; children: number;
   first_response_due: string | null; resolution_due: string | null; first_response_at: string | null; resolved_at: string | null;
+  external_thread_id?: string | null;
   last_attachments?: Att[] | null; first_attachments?: Att[] | null; mention_url?: string | null;
 };
 
@@ -231,7 +240,7 @@ export function ticketCard(t: TicketCardRow, extra: { queued?: CardItem["queued"
     mediaType: t.media_type, profile: t.channel_name, profileKey: profileKeyOf(t.channel_id, null, t.channel_kind), isPublic: isPublicMedia(t.media_type), direction: (t.last_direction as CardItem["direction"]) ?? null,
     status: t.crm_status, priority: t.priority, sentiment: t.sentiment, messages: t.messages,
     assigneeId: t.assignee_id, assigneeName: t.assignee_name, bookmarked: t.bookmarked, note: extra.note ?? null,
-    url: t.mention_url ?? t.post_url ?? threadLink(t.first_body), postKey: t.post_key, related: Math.max(0, (t.post_tickets ?? 0) - 1) + (t.children ?? 0),
+    url: publicLink({ threadKey: t.external_thread_id, mentionUrl: t.mention_url, postUrl: t.post_url, firstBody: t.first_body }), postKey: t.post_key, related: Math.max(0, (t.post_tickets ?? 0) - 1) + (t.children ?? 0),
     realtime: isRealtime(t.media_type), parentId: t.parent_id, tasksOpen: t.tasks_open,
     sla: { status: t.status, first_response_due: t.first_response_due, resolution_due: t.resolution_due, first_response_at: t.first_response_at, resolved_at: t.resolved_at },
     queued: extra.queued ?? null, mentionStatus: null,

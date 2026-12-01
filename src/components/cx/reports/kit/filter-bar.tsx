@@ -158,7 +158,7 @@ export function ReportFilterBar({
 }) {
   const { set, pending } = useUrlParams();
   return (
-    <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:flex xl:items-center">
+    <div data-ui="report-filters" className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:flex xl:items-center">
       {scope && <div className="min-w-0 xl:w-[30%]">{scope}</div>}
       <div className="min-w-0 xl:flex-1">
         <DateRange range={range} today={today} onChange={(r) => set({ from: r.from, to: r.to })} />

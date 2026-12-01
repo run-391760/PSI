@@ -170,7 +170,7 @@ export function formatMetric(v: number | null | undefined, f: MetricFormat) {
 }
 
 export function defaultWidget(id: string): Widget {
-  return { id, title: "Tickets created", source: "tickets", metric: "count", chart: "line", groupBy: "date", range: 30, filters: {}, size: 2 };
+  return { id, title: "Tickets created", source: "tickets", metric: "count", chart: "line", groupBy: "date", range: 7, filters: {}, size: 2 };
 }
 
 /** Dashboard templates offered when creating a dashboard. */
@@ -181,13 +181,13 @@ export const TEMPLATES: { id: string; name: string; description: string; widgets
     name: "Support performance",
     description: "Volume, response times, SLA and CSAT by channel and agent.",
     widgets: [
-      { title: "Tickets created", source: "tickets", metric: "count", chart: "kpi", groupBy: "none", range: 30, filters: {}, size: 1 },
-      { title: "Avg first response", source: "tickets", metric: "frt", chart: "kpi", groupBy: "none", range: 30, filters: {}, size: 1 },
-      { title: "SLA compliance", source: "tickets", metric: "sla", chart: "kpi", groupBy: "none", range: 30, filters: {}, size: 1 },
-      { title: "Tickets per day", source: "tickets", metric: "count", chart: "line", groupBy: "date", range: 30, filters: {}, size: 2 },
-      { title: "Tickets by channel", source: "tickets", metric: "count", chart: "donut", groupBy: "channel", range: 30, filters: {}, size: 1 },
-      { title: "Solved by agent", source: "tickets", metric: "solved", chart: "bar", groupBy: "agent", range: 30, filters: {}, size: 2 },
-      { title: "Tickets by intent", source: "tickets", metric: "count", chart: "table", groupBy: "intent", range: 30, filters: {}, size: 1 },
+      { title: "Tickets created", source: "tickets", metric: "count", chart: "kpi", groupBy: "none", range: 7, filters: {}, size: 1 },
+      { title: "Avg first response", source: "tickets", metric: "frt", chart: "kpi", groupBy: "none", range: 7, filters: {}, size: 1 },
+      { title: "SLA compliance", source: "tickets", metric: "sla", chart: "kpi", groupBy: "none", range: 7, filters: {}, size: 1 },
+      { title: "Tickets per day", source: "tickets", metric: "count", chart: "line", groupBy: "date", range: 7, filters: {}, size: 2 },
+      { title: "Tickets by channel", source: "tickets", metric: "count", chart: "donut", groupBy: "channel", range: 7, filters: {}, size: 1 },
+      { title: "Solved by agent", source: "tickets", metric: "solved", chart: "bar", groupBy: "agent", range: 7, filters: {}, size: 2 },
+      { title: "Tickets by intent", source: "tickets", metric: "count", chart: "table", groupBy: "intent", range: 7, filters: {}, size: 1 },
     ],
   },
   {
@@ -195,13 +195,13 @@ export const TEMPLATES: { id: string; name: string; description: string; widgets
     name: "Voice of customer",
     description: "Mentions, sentiment, NPS and CSAT trends.",
     widgets: [
-      { title: "Mentions", source: "mentions", metric: "count", chart: "kpi", groupBy: "none", range: 30, filters: {}, size: 1 },
-      { title: "Net sentiment", source: "mentions", metric: "net", chart: "kpi", groupBy: "none", range: 30, filters: {}, size: 1 },
-      { title: "NPS", source: "surveys", metric: "nps", chart: "kpi", groupBy: "none", range: 90, filters: {}, size: 1 },
-      { title: "Mentions per day", source: "mentions", metric: "count", chart: "line", groupBy: "date", range: 30, filters: {}, size: 2 },
-      { title: "Mentions by sentiment", source: "mentions", metric: "count", chart: "donut", groupBy: "sentiment", range: 30, filters: {}, size: 1 },
-      { title: "Mentions by source", source: "mentions", metric: "count", chart: "bar", groupBy: "channel", range: 30, filters: {}, size: 2 },
-      { title: "CSAT by survey", source: "surveys", metric: "csat", chart: "table", groupBy: "survey", range: 90, filters: {}, size: 1 },
+      { title: "Mentions", source: "mentions", metric: "count", chart: "kpi", groupBy: "none", range: 7, filters: {}, size: 1 },
+      { title: "Net sentiment", source: "mentions", metric: "net", chart: "kpi", groupBy: "none", range: 7, filters: {}, size: 1 },
+      { title: "NPS", source: "surveys", metric: "nps", chart: "kpi", groupBy: "none", range: 7, filters: {}, size: 1 },
+      { title: "Mentions per day", source: "mentions", metric: "count", chart: "line", groupBy: "date", range: 7, filters: {}, size: 2 },
+      { title: "Mentions by sentiment", source: "mentions", metric: "count", chart: "donut", groupBy: "sentiment", range: 7, filters: {}, size: 1 },
+      { title: "Mentions by source", source: "mentions", metric: "count", chart: "bar", groupBy: "channel", range: 7, filters: {}, size: 2 },
+      { title: "CSAT by survey", source: "surveys", metric: "csat", chart: "table", groupBy: "survey", range: 7, filters: {}, size: 1 },
     ],
   },
 ];

@@ -367,6 +367,7 @@ const TAB_LABEL: Record<CxTab, string> = { monitor: "Monitor", analytics: "Socia
 
 /** Everything searchable in the CX workspace: sidebar items (incl. hidden), panels, settings. */
 export const CX_SEARCH: { href: string; label: string; description: string; group: string }[] = [
+  { href: "/cx/notifications", label: "Notifications", description: "Your CX notifications, assignments and mentions", group: "CX" },
   ...CX_NAV.flatMap((g) => g.items.map((i) => ({ href: i.href, label: i.label, description: i.description, group: g.id === "monitor-more" ? "CX" : `${TAB_LABEL[g.tab]} · ${g.label}` }))),
   ...CX_REPORTS_PANEL.groups.flatMap((g) => g.items.map((i) => ({ href: i.href, label: i.label, description: `${g.label} report`, group: "Reports" }))),
   ...CX_SETTINGS_PANEL.groups.flatMap((g) => g.items.map((i) => ({ href: i.href, label: i.label, description: "Settings", group: "Settings" }))),

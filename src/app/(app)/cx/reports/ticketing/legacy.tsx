@@ -48,7 +48,7 @@ export async function LegacyTab({ ctx, tab, sp }: { ctx: ReportCtx; tab: "sla" |
             <CardHeader title="Agent-wise SLA breaches" description="Tickets created in the selected range" />
             <CardBody>
               {breached ? (
-                <BarChart data={rows.filter((r) => r.breached).slice(0, 15)} xKey="agent" layout="bars" stacked series={[{ key: "frBreached", label: "First response" }, { key: "resBreached", label: "Resolution" }]} height={Math.max(160, Math.min(15, rows.filter((r) => r.breached).length) * 30 + 50)} categoryWidth={130} showLegend />
+                <BarChart patterned data={rows.filter((r) => r.breached).slice(0, 15)} xKey="agent" layout="bars" stacked series={[{ key: "frBreached", label: "First response" }, { key: "resBreached", label: "Resolution" }]} height={Math.max(160, Math.min(15, rows.filter((r) => r.breached).length) * 30 + 50)} categoryWidth={130} showLegend />
               ) : (
                 <p className="py-12 text-center text-[13px] text-text-3">No breaches in this range.</p>
               )}
@@ -115,7 +115,7 @@ export async function LegacyTab({ ctx, tab, sp }: { ctx: ReportCtx; tab: "sla" |
           <CardHeader title="Daywise FRT" description="Average first response per day of ticket creation (hours)" />
           <CardBody>
             {t.daywiseFrt.some((r) => r.avg != null) ? (
-              <BarChart data={t.daywiseFrt.map((r) => ({ key: r.key, value: r.avg == null ? null : Math.round((r.avg / 3600) * 10) / 10 }))} xKey="key" xFormat="day" series={[{ key: "value", label: "Avg FRT (h)" }]} height={220} yFormat="number" />
+              <BarChart patterned data={t.daywiseFrt.map((r) => ({ key: r.key, value: r.avg == null ? null : Math.round((r.avg / 3600) * 10) / 10 }))} xKey="key" xFormat="day" series={[{ key: "value", label: "Avg FRT (h)" }]} height={220} yFormat="number" />
             ) : (
               <p className="py-12 text-center text-[13px] text-text-3">No answered tickets yet.</p>
             )}

@@ -124,7 +124,7 @@ export function WordCloudK({ words, tone = "neutral", drill, empty = "Not enough
     <div>
       <div className="flex min-h-40 flex-wrap items-center justify-center gap-x-3 gap-y-1 px-2 py-3">
         {shown.map((w, i) => (
-          <button key={w.word} type="button" onClick={() => open(w.word)} className={cn("leading-tight hover:underline", i % 3 === 0 ? "text-text" : toneCls)} style={{ fontSize: size(w.count), fontWeight: w.count >= (max + min) / 2 ? 600 : 400 }} title={`${w.count.toLocaleString("en-US")} conversations`}>
+          <button key={w.word} type="button" onClick={() => open(w.word)} className={cn("leading-tight hover:underline", i % 3 === 0 ? "text-text" : toneCls)} style={{ fontSize: size(w.count) + 1, fontWeight: w.count >= (max + min) / 2 ? 600 : 400 }} title={`${w.count.toLocaleString("en-US")} conversations`}>
             {w.word}
           </button>
         ))}

@@ -4,10 +4,11 @@ import { SlidersHorizontal, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { CX_TABS, cxTabFor } from "./cx-nav";
+import { cxTabFor } from "./cx-nav";
+import { CxLogo } from "./cx-logo";
+import { CX_TAB_LABELS } from "./cx-labels";
 import { CxSidebarNav } from "./cx-sidebar";
 import { CustomizeMenuDialog } from "./customize-menu";
-import { Logo } from "./logo";
 
 /**
  * Phones and tablets (below 1024px): the CX sidebar is desktop-only, so the header's navigation button
@@ -19,7 +20,7 @@ export function CxMenu({ open, onClose }: { open: boolean; onClose: () => void }
   const tab = cxTabFor(pathname);
   const [customizing, setCustomizing] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
-  const tabLabel = CX_TABS.find((t) => t.id === tab)?.label ?? "Monitor";
+  const tabLabel = CX_TAB_LABELS[tab];
 
   useEffect(() => onClose(), [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -45,10 +46,7 @@ export function CxMenu({ open, onClose }: { open: boolean; onClose: () => void }
         )}
       >
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-white/5 bg-[var(--cx-header)] px-4 text-white">
-          <Logo size={24} />
-          <span className="text-[14px] font-semibold tracking-wide uppercase">
-            Nerve <span className="text-[#a99dff]">Signal</span>
-          </span>
+          <CxLogo />
           <button type="button" onClick={onClose} className="ml-auto rounded p-1.5 text-[var(--cx-header-muted)] hover:bg-white/10 hover:text-white" aria-label="Close navigation">
             <X className="h-4 w-4" />
           </button>

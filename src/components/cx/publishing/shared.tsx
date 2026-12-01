@@ -1,3 +1,4 @@
+import { NetworkIcon } from "@/components/cx/network-icon";
 import { Send } from "lucide-react";
 import { Page, PageHeader } from "@/components/shell/page";
 import { NewProjectButton } from "@/components/projects/project-form";
@@ -41,14 +42,11 @@ export function PubNav({ brandId, pending }: { brandId: string; pending?: number
   );
 }
 
-const MARK: Record<string, string> = { facebook: "f", instagram: "IG", linkedin: "in", x: "X", youtube: "YT", threads: "@", gbp: "G" };
-
-/** Neutral channel mark (no third-party logos). */
 export function ChannelChip({ kind, className, withName }: { kind: string; className?: string; withName?: boolean }) {
   const name = pubChannel(kind)?.name ?? kind;
   return (
     <span className={cn("inline-flex items-center gap-1 text-[12px] text-text-2", className)} title={name}>
-      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-border-strong bg-surface-2 px-1 text-[10px] font-bold text-text">{MARK[kind] ?? kind.slice(0, 2)}</span>
+      <NetworkIcon kind={kind} className="h-5 w-5" />
       {withName && name}
     </span>
   );

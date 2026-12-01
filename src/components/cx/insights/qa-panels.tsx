@@ -26,7 +26,7 @@ export function SamplePanel({ brand, scorecards, agents, channels }: { brand: st
   const router = useRouter();
   const [card, setCard] = useState(scorecards[0]?.id ?? "");
   const [count, setCount] = useState(5);
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState(7);
   const [agent, setAgent] = useState("");
   const [channel, setChannel] = useState("");
   const [msg, setMsg] = useState<{ tone: "good" | "warning" | "critical"; text: string } | null>(null);

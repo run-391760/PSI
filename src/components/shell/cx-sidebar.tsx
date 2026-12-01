@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronsLeft, ChevronsRight, LayoutGrid, SlidersHorizontal } from "lucide-react";
+import { ChartNoAxesCombined, ChevronsLeft, ChevronsRight, CircleCheckBig, Clock4, LayoutGrid, ListChecks, MessagesSquare, Radar, SlidersHorizontal, Workflow } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -8,8 +8,20 @@ import { applyNavPrefs, PINNED_GROUP_ID } from "@/lib/cx/ui/prefs-logic";
 import { cn } from "@/lib/utils";
 import { cxSavedDashboardsAction } from "./cx-nav-actions";
 import { CX_NAV, cxTabFor, keepParams, pickActive, type CxNavItem, type CxTab } from "./cx-nav";
+import { cxLabel } from "./cx-labels";
 import { CustomizeMenuDialog } from "./customize-menu";
 import { useUiPrefs } from "./ui-prefs";
+
+const NAV_ICONS: Record<string, CxNavItem["icon"]> = {
+  "/cx/inbox": MessagesSquare,
+  "/cx/inbox/queued": Clock4,
+  "/cx/listening/platforms": Radar,
+  "/cx/settings": SlidersHorizontal,
+  "/cx/reports": ChartNoAxesCombined,
+  "/cx/tasks?view=mine": CircleCheckBig,
+  "/cx/tasks?view=all": ListChecks,
+  "/cx/ab-testing": Workflow,
+};
 
 type Group = { id: string; label: string; items: CxNavItem[] };
 
@@ -74,29 +86,29 @@ export function CxSidebarNav({ onNavigate, rail }: { onNavigate?: () => void; ra
     <nav ref={ref} className="nav-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-2" onMouseLeave={() => setTip(null)}>
       {groups.map((g, gi) => (
         <div key={g.id} className="mb-2">
-          {g.label && <div className="cx-rail-hide px-5 pt-3 pb-1.5 text-[11.5px] font-semibold tracking-[0.08em] text-text uppercase">{g.label}</div>}
+          {g.label && <div className="cx-rail-hide px-5 pt-3 pb-1.5 text-[11.5px] font-semibold tracking-[0.08em] text-text uppercase">{cxLabel(g.label)}</div>}
           {rail && gi > 0 && <div className="cx-rail-only mx-3 my-2 border-t border-border" />}
           <ul>
             {g.items.map((item) => {
               const on = item.href === active;
-              const Icon = item.icon;
+              const Icon = NAV_ICONS[item.href] ?? item.icon;
               return (
                 <li key={`${g.id}:${item.href}`}>
                   <Link
                     href={href(item.href)}
                     onClick={onNavigate}
-                    aria-label={item.label}
+                    aria-label={cxLabel(item.label)}
                     aria-current={on ? "page" : undefined}
-                    onMouseEnter={(e) => showTip(e.currentTarget, item.label)}
-                    onFocus={(e) => showTip(e.currentTarget, item.label)}
+                    onMouseEnter={(e) => showTip(e.currentTarget, cxLabel(item.label))}
+                    onFocus={(e) => showTip(e.currentTarget, cxLabel(item.label))}
                     onBlur={() => setTip(null)}
                     className={cn(
                       "cx-rail-center flex h-9 items-center gap-3 px-5 text-[14px] transition-colors",
                       on ? "bg-[var(--cx-active-bg)] font-medium text-[var(--cx-active-ink)]" : "text-text-2 hover:bg-surface-2 hover:text-text",
                     )}
                   >
-                    <Icon className={cn("h-[18px] w-[18px] shrink-0", on ? "text-[var(--cx-active-ink)]" : "text-text-3")} strokeWidth={1.75} />
-                    <span className="cx-rail-hide truncate">{item.label}</span>
+                    <Icon className={cn("h-[18px] w-[18px] shrink-0", on ? "text-[var(--cx-active-ink)]" : "text-text-3")} strokeWidth={1.65} />
+                    <span className="cx-rail-hide truncate">{cxLabel(item.label)}</span>
                   </Link>
                 </li>
               );
@@ -121,7 +133,7 @@ export function CxSidebar() {
   return (
     <>
       <aside
-        className="cx-sidebar no-print sticky top-12 z-20 hidden h-[calc(100vh-3rem)] shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200 lg:flex"
+        className="cx-sidebar no-print sticky top-[var(--cx-header-height)] z-20 hidden h-[calc(100dvh-var(--cx-header-height))] shrink-0 flex-col border-r border-border bg-surface transition-[width] duration-200 lg:flex"
         aria-label="CX navigation"
       >
         <CxSidebarNav rail />

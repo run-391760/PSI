@@ -36,7 +36,7 @@ export function Button({
 }: ComponentProps<"button"> & { variant?: Variant; size?: Size; loading?: boolean }) {
   // `loading` must win over an explicit disabled={false}, so it is applied after the spread.
   return (
-    <button {...props} className={buttonClass(variant, size, className)} disabled={loading || disabled} aria-busy={loading || undefined}>
+    <button {...props} data-ui="button" data-variant={variant} data-size={size} className={buttonClass(variant, size, className)} disabled={loading || disabled} aria-busy={loading || undefined}>
       {loading && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden />}
       {children}
     </button>
@@ -54,7 +54,7 @@ export function ButtonLink({
   return (
     // Links with a query string open a specific report view: rendering it ahead of time costs a full
     // server render per link, so they are not prefetched unless the caller asks.
-    <Link href={href} prefetch={href.includes("?") ? false : undefined} className={buttonClass(variant, size, className)} {...props}>
+    <Link data-ui="button" data-variant={variant} data-size={size} href={href} prefetch={href.includes("?") ? false : undefined} className={buttonClass(variant, size, className)} {...props}>
       {children}
     </Link>
   );

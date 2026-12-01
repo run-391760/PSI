@@ -1,6 +1,8 @@
 "use client";
 
-import { AlarmClock, ArrowUpRight, Download, Expand, Filter, GitBranch, Inbox, ListOrdered, MessagesSquare, Paperclip, Plus, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
+import { publicLink } from "@/lib/cx/inbox/links";
+import { cxLabel } from "@/components/shell/cx-labels";
+import { AlarmClock, ArrowUpRight, ChevronDown, Download, Expand, Filter, GitBranch, Inbox, ListOrdered, MessagesSquare, Paperclip, Plus, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -85,7 +87,7 @@ export type InboxProps = {
 
 export function InboxClient(props: InboxProps) {
   return (
-    <PrefsProvider brand={props.brand.id} initial={props.prefs}>
+    <PrefsProvider brand={props.brand.id} initial={props.prefs.viewConfigured ? props.prefs : { ...props.prefs, mode: "split", align: "left" }}>
       <InboxInner {...props} />
     </PrefsProvider>
   );
@@ -153,19 +155,19 @@ function InboxInner(props: InboxProps) {
   const presence = (id: string) => props.agentStates.find((a) => a.id === id);
   const counters = (
     <>
-      <CounterCard title="Ticketing view">
-        <CounterRow label="Responded Tickets" n={pc.crm?.responded ?? pc.responded} active={filters.status === "responded"} href={href(filters.status === "responded" ? { status: null, view: null, t: null } : { status: "responded", view: "all", t: null })} />
-        <CounterRow label="My Tickets" n={counts.mine ?? 0} active={view === "mine" && !filters.status} href={href({ view: view === "mine" ? null : "mine", status: null, t: null })} />
+      <CounterCard title={cxLabel("Ticketing view")}>
+        <CounterRow label={cxLabel("Responded Tickets")} n={pc.crm?.responded ?? pc.responded} active={filters.status === "responded"} href={href(filters.status === "responded" ? { status: null, view: null, t: null } : { status: "responded", view: "all", t: null })} />
+        <CounterRow label={cxLabel("My Tickets")} n={counts.mine ?? 0} active={view === "mine" && !filters.status} href={href({ view: view === "mine" ? null : "mine", status: null, t: null })} />
         <CounterRow label="SLA Breached" n={counts.breached ?? 0} active={view === "breached"} href={href({ view: view === "breached" ? null : "breached", status: null, t: null })} />
       </CounterCard>
-      <CounterCard title="Ticket status" total={buckets.reduce((a, b) => a + b.n, 0)}>
+      <CounterCard title={cxLabel("Ticket status")} total={buckets.reduce((a, b) => a + b.n, 0)}>
         {buckets.map((b) => {
           const on = sameStatusList(filters.status, b.value);
           return <CounterRow key={b.id} label={b.label} n={b.n} active={on} href={href(on ? { status: null, view: null, t: null } : { status: b.value, view: "all", t: null })} />;
         })}
       </CounterCard>
       <CounterCard title="Active users" total={pc.unassigned + pc.agents.reduce((a, x) => a + x.n, 0)}>
-        <CounterRow label="Queue UnAssigned" n={pc.unassigned} icon={<PresenceDot status={null} />} active={filters.assignee === "none"} href={href({ assignee: filters.assignee === "none" ? null : "none", t: null })} />
+        <CounterRow label={cxLabel("Queue UnAssigned")} n={pc.unassigned} icon={<PresenceDot status={null} />} active={filters.assignee === "none"} href={href({ assignee: filters.assignee === "none" ? null : "none", t: null })} />
         {pc.agents.map((a) => {
           const st = presence(a.id);
           return <CounterRow key={a.id} label={a.name} n={a.n} icon={<PresenceDot status={st?.status} />} suffix={<BreakIcon status={st?.status} paused={st?.paused} name={st?.statusName} />} active={filters.assignee === a.id} href={href({ assignee: filters.assignee === a.id ? null : a.id, t: null })} />;
@@ -186,10 +188,10 @@ function InboxInner(props: InboxProps) {
   );
 
   const header = (
-    <div className="space-y-2 border-b border-border p-3">
+    <div className="cx-inbox-toolbar space-y-3 border-b border-border p-4">
       <div className="flex items-center gap-1.5">
         <SearchBox initial={filters.q ?? ""} fields={props.fieldDefs} onSearch={(q) => go({ q: q || null, t: null })} />
-        <Button size="sm" variant="primary" onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-3.5 w-3.5" /><span className="hidden sm:inline">New</span></Button>
+        <Button size="sm" variant="primary" onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-3.5 w-3.5" /><span>New</span></Button>
         <button onClick={toggleFilters} className={cn("inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[12.5px]", staticPanel ? "border-link text-link" : "border-border-strong text-text-2 hover:bg-surface-3")} aria-label="Filter panel" title="Filter panel: clusters, topics and profiles, dates, media types, counters">
           <Filter className="h-3.5 w-3.5" /><span className="hidden xl:inline">Filters</span>
         </button>
@@ -248,9 +250,9 @@ function InboxInner(props: InboxProps) {
   );
 
   const cardHeader = (
-    <div className="mb-3 flex flex-wrap items-center gap-2">
+    <div className="cx-inbox-toolbar mb-5 flex flex-wrap items-center gap-3">
       <SearchBox initial={filters.q ?? ""} fields={props.fieldDefs} onSearch={(q) => go({ q: q || null, t: null })} />
-      <Button variant="primary" onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-4 w-4" /><span className="hidden sm:inline">New ticket</span></Button>
+      <Button variant="primary" onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-4 w-4" /><span>New conversation</span></Button>
       <button onClick={toggleFilters} className={cn("inline-flex h-9 items-center gap-1.5 rounded-md border bg-surface px-3 text-[13px]", staticPanel ? "border-link text-link lg:hidden" : "border-border-strong text-text-2 hover:bg-surface-3")} aria-label="Filter panel"><Filter className="h-4 w-4" />Filter</button>
       <Menu align="right" trigger={() => <span className="inline-flex h-9 items-center rounded-md border border-border-strong bg-surface px-2.5 text-text-2 hover:bg-surface-3" title="Export"><Download className="h-4 w-4" /></span>}>
         {(close) => (
@@ -319,9 +321,12 @@ function InboxInner(props: InboxProps) {
   const empty = <EmptyState icon={<Inbox className="h-5 w-5" />} title={filters.q || activeFilters.length ? "No tickets match" : "Nothing here"} description={props.channels.length ? "New conversations from your channels appear here." : "Connect email, live chat or a web form to start receiving conversations."} action={props.channels.length ? undefined : <Link className="text-[13px] text-link hover:underline" href={`/cx/settings/channels?brand=${brand.id}`}>Connect a channel →</Link>} />;
 
   return (
-    <div className="space-y-4">
-      <div data-focus-hide>
-      <MetricStrip className={cn("grid-cols-2 divide-y-0 rounded-lg border border-border bg-surface sm:grid-flow-row sm:grid-cols-3 sm:divide-x-0 xl:grid-flow-col xl:grid-cols-none xl:divide-x", selected && "hidden lg:grid")}>
+    <div className="cx-inbox space-y-5">
+      <details className="cx-inbox-stats group/stats" data-focus-hide>
+        <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-md px-1 py-1 text-[12.5px] font-medium text-text-2 hover:text-text [&::-webkit-details-marker]:hidden">
+          Statistics<ChevronDown className="h-4 w-4 transition-transform group-open/stats:rotate-180" aria-hidden="true" />
+        </summary>
+      <MetricStrip className="mt-3 grid-cols-2 divide-y-0 rounded-lg border border-border bg-surface sm:grid-flow-row sm:grid-cols-3 sm:divide-x-0 xl:grid-flow-col xl:grid-cols-none xl:divide-x">
         <Metric label="Open" value={num(stats.open)} size="sm" href={href({ view: "open", t: null })} />
         <Metric label="Unassigned" value={num(stats.unassigned)} size="sm" href={href({ view: "unassigned", t: null })} />
         <Metric label="SLA breached" value={num(stats.breached)} size="sm" href={href({ view: "breached", t: null })} info="Open tickets past their first-response or resolution due time." />
@@ -329,7 +334,7 @@ function InboxInner(props: InboxProps) {
         <Metric label="Created / resolved (7d)" value={`${num(stats.created_7d)} / ${num(stats.solved_7d)}`} size="sm" />
         <Metric label="CSAT" value={stats.csat == null ? "n/a" : `${stats.csat.toFixed(1)} / 5`} size="sm" sub={stats.csat_n ? `${stats.csat_n} ratings` : "no ratings yet"} />
       </MetricStrip>
-      </div>
+      </details>
 
       <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
@@ -348,7 +353,7 @@ function InboxInner(props: InboxProps) {
               )}
             </section>
           ) : (
-            <div className="flex min-h-[600px] overflow-hidden rounded-lg border border-border bg-surface shadow-card lg:h-[calc(100dvh-260px)]">
+            <div className="cx-conversation-layout flex min-h-[600px] overflow-hidden rounded-lg border border-border bg-surface shadow-card lg:h-[calc(100dvh-260px)]">
               {/* ---------------------------------------------------------------- list */}
               <section className={cn("flex w-full min-w-0 flex-col border-border lg:w-[410px] lg:shrink-0 lg:border-r", selected && "hidden lg:flex", cards && selected && "lg:hidden")} aria-label="Tickets">
                 {header}
@@ -454,15 +459,16 @@ function FullLink({ href }: { href: string }) {
 function TicketItem({ t, active, checked, onCheck, href, full }: ItemProps) {
   const unanswered = t.last_direction === "in" && !["solved", "closed", "ignored"].includes(t.crm_status);
   return (
-    <li className={cn("group flex gap-2.5 border-b border-border px-3 py-2.5", active ? "bg-brand-soft" : "hover:bg-surface-2")}>
+    <li data-selected={active || undefined} className={cn("group flex gap-2.5 border-b border-border px-3 py-2.5", active ? "bg-brand-soft" : "hover:bg-surface-2")}>
       <Checkbox checked={checked} onChange={(e) => onCheck(e.target.checked)} className="mt-0.5" aria-label={`Select ticket ${t.number}`} />
-      <Link href={href} className="min-w-0 flex-1" scroll={false}>
+      <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <ChannelIcon kind={t.channel_kind} className="text-text-3" />
-          <span className={cn("min-w-0 flex-1 truncate text-[13px] text-text", unanswered && "font-semibold")}>{t.contact_name || t.contact_email || "Unknown"}</span>
+          <Link href={href} scroll={false} className={cn("min-w-0 flex-1 truncate text-[13px] text-text", unanswered && "font-semibold")}>{t.contact_name || t.contact_email || "Unknown"}</Link>
           <Flags t={t} />
-          <Ago iso={t.last_at ?? t.updated_at} className="shrink-0 text-[11.5px] text-text-3" />
+          <Ago href={publicLink({ threadKey: t.external_thread_id, mentionUrl: t.mention_url, postUrl: t.post_url, firstBody: t.first_body })} iso={t.last_at ?? t.updated_at} className="shrink-0 text-[11.5px] text-text-3" />
         </div>
+        <Link href={href} scroll={false} className="block">
         <div className={cn("mt-0.5 truncate text-[13px]", unanswered ? "font-medium text-text" : "text-text-2")}>
           <span className="text-text-3">#{t.number}</span> {t.subject}
         </div>
@@ -476,7 +482,8 @@ function TicketItem({ t, active, checked, onCheck, href, full }: ItemProps) {
           {t.tags.slice(0, 2).map((g, i) => <span key={`${g}-${i}`} className="rounded bg-surface-3 px-1.5 text-[11px] text-text-2">{g}</span>)}
           <span className="ml-auto"><SlaChip ticket={t} /></span>
         </div>
-      </Link>
+        </Link>
+      </div>
       <FullLink href={full} />
     </li>
   );
@@ -485,26 +492,26 @@ function TicketItem({ t, active, checked, onCheck, href, full }: ItemProps) {
 function ChatItem({ t, active, checked, onCheck, href, full }: ItemProps) {
   const unanswered = t.last_direction === "in" && !["solved", "closed", "ignored"].includes(t.crm_status);
   return (
-    <li className={cn("group flex items-center gap-2 border-b border-border px-3 py-2", active ? "bg-brand-soft" : "hover:bg-surface-2")}>
+    <li data-selected={active || undefined} className={cn("group flex items-center gap-2 border-b border-border px-3 py-2", active ? "bg-brand-soft" : "hover:bg-surface-2")}>
       <Checkbox checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Select ticket ${t.number}`} />
-      <Link href={href} className="flex min-w-0 flex-1 items-center gap-2.5" scroll={false}>
-        <span className="relative">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+        <Link href={href} scroll={false} className="relative">
           <Avatar name={t.contact_name || t.contact_email || "?"} className="h-9 w-9" />
           <span className="absolute -right-0.5 -bottom-0.5 rounded-full border border-border bg-surface p-0.5"><ChannelIcon kind={t.channel_kind} className="h-3 w-3 text-text-2" /></span>
-        </span>
+        </Link>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span className={cn("min-w-0 flex-1 truncate text-[13px] text-text", unanswered && "font-semibold")}>{t.contact_name || t.contact_email || "Unknown"}</span>
+            <Link href={href} scroll={false} className={cn("min-w-0 flex-1 truncate text-[13px] text-text", unanswered && "font-semibold")}>{t.contact_name || t.contact_email || "Unknown"}</Link>
             <Flags t={t} />
-            <Ago iso={t.last_at ?? t.updated_at} className="shrink-0 text-[11px] text-text-3" />
+            <Ago href={publicLink({ threadKey: t.external_thread_id, mentionUrl: t.mention_url, postUrl: t.post_url, firstBody: t.first_body })} iso={t.last_at ?? t.updated_at} className="shrink-0 text-[11px] text-text-3" />
           </span>
-          <span className="flex items-center gap-1.5">
+          <Link href={href} scroll={false} className="flex items-center gap-1.5">
             <span className={cn("min-w-0 flex-1 truncate text-[12.5px]", unanswered ? "text-text" : "text-text-3")}>{t.last_direction === "out" ? "You: " : ""}{t.last_body ? toPlainText(t.last_body) : t.subject}</span>
             {unanswered && <span className="h-2 w-2 shrink-0 rounded-full bg-brand" aria-label="Awaiting reply" />}
             <span className="shrink-0 text-[11px] text-text-3">{crmLabel(t.crm_status)}</span>
-          </span>
+          </Link>
         </span>
-      </Link>
+      </div>
       <FullLink href={full} />
     </li>
   );

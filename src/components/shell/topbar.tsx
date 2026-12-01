@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Check, Focus, LogOut, Menu as MenuIcon, Moon, RotateCcw, Search, Settings, SlidersHorizontal, Sun, X } from "lucide-react";
+import { Bell, Check, Focus, LogOut, Menu as MenuIcon, Moon, Palette, RotateCcw, Search, Settings, SlidersHorizontal, Sun, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -13,6 +13,7 @@ import { OptimizerTabs } from "@/components/optimizer/module-tabs";
 import { CX_SEARCH } from "./cx-nav";
 import { CustomizeMenuDialog } from "./customize-menu";
 import { ALL_TOOLS, POPULAR_TOOLS, SEARCH_ONLY } from "./nav";
+import { ColorThemePicker } from "./color-theme-picker";
 import { useUiPrefs } from "./ui-prefs";
 
 type Suggestion = { label: string; sub: string; href: string };
@@ -170,15 +171,21 @@ export function WorkspaceSwitch({ variant = "surface" }: { variant?: BarVariant 
 }
 
 function useTheme() {
+  const cx = isCx(usePathname());
   const [dark, setDark] = useState(false);
   useEffect(() => {
-    setDark(document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches));
-  }, []);
+    if (cx) {
+      try { setDark(localStorage.getItem("synapse.cx.theme") === "dark"); } catch {}
+    } else {
+      setDark(document.documentElement.dataset.theme === "dark" || (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches));
+    }
+  }, [cx]);
   const set = (next: boolean) => {
     setDark(next);
-    document.documentElement.dataset.theme = next ? "dark" : "light";
+    const target = cx ? document.querySelector<HTMLElement>('[data-shell="cx"]') : document.documentElement;
+    if (target) target.dataset.theme = next ? "dark" : "light";
     try {
-      localStorage.setItem("synapse.theme", next ? "dark" : "light");
+      localStorage.setItem(cx ? "synapse.cx.theme" : "synapse.theme", next ? "dark" : "light");
     } catch {}
   };
   return [dark, set] as const;
@@ -227,6 +234,7 @@ export function DisplayMenu({ variant }: { variant?: BarVariant }) {
   const router = useRouter();
   const [dark, setDark] = useTheme();
   const [customizing, setCustomizing] = useState(false);
+  const [colorOpen, setColorOpen] = useState(false);
   const hiddenCount = Object.values(prefs.panels).filter((p) => p.state === "hidden").length;
   return (
     <>
@@ -255,6 +263,7 @@ export function DisplayMenu({ variant }: { variant?: BarVariant }) {
               <span className="text-text-2">Theme</span>
               <Segmented size="sm" value={dark ? "dark" : "light"} onChange={(v) => setDark(v === "dark")} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
             </div>
+            <MenuItem icon={<Palette className="h-4 w-4 text-text-3" />} onClick={() => (close(), setColorOpen(true))}>Color theme<span className="ml-auto h-3.5 w-3.5 rounded-full" style={{ background: prefs.colorTheme }} /></MenuItem>
             <div className="my-1 border-t border-border" />
             <MenuItem icon={<SlidersHorizontal className="h-4 w-4 text-text-3" />} onClick={() => (close(), setCustomizing(true))}>
               Customize menu…
@@ -267,15 +276,16 @@ export function DisplayMenu({ variant }: { variant?: BarVariant }) {
           </div>
         )}
       </Menu>
+      <ColorThemePicker open={colorOpen} onClose={() => setColorOpen(false)} />
       <CustomizeMenuDialog open={customizing} onClose={() => setCustomizing(false)} workspace={cx ? "cx" : "seo"} />
     </>
   );
 }
 
 /** Notification bell with the unread badge (links to Alerts). */
-export function AlertsBell({ unread, variant }: { unread: number; variant?: BarVariant }) {
+export function AlertsBell({ unread, variant, href = "/alerts", label = "Alerts" }: { unread: number; variant?: BarVariant; href?: string; label?: string }) {
   return (
-    <Link href="/alerts" className={cn("relative", iconBtn(variant))} aria-label={`Alerts${unread ? `, ${unread} unread` : ""}`} title="Alerts">
+    <Link href={href} className={cn("relative", iconBtn(variant))} aria-label={`${label}${unread ? `, ${unread} unread` : ""}`} title={label}>
       <Bell className="h-4 w-4" />
       {unread > 0 && <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-critical px-1 text-[10px] font-semibold text-white">{unread > 99 ? "99+" : unread}</span>}
     </Link>

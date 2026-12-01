@@ -21,26 +21,26 @@ import { ensureInboxJobs } from "@/lib/cx/inbox/jobs";
 import { ticketBookmarks } from "@/lib/cx/ops/bookmarks";
 import { listGroups } from "@/lib/cx/ops/groups";
 import { streamPageData } from "@/lib/cx/inbox/page-data";
-import { parseDate } from "@/lib/cx/inbox/stream";
+import { streamDateRange } from "@/lib/cx/inbox/stream";
 import { ensureOpsJobs } from "@/lib/cx/ops/jobs";
 import { syncPostKeys } from "@/lib/cx/ops/media";
 import { fireDueTasks, listTasks } from "@/lib/cx/ops/tasks";
 
-export const metadata: Metadata = { title: "Inbox & tickets" };
+export const metadata: Metadata = { title: "Conversations" };
 
 export default async function InboxPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requirePageUser();
   const sp = await searchParams;
   const { brand, switcher } = await cxContext(user.id, sp);
-  const crumbs = [{ label: "CX" }, { label: "Inbox & tickets" }];
-  if (!brand) return <NoBrand title="Inbox & tickets" breadcrumbs={crumbs} redirect="/cx/inbox" />;
+  const crumbs = [{ label: "CX" }, { label: "Conversations" }];
+  if (!brand) return <NoBrand title="Conversations" breadcrumbs={crumbs} redirect="/cx/inbox" />;
   // Hourly listening fetch, crisis detection and AI sentiment re-score (created once; paused ones stay paused).
   if (brand.role !== "viewer") await ensureCrisisSchedules(brand.id).catch(() => {});
   const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const view = (VIEWS.some((v) => v.id === s("view")) ? s("view") : "open") as View;
   const filters = {
     view, q: s("q"), channel: s("channel"), priority: s("priority"), status: s("status"), tag: s("tag"), team: s("team"), sentiment: s("sentiment"),
-    from: parseDate(s("from")), to: parseDate(s("to")), profile: s("profile"), topic: s("topic"), escalated: s("escalated"), email: s("email"), severity: s("severity"), assignee: s("assignee"),
+    ...streamDateRange(s("from"), s("to")), profile: s("profile"), topic: s("topic"), escalated: s("escalated"), email: s("email"), severity: s("severity"), assignee: s("assignee"),
     // Konnect default: Date - Latest First.
     sort: s("sort") ?? "latest",
     // Legacy profile-group links (?group=<id>) still work; the Topic / Profile picker writes ?scope=.
@@ -86,7 +86,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   return (
     <Page wide>
       <PageHeader
-        title="Inbox & tickets"
+        title="Conversations"
         subject={brand.name}
         breadcrumbs={crumbs}
         meta={

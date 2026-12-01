@@ -79,12 +79,12 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
   const bubbleRight = align === "split" && (c.direction === "out" || c.direction === "note");
   return (
     <li className={cn("group/card list-none", align && "flex", bubbleRight ? "justify-end" : "justify-start")}>
-      <article className={cn("rounded-md border border-border bg-surface shadow-card", align ? "w-full max-w-[88%]" : "w-full", c.direction === "note" && "border-warning/40", bubbleRight && c.direction === "out" && "bg-brand-soft/40")} aria-label={`${mention ? "Mention" : c.kind === "message" ? "Message" : "Ticket"} from ${c.author}`}>
+      <article data-ui="conversation-card" className={cn("rounded-md border border-border bg-surface shadow-card", align ? "w-full max-w-[88%]" : "w-full", c.direction === "note" && "border-warning/40", bubbleRight && c.direction === "out" && "bg-brand-soft/40")} aria-label={`${mention ? "Mention" : c.kind === "message" ? "Message" : "Ticket"} from ${c.author}`}>
         <div className="flex gap-3 px-3 pt-3 sm:gap-3.5 sm:px-5 sm:pt-4">
           <span className="relative h-fit shrink-0">
             <Avatar name={c.author} className="h-10 w-10 bg-surface-3 text-text-2" />
             <span className="absolute -bottom-1 -left-1 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface" title={c.profile ?? c.network}>
-              <NetworkIcon kind={c.network} className="h-3 w-3 text-text" />
+              <NetworkIcon kind={c.network} className="h-4 w-4 text-text" />
             </span>
           </span>
           <div className="min-w-0 flex-1">
@@ -101,7 +101,7 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
                 {c.realtime && <span className={ACCENT_TEXT} title="Real-time: arrived by webhook / live widget"><Zap className="h-4 w-4" aria-label="Real-time" /></span>}
                 {c.related > 0 && c.postKey && <Link href={href({ post: c.postKey, view: "all", status: null, t: null })} className="text-good-ink" title={`${c.related} related ticket${c.related === 1 ? "" : "s"} on the same post`}><LayoutGrid className="h-4 w-4" aria-label="Related" /></Link>}
                 {c.sentiment && c.sentiment !== "neutral" && <span className="hidden uppercase sm:inline"><SentimentBadge sentiment={c.sentiment} /></span>}
-                <Ago iso={c.at} className="text-[13px] whitespace-nowrap text-text-2" />
+                <Ago iso={c.at} href={c.direction === "note" ? null : c.url} className="text-[13px] whitespace-nowrap text-text-2" />
               </div>
             </div>
             {/* body */}

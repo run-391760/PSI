@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Segmented } from "@/components/ui/tabs";
 import { type AxisFormat, type ValueFormat, formatAxis, formatValue } from "./format";
@@ -29,6 +29,7 @@ export function TrendChart({
   showLegend,
   markers,
   className,
+  appearance = "default",
 }: {
   data: Record<string, unknown>[];
   xKey: string;
@@ -47,7 +48,11 @@ export function TrendChart({
   /** Vertical annotations (e.g. Google core updates) keyed by x value. */
   markers?: { x: string; label: string }[];
   className?: string;
+  /** Soft gradient fills and outlined points for CX report charts. */
+  appearance?: "default" | "soft";
 }) {
+  const gradientId = `trend-${useId().replace(/:/g, "")}`;
+  const soft = appearance === "soft";
   const [range, setRange] = useState(defaultRange ?? ranges?.[ranges.length - 1]?.id);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const colored = series.map((s, i) => ({ ...s, color: s.color ?? seriesColor(i) }));
@@ -70,7 +75,7 @@ export function TrendChart({
   };
   const axes = (
     <>
-      <CartesianGrid {...GRID} />
+      <CartesianGrid {...GRID} strokeDasharray={soft ? "4 7" : undefined} strokeOpacity={soft ? 0.55 : 1} />
       <XAxis dataKey={xKey} {...AXIS} tickFormatter={(v) => formatAxis(v, xFormat)} minTickGap={24} dy={4} />
       <YAxis
         {...AXIS}
@@ -83,7 +88,7 @@ export function TrendChart({
       />
       <Tooltip content={<ChartTooltip xFormat={xFormat === "monthShort" ? "month" : xFormat} yFormat={yFormat} labels={labels} colors={colors} />} cursor={{ stroke: "var(--chart-axis)", strokeWidth: 1 }} />
       {markers?.map((m) => (
-        <ReferenceLine key={m.x} x={m.x} stroke="var(--text-3)" strokeOpacity={0.5} label={{ value: m.label, position: "insideTopLeft", fill: "var(--text-3)", fontSize: 10 }} />
+        <ReferenceLine key={m.x} x={m.x} stroke="var(--text-3)" strokeOpacity={0.5} label={{ value: m.label, position: "insideTopLeft", fill: "var(--text-3)", fontSize: 11 }} />
       ))}
     </>
   );
@@ -98,7 +103,7 @@ export function TrendChart({
       )}
       <div style={{ height }}>
         <ResponsiveContainer width="100%" height="100%">
-          {type === "line" ? (
+          {type === "line" && !soft ? (
             <LineChart {...common}>
               {axes}
               {colored.map((s) =>
@@ -121,6 +126,10 @@ export function TrendChart({
             </LineChart>
           ) : (
             <AreaChart {...common}>
+              {soft && <defs>{colored.map((s, i) => <linearGradient key={s.key} id={`${gradientId}-${i}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={s.color} stopOpacity={0.28} />
+                <stop offset="95%" stopColor={s.color} stopOpacity={0.015} />
+              </linearGradient>)}</defs>}
               {axes}
               {colored.map((s) =>
                 hidden.has(s.key) ? null : (
@@ -130,11 +139,14 @@ export function TrendChart({
                     dataKey={s.key}
                     name={s.label}
                     stroke={s.color}
-                    strokeWidth={2}
-                    fill={s.color}
-                    fillOpacity={type === "stacked" ? 0.35 : 0.1}
+                    strokeWidth={soft ? 2.5 : 2}
+                    strokeDasharray={soft && s.dashed ? "5 4" : undefined}
+                    fill={soft ? `url(#${gradientId}-${colored.indexOf(s)})` : s.color}
+                    fillOpacity={soft ? 1 : type === "stacked" ? 0.35 : 0.1}
+                    dot={soft && visible.length <= 40 ? { r: 3.5, strokeWidth: 2.5, stroke: s.color, fill: "var(--surface)" } : false}
+                    connectNulls={false}
                     stackId={type === "stacked" ? "a" : undefined}
-                    activeDot={{ r: 4.5, strokeWidth: 2, stroke: "var(--surface)" }}
+                    activeDot={soft ? { r: 5, strokeWidth: 2.5, stroke: s.color, fill: "var(--surface)" } : { r: 4.5, strokeWidth: 2, stroke: "var(--surface)" }}
                     isAnimationActive={false}
                   />
                 ),

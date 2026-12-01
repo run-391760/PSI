@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Bar, BarChart as RBarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { type AxisFormat, type ValueFormat, formatAxis, formatValue } from "./format";
+import { BarPatterns } from "./bar-patterns";
 import { ChartLegend, ChartTooltip } from "./parts";
 import { AXIS, GRID, series as seriesColor } from "./theme";
 
@@ -27,6 +28,7 @@ export function BarChart({
   highlight,
   yDomain,
   className,
+  patterned = false,
 }: {
   data: Record<string, unknown>[];
   xKey: string;
@@ -46,7 +48,9 @@ export function BarChart({
   /** Value-axis domain, e.g. [0, 100] for percentage stacks. */
   yDomain?: [number | "auto" | "dataMin" | "dataMax", number | "auto" | "dataMin" | "dataMax"];
   className?: string;
+  patterned?: boolean;
 }) {
+  const patternId = `bars-${useId().replace(/:/g, "")}`;
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const colored = series.map((s, i) => ({ ...s, color: s.color ?? seriesColor(i) }));
   const labels = Object.fromEntries(colored.map((s) => [s.key, s.label]));
@@ -67,6 +71,7 @@ export function BarChart({
       <div style={{ height }}>
         <ResponsiveContainer width="100%" height="100%">
           <RBarChart data={data} layout={horizontal ? "vertical" : "horizontal"} margin={{ top: valueLabels && !horizontal ? 18 : 6, right: valueLabels && horizontal ? 48 : 12, bottom: 0, left: 0 }} barCategoryGap="22%" barGap={2}>
+            {patterned && <BarPatterns id={patternId} colors={colored.map(s => s.color)} />}
             <CartesianGrid {...GRID} vertical={horizontal} horizontal={!horizontal} />
             {horizontal ? (
               <>
@@ -84,9 +89,9 @@ export function BarChart({
               const isTop = !stacked || i === visibleSeries.length - 1;
               const radius: [number, number, number, number] = isTop ? (horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]) : [0, 0, 0, 0];
               return (
-                <Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color} stackId={stacked ? "a" : undefined} radius={radius} maxBarSize={24} stroke={stacked ? "var(--surface)" : undefined} strokeWidth={stacked ? 2 : 0} isAnimationActive={false}>
+                <Bar key={s.key} dataKey={s.key} name={s.label} fill={patterned ? `url(#${patternId}-${colored.indexOf(s)})` : s.color} stackId={stacked ? "a" : undefined} radius={radius} maxBarSize={24} stroke={patterned ? s.color : stacked ? "var(--surface)" : undefined} strokeWidth={patterned ? 1.2 : stacked ? 2 : 0} isAnimationActive={false}>
                   {highlight && data.map((d, idx) => <Cell key={idx} fillOpacity={String(d[xKey]) === highlight ? 1 : 0.35} />)}
-                  {valueLabels && series.length === 1 && <LabelList dataKey={s.key} position={horizontal ? "right" : "top"} formatter={(v: unknown) => formatValue(v, yFormat)} style={{ fill: "var(--text-2)", fontSize: 11 }} />}
+                  {valueLabels && series.length === 1 && <LabelList dataKey={s.key} position={horizontal ? "right" : "top"} formatter={(v: unknown) => formatValue(v, yFormat)} style={{ fill: "var(--text-2)", fontSize: 12 }} />}
                 </Bar>
               );
             })}

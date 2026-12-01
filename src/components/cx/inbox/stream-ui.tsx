@@ -11,7 +11,7 @@ import type { TreeNode } from "@/components/cx/ops/task-dialog";
  * --cx-active-* for the Konnect blue; outside it they fall back to the brand tokens.
  */
 export const ACCENT_BG = "bg-[var(--cx-accent,var(--brand))] text-white";
-export const ACCENT_TEXT = "text-[var(--cx-accent,var(--link))]";
+export const ACCENT_TEXT = "text-link";
 export const ACTIVE_ROW = "bg-[var(--cx-active-bg,var(--brand-soft))] text-[var(--cx-active-ink,var(--link))]";
 
 export type AgentState = { id: string; name: string; status: string; statusName: string; paused: boolean };

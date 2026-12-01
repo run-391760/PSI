@@ -1,4 +1,4 @@
-import { AtSign, Camera, Cloud, FileText, Globe, Hash, Inbox, Mail, MessageCircle, MessagesSquare, Newspaper, Phone, Rss, Share2, Smartphone, Star, Users } from "lucide-react";
+import { NetworkIcon } from "@/components/cx/network-icon";
 import type { ReactNode } from "react";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/feedback";
@@ -9,13 +9,8 @@ import { CRM_STATUSES, crmLabel } from "@/lib/cx/inbox/model";
 import { cn } from "@/lib/utils";
 
 /** Shared, server-safe bits of the CX inbox module. */
-const ICONS: Record<string, typeof Mail> = {
-  email: Mail, livechat: MessagesSquare, webform: FileText, whatsapp: MessageCircle, facebook: Share2, instagram: Camera, x: AtSign, linkedin: Users,
-  youtube: Globe, reddit: Hash, news: Newspaper, hackernews: Rss, bluesky: Cloud, mastodon: Hash, appstore: Smartphone, playstore: Smartphone, "google-reviews": Star, phone: Phone,
-};
 export function ChannelIcon({ kind, className }: { kind: string; className?: string }) {
-  const I = ICONS[kind] ?? Inbox;
-  return <I className={cn("h-3.5 w-3.5 shrink-0", className)} aria-hidden />;
+  return <NetworkIcon kind={kind} className={className} />;
 }
 export const channelLabel = (kind: string) => channelInfo(kind)?.name ?? (kind === "phone" ? "Phone" : kind === "other" ? "Other" : kind);
 

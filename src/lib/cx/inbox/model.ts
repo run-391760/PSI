@@ -97,10 +97,12 @@ export type InboxPrefs = {
   translateTo: string;
   /** "Change view": split list + conversation, or Konnect-style ticket cards. */
   mode: "split" | "cards";
+  /** Whether the user has chosen a conversation layout since the left-aligned default. */
+  viewConfigured: boolean;
   /** Right-hand filter/counter panel open. */
   panel: boolean;
 };
-export const DEFAULT_PREFS: InboxPrefs = { layout: "ticket", align: "split", absoluteDates: false, soundNewTicket: false, soundNewMessage: false, enterToSend: false, emailCollapsed: true, translateTo: "English", mode: "cards", panel: true };
+export const DEFAULT_PREFS: InboxPrefs = { layout: "ticket", align: "left", absoluteDates: false, soundNewTicket: false, soundNewMessage: false, enterToSend: false, emailCollapsed: true, translateTo: "English", mode: "split", viewConfigured: false, panel: true };
 
 export function normSettings(v: Partial<InboxSettings> | null | undefined): InboxSettings {
   const s = { ...DEFAULT_SETTINGS, ...(v ?? {}) };
@@ -125,6 +127,7 @@ export function normPrefs(v: Partial<InboxPrefs> | null | undefined): InboxPrefs
     emailCollapsed: !!p.emailCollapsed,
     translateTo: String(p.translateTo || "English").slice(0, 40),
     mode: p.mode === "cards" ? "cards" : "split",
+    viewConfigured: p.viewConfigured === true,
     panel: p.panel !== false,
   };
 }

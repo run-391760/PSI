@@ -1,4 +1,3 @@
-import "server-only";
 import { query } from "@/lib/db";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 

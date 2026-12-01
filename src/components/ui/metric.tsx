@@ -37,7 +37,7 @@ export function Metric({
     <span className={cn("font-semibold tracking-tight text-text", href && "text-link hover:underline", valueCls)}>{value}</span>
   );
   return (
-    <div className={cn("min-w-0", className)}>
+    <div data-ui="metric" className={cn("min-w-0", className)}>
       <div className="flex items-center gap-1 text-[12.5px] text-text-2">
         <span className="truncate">{label}</span>
         {info && <InfoTip text={info} />}
@@ -60,5 +60,5 @@ export function Metric({
 
 /** A row of metrics separated by hairlines (Semrush-style summary strip). */
 export function MetricStrip({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("grid divide-y divide-border sm:grid-flow-col sm:auto-cols-fr sm:divide-x sm:divide-y-0 [&>*]:px-4 [&>*]:py-3", className)}>{children}</div>;
+  return <div data-ui="metric-strip" className={cn("grid divide-y divide-border sm:grid-flow-col sm:auto-cols-fr sm:divide-x sm:divide-y-0 [&>*]:px-4 [&>*]:py-3", className)}>{children}</div>;
 }

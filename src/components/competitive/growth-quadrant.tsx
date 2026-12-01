@@ -40,8 +40,8 @@ export function GrowthQuadrant({ points, xThreshold, yThreshold, height = 340, l
       <ResponsiveContainer width="100%" height="100%">
         <ScatterChart margin={{ top: 28, right: 24, bottom: 24, left: 4 }}>
           <CartesianGrid {...GRID} vertical />
-          <XAxis type="number" dataKey="x" name="Traffic" {...AXIS} scale="log" domain={xDomain} ticks={xTicks} allowDataOverflow tickFormatter={(v) => formatValue(v, "compact")} label={{ value: "Monthly visits (log scale)", position: "insideBottom", offset: -14, fill: "var(--chart-text)", fontSize: 11 }} />
-          <YAxis type="number" dataKey="y" name="Growth" {...AXIS} axisLine={false} width={52} domain={yDomain} ticks={yTicks} tickFormatter={(v) => `${v}%`} label={{ value: "Traffic growth, YoY", angle: -90, position: "insideLeft", fill: "var(--chart-text)", fontSize: 11, dx: 8, dy: 50 }} />
+          <XAxis type="number" dataKey="x" name="Traffic" {...AXIS} scale="log" domain={xDomain} ticks={xTicks} allowDataOverflow tickFormatter={(v) => formatValue(v, "compact")} label={{ value: "Monthly visits (log scale)", position: "insideBottom", offset: -14, fill: "var(--chart-text)", fontSize: 12 }} />
+          <YAxis type="number" dataKey="y" name="Growth" {...AXIS} axisLine={false} width={52} domain={yDomain} ticks={yTicks} tickFormatter={(v) => `${v}%`} label={{ value: "Traffic growth, YoY", angle: -90, position: "insideLeft", fill: "var(--chart-text)", fontSize: 12, dx: 8, dy: 50 }} />
           <ZAxis range={[90, 90]} />
           <ReferenceLine x={xThreshold} stroke="var(--chart-axis)" strokeDasharray="4 4" />
           <ReferenceLine y={yThreshold} stroke="var(--chart-axis)" strokeDasharray="4 4" />
@@ -69,14 +69,14 @@ export function GrowthQuadrant({ points, xThreshold, yThreshold, height = 340, l
           />
           {(Object.keys(COLORS) as Quadrant[]).map((q) => (
             <Scatter key={q} data={data.filter((p) => p.quadrant === q && !p.highlight)} fill={COLORS[q]} fillOpacity={0.8} stroke="var(--surface)" strokeWidth={1.5} isAnimationActive={false}>
-              <LabelList dataKey="tag" position="top" style={{ fill: "var(--text-2)", fontSize: 10.5 }} />
+              <LabelList dataKey="tag" position="top" style={{ fill: "var(--text-2)", fontSize: 11.5 }} />
             </Scatter>
           ))}
           {data
             .filter((p) => p.highlight)
             .map((p) => (
               <Scatter key={p.label} data={[p]} fill={COLORS[p.quadrant]} stroke="var(--text)" strokeWidth={2.5} isAnimationActive={false}>
-                <LabelList dataKey="tag" position="top" style={{ fill: "var(--text)", fontSize: 11.5, fontWeight: 600 }} />
+                <LabelList dataKey="tag" position="top" style={{ fill: "var(--text)", fontSize: 12.5, fontWeight: 600 }} />
               </Scatter>
             ))}
         </ScatterChart>

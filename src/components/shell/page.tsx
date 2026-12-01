@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 /** Page container with consistent padding and max width. */
 export function Page({ children, className, wide }: { children: ReactNode; className?: string; wide?: boolean }) {
   // Focus mode (data-focus="on" on the app shell) lets content use the full width.
-  return <div className={cn("mx-auto w-full px-4 py-5 sm:px-6", wide ? "max-w-[1600px]" : "max-w-[1400px]", "group-data-[focus=on]/shell:max-w-none", className)}>{children}</div>;
+  return <div data-ui="page" className={cn("mx-auto w-full px-4 py-5 sm:px-6", wide ? "max-w-[1600px]" : "max-w-[1400px]", "group-data-[focus=on]/shell:max-w-none", className)}>{children}</div>;
 }
 
 /**
@@ -33,7 +33,7 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("mb-5", className)}>
+    <div data-ui="page-header" className={cn("mb-5", className)}>
       {breadcrumbs && breadcrumbs.length > 0 && (
         <nav className="mb-2 flex flex-wrap items-center gap-1 text-[12px] text-text-3" aria-label="Breadcrumb">
           {breadcrumbs.map((b, i) => (
@@ -50,14 +50,14 @@ export function PageHeader({
           ))}
         </nav>
       )}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div data-ui="page-header-row" className="flex flex-wrap items-start justify-between gap-3">
+        <div data-ui="page-heading" className="min-w-0">
           <h1 className="flex flex-wrap items-baseline gap-x-2 text-[22px] font-semibold tracking-tight text-text">
             <span>{title}</span>
-            {subject && <span className="font-normal text-text-2">{subject}</span>}
+            {subject && <span data-ui="page-subject" className="font-normal text-text-2">{subject}</span>}
           </h1>
-          {description && <p className="mt-1 max-w-3xl text-[13px] text-text-2">{description}</p>}
-          {meta && <div className="mt-2 flex flex-wrap items-center gap-2">{meta}</div>}
+          {description && <p data-ui="page-description" className="mt-1 max-w-3xl text-[13px] text-text-2">{description}</p>}
+          {meta && <div data-ui="page-meta" className="mt-2 flex flex-wrap items-center gap-2">{meta}</div>}
         </div>
         {actions && <div className="no-print flex flex-wrap items-center gap-2">{actions}</div>}
       </div>

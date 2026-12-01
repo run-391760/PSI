@@ -15,7 +15,7 @@ export const SERIES = [
 export const series = (i: number) => SERIES[i % SERIES.length];
 
 export const AXIS = {
-  tick: { fill: "var(--chart-text)", fontSize: 11 },
+  tick: { fill: "var(--chart-text)", fontSize: 12 },
   axisLine: { stroke: "var(--chart-axis)" },
   tickLine: false as const,
 };

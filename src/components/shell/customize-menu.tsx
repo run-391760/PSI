@@ -6,14 +6,15 @@ import { isNavItemHidden, moveItem, movePinned, orderedItems, scopeNav, setItemH
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { CX_NAV, CX_TABS, type CxNavGroup } from "./cx-nav";
+import { cxLabel, CX_TAB_LABELS } from "./cx-labels";
+import { CX_NAV, type CxNavGroup } from "./cx-nav";
 import { NAV, navGroupTitle, type NavGroup, type NavItem } from "./nav";
 import { useUiPrefs } from "./ui-prefs";
 
 type Workspace = "cx" | "seo";
 type MenuGroup = Pick<NavGroup, "id" | "label" | "items">;
 
-const tabLabel = (id: string) => CX_TABS.find((t) => t.id === id)?.label ?? "";
+const tabLabel = (id: string) => CX_TAB_LABELS[id as keyof typeof CX_TAB_LABELS] ?? "";
 
 /**
  * Each workspace's menu: `menu` = every group of it (pins and resets are scoped to these), `groups` =
@@ -23,7 +24,7 @@ const WORKSPACES: Record<Workspace, { menu: MenuGroup[]; groups: MenuGroup[]; he
   cx: {
     menu: CX_NAV,
     groups: CX_NAV.filter((g) => g.label),
-    heading: (g) => `${tabLabel((g as CxNavGroup).tab)} · ${g.label}`,
+    heading: (g) => `${tabLabel((g as CxNavGroup).tab)} · ${cxLabel(g.label)}`,
     description: "Pin what you use most, hide what you don't. Pinned pages show on every tab. Hidden pages stay available from the ≡ menu and search.",
   },
   seo: {
@@ -72,7 +73,7 @@ export function CustomizeMenuDialog({ open, onClose, workspace = "cx" }: { open:
       <li key={item.href} className="flex items-center gap-2 py-1">
         <Icon className={cn("h-4 w-4 shrink-0", muted ? "text-text-3" : "text-text-2")} />
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate text-[13px]", muted ? "text-text-3 line-through decoration-text-3/50" : "text-text")}>{item.label}</span>
+          <span className={cn("block truncate text-[13px]", muted ? "text-text-3 line-through decoration-text-3/50" : "text-text")}>{workspace === "cx" ? cxLabel(item.label) : item.label}</span>
           {item.defaultHidden && <span className="block text-[11.5px] text-text-3">Hidden by default</span>}
         </span>
         <span className="flex shrink-0 items-center">{controls}</span>

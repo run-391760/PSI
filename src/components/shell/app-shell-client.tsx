@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { colorThemeStyle } from "@/lib/cx/ui/color-theme";
 import { isFocusShortcut, type UiPrefs } from "@/lib/cx/ui/prefs-logic";
 import { isCxPath } from "./cx-nav";
 import { CxHeader } from "./cx-header";
@@ -12,10 +13,12 @@ import { Topbar } from "./topbar";
 import { UiPrefsProvider, useUiPrefs } from "./ui-prefs";
 import "./declutter.css";
 import "./cx-shell.css";
+import "./color-theme.css";
+import "./typography.css";
 
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
-type FrameProps = { user: { name: string; email: string }; unread: number; logoutAction: () => Promise<void>; available?: Record<string, boolean>; children: ReactNode };
+type FrameProps = { user: { name: string; email: string }; unread: number; cxUnread?: number; logoutAction: () => Promise<void>; available?: Record<string, boolean>; children: ReactNode };
 
 function useFocusShortcuts() {
   const { prefs, update } = useUiPrefs();
@@ -37,10 +40,11 @@ function useFocusShortcuts() {
 /** SEO workspace: dark full-height sidebar + light topbar. */
 function SeoFrame({ user, unread, logoutAction, available, children }: FrameProps) {
   const prefs = useFocusShortcuts();
+  const { accent } = useUiPrefs();
   const [mobileOpen, setMobileOpen] = useState(false);
   const close = useCallback(() => setMobileOpen(false), []);
   return (
-    <div className="group/shell flex min-h-screen" data-focus={prefs.focus ? "on" : "off"} data-density={prefs.density}>
+    <div style={colorThemeStyle(accent)} className="group/shell platform-shell flex min-h-screen" data-focus={prefs.focus ? "on" : "off"} data-density={prefs.density}>
       <Sidebar mobileOpen={mobileOpen} onClose={close} available={available} />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar user={user} unread={unread} onMenu={() => setMobileOpen(true)} logoutAction={logoutAction} />
@@ -50,24 +54,29 @@ function SeoFrame({ user, unread, logoutAction, available, children }: FrameProp
   );
 }
 
-/**
- * CX workspace (Konnect layout): full-width brand header with tabs, a per-tab white sidebar that
- * becomes an icon rail (collapsed, focus mode, or when a <SectionPanel> is present). No menu button on
- * desktop; phones and tablets open the sidebar in a drawer from the header.
- */
-function CxFrame({ user, unread, logoutAction, children }: FrameProps) {
+/** CX workspace: a light navigation shell, responsive rail, and independent design tokens. */
+function CxFrame({ user, cxUnread = 0, logoutAction, children }: FrameProps) {
   const prefs = useFocusShortcuts();
+  const { accent } = useUiPrefs();
+  useEffect(() => {
+    try {
+      const shell = document.querySelector<HTMLElement>('[data-shell="cx"]');
+      if (shell) shell.dataset.theme = localStorage.getItem("synapse.cx.theme") === "dark" ? "dark" : "light";
+    } catch {}
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const close = useCallback(() => setMenuOpen(false), []);
   return (
     <div
-      className="group/shell cx-shell flex min-h-screen flex-col bg-bg"
+      style={colorThemeStyle(accent)}
+      className="group/shell platform-shell cx-shell flex min-h-screen flex-col bg-bg"
       data-shell="cx"
+      data-theme="light"
       data-focus={prefs.focus ? "on" : "off"}
       data-density={prefs.density}
       data-rail={prefs.focus || prefs.collapsed ? "on" : "off"}
     >
-      <CxHeader user={user} unread={unread} onMenu={() => setMenuOpen(true)} logoutAction={logoutAction} />
+      <CxHeader user={user} unread={cxUnread} onMenu={() => setMenuOpen(true)} logoutAction={logoutAction} />
       <div className="flex min-w-0 flex-1">
         <CxSidebar />
         <main className="min-w-0 flex-1">{children}</main>

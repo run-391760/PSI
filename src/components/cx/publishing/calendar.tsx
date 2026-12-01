@@ -30,7 +30,7 @@ export function Calendar({ brandId, posts: initial, campaigns, canAuthor }: { br
   const router = useRouter();
   const [posts, setPosts] = useState(initial);
   useEffect(() => setPosts(initial), [initial]);
-  const [view, setView] = useState<"month" | "week">("month");
+  const [view, setView] = useState<"month" | "week">("week");
   const [anchor, setAnchor] = useState<Date | null>(null);
   const [channel, setChannel] = useState("");
   const [campaign, setCampaign] = useState("");

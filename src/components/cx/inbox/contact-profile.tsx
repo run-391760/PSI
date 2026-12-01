@@ -155,10 +155,10 @@ export function ContactProfile({ brand, detail, duplicates }: { brand: string; d
   );
 }
 
-/** User Journey: every touchpoint across channels, ascending/descending, last 30/60/180 days or all time. */
+/** User Journey: every touchpoint across channels, ascending/descending, last 7/30/60/180 days or all time. */
 function JourneyTab({ brand, detail }: { brand: string; detail: ContactDetail }) {
   const [order, setOrder] = useState<"desc" | "asc">("desc");
-  const [days, setDays] = useState<"30" | "60" | "180" | "0">("30");
+  const [days, setDays] = useState<"7" | "30" | "60" | "180" | "0">("7");
   const all = useMemo<JourneyItem[]>(() => [
     ...detail.tickets.map((t) => ({ at: t.created_at, kind: "ticket" as const, title: `Opened #${t.number}: ${t.subject}`, channel: t.channel_kind, ticketId: t.id })),
     ...detail.tickets.filter((t) => t.csat != null).map((t) => ({ at: t.updated_at, kind: "csat" as const, title: `Rated #${t.number} ${t.csat}/5`, channel: t.channel_kind, ticketId: t.id })),
@@ -170,7 +170,7 @@ function JourneyTab({ brand, detail }: { brand: string; detail: ContactDetail })
   return (
     <div className="p-4">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Segmented value={days} onChange={setDays} options={[{ value: "30", label: "30 days" }, { value: "60", label: "60 days" }, { value: "180", label: "180 days" }, { value: "0", label: "All" }]} />
+        <Segmented value={days} onChange={setDays} options={[{ value: "7", label: "7 days" }, { value: "30", label: "30 days" }, { value: "60", label: "60 days" }, { value: "180", label: "180 days" }, { value: "0", label: "All" }]} />
         <Segmented value={order} onChange={setOrder} options={[{ value: "desc", label: "Newest first" }, { value: "asc", label: "Oldest first" }]} />
         <span className="text-[12px] text-text-3">{items.length} of {all.length} events</span>
       </div>

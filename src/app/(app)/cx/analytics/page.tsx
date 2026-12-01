@@ -39,7 +39,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const { brand, switcher } = await pubContext(user.id, sp);
   if (!brand) return <NoBrand title="Social analytics" section="Analytics" redirect="/cx/analytics" />;
-  const days = RANGES.includes(Number(sp.days)) ? Number(sp.days) : 30;
+  const days = RANGES.includes(Number(sp.days)) ? Number(sp.days) : 7;
   const [clicks, links, insights, history, published, conns] = await Promise.all([clickAnalytics(brand.id, days), listLinks(brand.id), channelInsights(brand.id), statHistory(brand.id), publishedSummary(brand.id, days), connections(brand.id)]);
   const formula = await getFormula(brand.id);
   const scored = scorePosts(insights, formula);

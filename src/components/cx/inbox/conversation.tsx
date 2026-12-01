@@ -17,6 +17,7 @@ import { Callout } from "@/components/ui/feedback";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { crmLabel, linkSegments, sentReplyActions, SETTABLE_STATUSES, type CrmStatus } from "@/lib/cx/inbox/model";
 import type { Attachment, MessageRow, TicketDetail } from "@/lib/cx/inbox/store";
+import { publicLink } from "@/lib/cx/inbox/links";
 import { slaStatus } from "@/lib/cx/inbox/sla";
 import { dateTimeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -244,7 +245,9 @@ export function Conversation(props: Props) {
             {items.length === 0 && <p className="py-8 text-center text-[13px] text-text-3">{tab === "private" ? "No private messages yet. Internal notes, escalations and child-ticket notes appear here." : "No messages."}</p>}
             {items.map((m, i) => (
               <Message
-                key={`${m.id}-${m.from_ticket ?? ""}`} m={m} align={prefs.align} brand={brand.id} ai={ai} lang={prefs.translateTo}
+                key={`${m.id}-${m.from_ticket ?? ""}`} m={m}
+                sourceUrl={m.direction === "note" || m.from_ticket || (m.direction === "out" && m.delivery !== "sent") ? null : publicLink({ threadKey, mentionUrl: detail.mentions?.find((mention) => mention.url)?.url, postUrl: t.post_url, firstBody: detail.messages.find((message) => message.direction === "in")?.body, commentId: m.external_id })}
+                align={prefs.align} brand={brand.id} ai={ai} lang={prefs.translateTo}
                 collapsible={collapsedMode && m.direction !== "note"} defaultOpen={!collapsedMode || i === 0 || m.direction === "note"}
                 replyTo={m.reply_to ? byId.get(m.reply_to) ?? null : null}
                 mentionNames={(m.mentions ?? []).map(agentName).filter(Boolean)}
@@ -468,7 +471,7 @@ function Body({ text }: { text: string }) {
 
 type ManageReply = { edit: boolean; delete: boolean; net: string; run: (action: "edit" | "delete", text?: string) => Promise<boolean> };
 
-function Message({ m, align, brand, ai, lang, collapsible, defaultOpen, replyTo, mentionNames, onReply, bookmarked, onBookmark, onModerate, manage }: { m: Item; align: "split" | "left"; brand: string; ai: boolean; lang: string; collapsible: boolean; defaultOpen: boolean; replyTo: MessageRow | null; mentionNames: string[]; onReply?: () => void; bookmarked?: boolean; onBookmark?: () => void; onModerate?: (action: "hide" | "unhide" | "delete") => void; manage?: ManageReply }) {
+function Message({ m, sourceUrl, align, brand, ai, lang, collapsible, defaultOpen, replyTo, mentionNames, onReply, bookmarked, onBookmark, onModerate, manage }: { m: Item; sourceUrl: string | null; align: "split" | "left"; brand: string; ai: boolean; lang: string; collapsible: boolean; defaultOpen: boolean; replyTo: MessageRow | null; mentionNames: string[]; onReply?: () => void; bookmarked?: boolean; onBookmark?: () => void; onModerate?: (action: "hide" | "unhide" | "delete") => void; manage?: ManageReply }) {
   const [open, setOpen] = useState(defaultOpen);
   const [editing, setEditing] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -485,13 +488,15 @@ function Message({ m, align, brand, ai, lang, collapsible, defaultOpen, replyTo,
   const right = align === "split" && (out || note);
   if (collapsible && !open)
     return (
-      <button type="button" onClick={() => setOpen(true)} className="flex w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-left hover:bg-surface-2">
-        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-text-3" />
-        <span className="shrink-0 text-[12.5px] font-medium text-text">{m.author_name || (out ? "Agent" : "Customer")}</span>
-        <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">{m.body.replace(/\s+/g, " ").slice(0, 160)}</span>
-        {(m.attachments ?? []).length > 0 && <Paperclip className="h-3 w-3 shrink-0 text-text-3" />}
-        <time className="shrink-0 text-[11.5px] text-text-3" suppressHydrationWarning>{dateTimeLabel(m.created_at)}</time>
-      </button>
+      <div className="flex w-full items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 hover:bg-surface-2">
+        <button type="button" onClick={() => setOpen(true)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-text-3" />
+          <span className="shrink-0 text-[12.5px] font-medium text-text">{m.author_name || (out ? "Agent" : "Customer")}</span>
+          <span className="min-w-0 flex-1 truncate text-[12.5px] text-text-3">{m.body.replace(/\s+/g, " ").slice(0, 160)}</span>
+          {(m.attachments ?? []).length > 0 && <Paperclip className="h-3 w-3 shrink-0 text-text-3" />}
+        </button>
+        <Ago iso={m.created_at} absolute href={sourceUrl} className="shrink-0 text-[11.5px] text-text-3" />
+      </div>
     );
   return (
     <div className={cn("flex gap-2", right ? "justify-end" : "justify-start")}>
@@ -500,7 +505,7 @@ function Message({ m, align, brand, ai, lang, collapsible, defaultOpen, replyTo,
           {collapsible && <button type="button" onClick={() => setOpen(false)} className="-ml-1 rounded p-0.5 hover:bg-surface-3" aria-label="Collapse"><ChevronDown className="h-3.5 w-3.5" /></button>}
           <span className="font-medium text-text-2">{m.author_name || (out ? "Agent" : "Customer")}</span>
           {note && <span className="inline-flex items-center gap-0.5 text-warning-ink"><Lock className="h-3 w-3" />{m.from_ticket ? `Note from #${m.from_ticket}` : "Private"}</span>}
-          <time title={dateTimeLabel(m.created_at)} suppressHydrationWarning>{dateTimeLabel(m.created_at)}</time>
+          <Ago iso={m.created_at} absolute href={sourceUrl} />
           {onBookmark && <button type="button" onClick={onBookmark} className={cn("inline-flex items-center gap-0.5 hover:underline", bookmarked ? "text-link" : "text-text-3")} aria-label={bookmarked ? "Remove message bookmark" : "Bookmark message"} title={bookmarked ? "Bookmarked" : "Bookmark this message"}>{bookmarked ? <BookmarkCheck className="h-3 w-3" /> : <Bookmark className="h-3 w-3" />}{bookmarked ? "Saved" : ""}</button>}
           {onReply && <button type="button" onClick={onReply} className="inline-flex items-center gap-0.5 text-link hover:underline"><CornerDownRight className="h-3 w-3" />Reply to this</button>}
           {m.moderation === "hidden" && <span className="rounded bg-warning-soft px-1 text-warning-ink">Hidden on the platform</span>}

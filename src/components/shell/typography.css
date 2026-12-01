@@ -1,0 +1,39 @@
+/* Typography increases by one pixel without scaling icons or layout spacing. */
+.platform-shell {
+  font-size: 15px;
+  --text-xs: calc(.75rem + 1px);
+  --text-sm: calc(.875rem + 1px);
+  --text-base: calc(1rem + 1px);
+  --text-lg: calc(1.125rem + 1px);
+  --text-xl: calc(1.25rem + 1px);
+  --text-2xl: calc(1.5rem + 1px);
+  --text-3xl: calc(1.875rem + 1px);
+  --text-4xl: calc(2.25rem + 1px);
+  --text-5xl: calc(3rem + 1px);
+  --text-6xl: calc(3.75rem + 1px);
+}
+:where(.platform-shell) :where([class~="text-[8px]"]) { font-size: 9px; }
+:where(.platform-shell) :where([class~="text-[10px]"]) { font-size: 11px; }
+:where(.platform-shell) :where([class~="text-[10.5px]"]) { font-size: 11.5px; }
+:where(.platform-shell) :where([class~="text-[11px]"]) { font-size: 12px; }
+:where(.platform-shell) :where([class~="text-[11.5px]"]) { font-size: 12.5px; }
+:where(.platform-shell) :where([class~="text-[12px]"]) { font-size: 13px; }
+:where(.platform-shell) :where([class~="text-[12.5px]"]) { font-size: 13.5px; }
+:where(.platform-shell) :where([class~="text-[13px]"]) { font-size: 14px; }
+:where(.platform-shell) :where([class~="text-[13.5px]"]) { font-size: 14.5px; }
+:where(.platform-shell) :where([class~="text-[14px]"]) { font-size: 15px; }
+:where(.platform-shell) :where([class~="text-[14.5px]"]) { font-size: 15.5px; }
+:where(.platform-shell) :where([class~="text-[15px]"]) { font-size: 16px; }
+:where(.platform-shell) :where([class~="text-[15.5px]"]) { font-size: 16.5px; }
+:where(.platform-shell) :where([class~="text-[16px]"]) { font-size: 17px; }
+:where(.platform-shell) :where([class~="text-[17px]"]) { font-size: 18px; }
+:where(.platform-shell) :where([class~="text-[18px]"]) { font-size: 19px; }
+:where(.platform-shell) :where([class~="text-[19px]"]) { font-size: 20px; }
+:where(.platform-shell) :where([class~="text-[20px]"]) { font-size: 21px; }
+:where(.platform-shell) :where([class~="text-[22px]"]) { font-size: 23px; }
+:where(.platform-shell) :where([class~="text-[24px]"]) { font-size: 25px; }
+:where(.platform-shell) :where([class~="text-[26px]"]) { font-size: 27px; }
+:where(.platform-shell) :where([class~="text-[28px]"]) { font-size: 29px; }
+:where(.platform-shell) :where([class~="text-[30px]"]) { font-size: 31px; }
+:where(.platform-shell) :where([class~="text-[34px]"]) { font-size: 35px; }
+:where(.platform-shell) :where([class~="text-[40px]"]) { font-size: 41px; }

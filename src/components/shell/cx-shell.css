@@ -1,75 +1,304 @@
-/*
- * CX workspace shell (Konnect layout, WP-K1). Root: .cx-shell[data-rail="on|off"].
- * Tokens: dark brand-blue header, light-blue active rows. Unlayered so it wins over utilities.
- */
+@font-face {
+  font-family: "Manrope CX";
+  src: url("/fonts/manrope-variable.ttf") format("truetype");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* CX owns its palette and proportions. SEO continues to use the application defaults. */
 .cx-shell {
-  /* Same palette as the SEO workspace: navy navigation chrome (--nav-*) and the purple brand accent. */
-  --cx-header: var(--nav-bg);
-  --cx-header-2: var(--nav-bg-2);
-  --cx-header-ink: #ffffff;
-  --cx-header-muted: var(--nav-text);
-  --cx-header-field: rgba(255, 255, 255, 0.08);
-  --cx-tab-active: #8b7cff;
+  color-scheme: light;
+  font-family: "Manrope CX", "Segoe UI", sans-serif;
+  --cx-header-height: 72px;
+  --cx-page-gutter: 32px;
+  --cx-header-sidebar-width: 244px;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;
+  --surface-3: #eff1f4;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --text: #25282d;
+  --text-2: #60656e;
+  --text-3: #737983;
+  --link: #3568a8;
+  --brand: var(--user-accent, #34097e);
+  --brand-hover: color-mix(in srgb, var(--brand) 88%, #000);
+  --brand-soft: color-mix(in srgb, var(--brand) 10%, transparent);
+  --brand-ink: var(--user-accent-ink-light, #34097e);
+  --good: #239668;
+  --good-ink: #17704c;
+  --good-soft: #e7f5ec;
+  --warning: #e5ac48;
+  --warning-ink: #936215;
+  --warning-soft: #fcf3df;
+  --serious: #d88b65;
+  --serious-ink: #a35332;
+  --serious-soft: #fcf0e8;
+  --critical: #d66673;
+  --critical-ink: #b34354;
+  --critical-soft: #fceef0;
+  --info-soft: #edf1fc;
+  --chart-grid: #e5e7eb;
+  --chart-axis: #d1d5db;
+  --chart-text: #737983;
+  --cx-header: var(--surface);
+  --cx-header-2: var(--surface-2);
+  --cx-header-ink: var(--text);
+  --cx-header-muted: var(--text-2);
+  --cx-header-field: var(--surface-2);
+  --cx-tab-active: var(--text);
   --cx-accent: var(--brand);
   --cx-active-bg: var(--brand-soft);
-  --cx-active-ink: var(--brand-ink);
-  --cx-group-bg: var(--surface-3);
+  --cx-active-ink: var(--text);
+  --cx-group-bg: var(--surface-2);
+  --shadow-sm: 0 2px 6px rgb(24 28 36 / 3%);
+  --shadow-md: 0 8px 32px rgb(24 28 36 / 8%);
+  --shadow-lg: 0 24px 80px rgb(24 28 36 / 17%);
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+.cx-shell :where(button, input, select, textarea) { font-family: inherit; }
+.cx-shell :where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+.cx-shell :where(button, a) { -webkit-tap-highlight-color: transparent; }
+.cx-shell .cx-tabs { scrollbar-width: none; }
+.cx-shell .cx-tab { font-weight: 650; }
+.cx-shell .cx-drawer nav li > a,
+.cx-shell [data-section-panel] nav a { font-weight: 650; }
+.cx-shell .cx-tabs::-webkit-scrollbar { display: none; }
+.cx-shell .cx-header { box-shadow: 0 2px 12px rgb(24 28 36 / 2%); }
+.cx-shell .cx-tab[aria-current="page"] { box-shadow: inset 0 0 0 1px rgb(23 108 82 / 5%); }
+.cx-shell .cx-command-trigger { transition: border-color .18s, background-color .18s; }
+.cx-shell .cx-command-trigger:hover { border-color: var(--brand); background: var(--surface); }
+.cx-shell .cx-header [aria-label="Account menu"] > span {
+  width: 34px; height: 34px; background: var(--brand-soft); color: var(--brand-ink);
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px var(--border);
 }
 
-/* Sidebar and hamburger drawer use the dark SEO sidebar colours: the shared text/surface tokens are
-   re-pointed at the nav palette inside them, so the components keep their token classes. */
-.cx-shell .cx-sidebar,
-.cx-drawer {
-  color-scheme: dark;
-  --surface: var(--nav-bg);
-  --surface-2: rgba(255, 255, 255, 0.05);
-  --surface-3: rgba(255, 255, 255, 0.08);
-  --border: rgba(255, 255, 255, 0.06);
-  --text: #ffffff;
-  --text-2: var(--nav-text);
-  --text-3: var(--nav-muted);
-  --cx-active-bg: var(--nav-active);
-  --cx-active-ink: #ffffff;
-  background: var(--nav-bg);
+/* Full sidebar, collapsed rail, and mobile drawer all retain the same destinations. */
+.cx-shell .cx-sidebar { width: 244px; background: var(--surface-2); }
+.cx-shell .cx-sidebar nav { padding: 15px 12px; }
+.cx-shell .cx-sidebar nav > div { margin-bottom: 15px; }
+.cx-shell .cx-sidebar nav > div > div.cx-rail-hide {
+  padding: 10px 12px 9px; font-size: 11px; font-weight: 700;
+  letter-spacing: .11em; color: var(--text-3);
 }
-.cx-shell .cx-sidebar [aria-current="page"] svg,
-.cx-drawer [aria-current="page"] svg {
-  color: #b3a8ff;
+.cx-shell .cx-sidebar nav li + li { margin-top: 4px; }
+.cx-shell .cx-sidebar nav li > a {
+  height: 42px; padding: 0 12px; border-radius: 10px; gap: 11px;
+  font-size: 13.5px; font-weight: 650;
 }
-
-/* Header tabs scroll sideways on narrow screens without a visible scrollbar. */
-.cx-tabs {
-  scrollbar-width: none;
-}
-.cx-tabs::-webkit-scrollbar {
-  display: none;
-}
-
-/* Desktop sidebar: full (220px) or icon rail (52px). The rail is on when the user collapsed it, in
-   focus mode (data-rail="on"), or whenever a <SectionPanel> is on the page. */
-.cx-sidebar {
-  width: 220px;
-}
-.cx-rail-only {
-  display: none !important;
-}
+.cx-shell .cx-sidebar nav li > a[aria-current="page"] { font-weight: 750; }
+.cx-shell .cx-sidebar nav li > a[aria-current="page"] svg { color: var(--brand-ink); }
+.cx-shell .cx-sidebar > div:last-child { padding: 12px; }
+.cx-shell .cx-sidebar > div:last-child button { border-radius: 10px; padding-inline: 12px; height: 38px; }
+.cx-shell .cx-rail-only { display: none !important; }
+.cx-shell .cx-drawer { background: var(--surface); color: var(--text); }
+.cx-shell .cx-drawer > div:first-child { height: 72px; color: var(--text); border-color: var(--border); }
+.cx-shell .cx-drawer nav li > a { margin: 3px 12px; border-radius: 10px; min-height: 42px; }
+.cx-shell [data-section-panel] { top: var(--cx-header-height); }
 @media (min-width: 1024px) {
+  .cx-shell .cx-header-row {
+    display: grid; grid-template-columns: var(--cx-header-sidebar-width) minmax(0, 1fr) auto;
+    gap: 0; padding: 0 20px 0 0;
+  }
+  .cx-shell .cx-wordmark { width: auto; margin: 0; padding-left: 24px; }
+  .cx-shell .cx-header-row > .cx-tabs { min-width: 0; padding-left: var(--cx-page-gutter); }
+  .cx-shell .cx-header-row > .cx-tabs .cx-tab { height: 42px; }
+  .cx-shell .cx-header-row > div:last-child { margin-left: 12px; }
+  .cx-shell:has([data-section-panel]) { --cx-header-sidebar-width: 296px; }
+  .cx-shell [data-section-panel] { height: calc(100dvh - var(--cx-header-height)); width: 224px; }
+  .cx-shell [data-section-panel] nav > div > ul > li > a { margin: 3px 10px; border-radius: 8px; border-left-width: 0; padding: 10px 12px; }
   .cx-shell[data-rail="on"] .cx-sidebar,
-  .cx-shell:has([data-section-panel]) .cx-sidebar {
-    width: 52px;
-  }
+  .cx-shell:has([data-section-panel]) .cx-sidebar { width: 72px; }
+  .cx-shell[data-rail="on"] .cx-sidebar nav,
+  .cx-shell:has([data-section-panel]) .cx-sidebar nav { padding-inline: 10px; }
   .cx-shell[data-rail="on"] .cx-rail-hide,
-  .cx-shell:has([data-section-panel]) .cx-rail-hide {
-    display: none !important;
-  }
+  .cx-shell:has([data-section-panel]) .cx-rail-hide { display: none !important; }
   .cx-shell[data-rail="on"] .cx-rail-only,
-  .cx-shell:has([data-section-panel]) .cx-rail-only {
-    display: block !important;
-  }
+  .cx-shell:has([data-section-panel]) .cx-rail-only { display: block !important; }
   .cx-shell[data-rail="on"] .cx-rail-center,
-  .cx-shell:has([data-section-panel]) .cx-rail-center {
-    justify-content: center;
-    padding-left: 0;
-    padding-right: 0;
-  }
+  .cx-shell:has([data-section-panel]) .cx-rail-center { justify-content: center; padding-inline: 0 !important; }
+}
+
+/* Shared primitives get their new CX treatment without changing their behavior or SEO styling. */
+.cx-shell [data-ui="page"] { padding: 30px 32px 40px; max-width: 1680px; }
+/* Keep page headings short and retain page actions and filters. */
+.cx-shell [data-ui="page-header"] { margin-bottom: 22px; }
+.cx-shell [data-ui="page-header-row"] { align-items: center; gap: 12px; }
+.cx-shell [data-ui="page-heading"] { display: contents; }
+.cx-shell [data-ui="page-header"] h1 { margin-right: auto; font-size: 25px; letter-spacing: -.035em; line-height: 1.4; font-weight: 700; }
+.cx-shell [data-ui="page-header"] > nav,
+.cx-shell [data-ui="page-subject"],
+.cx-shell [data-ui="page-description"],
+.cx-shell [data-ui="page-meta"] > span:not(:has(a, button, select, input, [role="button"])) { display: none; }
+.cx-shell [data-ui="page-meta"] { margin-top: 0; }
+.cx-shell [data-ui="page-meta"]:not(:has(a, button, select:not([aria-label="Brand"]), input, [role="button"])) { display: none; }
+.cx-shell [data-ui="page-header"] [aria-label="Brand"] { display: none; }
+.cx-shell [data-ui="card"] { border-radius: 16px; box-shadow: 0 3px 14px rgb(24 28 36 / 2%); }
+.cx-shell [data-ui="card-header"] { padding: 20px 22px 14px; gap: 16px; }
+.cx-shell [data-ui="card-header"] h2 { font-size: 15px; font-weight: 750; letter-spacing: -.02em; }
+.cx-shell [data-ui="card-body"] { padding: 0 22px 22px; }
+.cx-shell [data-ui="button"] { border-radius: 9px; gap: 7px; }
+.cx-shell [data-ui="button"][data-variant="primary"] { box-shadow: 0 3px 7px rgb(23 108 82 / 12%); }
+.cx-shell[data-density="comfortable"] [data-ui="button"][data-size="md"] { min-height: 38px; padding-inline: 14px; }
+.cx-shell[data-density="comfortable"] [data-ui="button"][data-size="sm"] { min-height: 32px; }
+.cx-shell[data-density="comfortable"] :where(input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]):not([type=color]), select) {
+  min-height: 36px; border-radius: 9px;
+}
+.cx-shell textarea { border-radius: 10px; line-height: 1.65; }
+.cx-shell input[type="checkbox"] { accent-color: var(--brand); }
+.cx-shell kbd { font-family: inherit; }
+.cx-shell dialog { border-radius: 20px; box-shadow: var(--shadow-lg); color: var(--text); }
+.cx-shell dialog::backdrop { background: rgb(24 28 36 / 28%); backdrop-filter: blur(4px); }
+.cx-shell [role="menu"] { border-radius: 13px; padding: 6px; }
+.cx-shell [role="menu"] [role="menuitem"] { border-radius: 8px; }
+.cx-shell [role="tablist"] { gap: 4px; }
+.cx-shell [role="tab"] { border-radius: 8px; }
+.cx-shell table { border-collapse: separate; border-spacing: 0; }
+.cx-shell table thead { background: var(--surface-2); }
+.cx-shell table th { color: var(--text-3); font-size: 12px; font-weight: 650; }
+.cx-shell[data-density="comfortable"] table :is(th, td) { padding-top: 13px; padding-bottom: 13px; }
+.cx-shell table tbody tr { transition: background-color .15s; }
+.cx-shell table tbody tr:hover { background: var(--surface-2); }
+.cx-shell table td { border-color: var(--border); }
+.cx-shell .cx-network-icon { line-height: 1; vertical-align: middle; }
+
+/* Metrics read as separate cards rather than one dense strip. Values and links remain intact. */
+.cx-shell [data-ui="metric-strip"] {
+  gap: 14px; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.cx-shell [data-ui="metric-strip"] > [data-ui="metric"] {
+  position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 13px;
+  padding: 18px 18px 16px; background: var(--surface); box-shadow: 0 2px 5px rgb(24 28 36 / 2%);
+  --tile-accent: #46a582;
+}
+.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]::before {
+  content: ""; position: absolute; width: 3px; height: 15px; border-radius: 3px;
+  top: 19px; left: 0; background: var(--tile-accent);
+}
+.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+2) { --tile-accent: #a990d0; }
+.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+3) { --tile-accent: #dfaa62; }
+.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+4) { --tile-accent: #77a5ca; }
+.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+5) { --tile-accent: #cf93aa; }
+.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+6) { --tile-accent: #8eaf75; }
+.cx-shell [data-ui="metric"] > div:first-child { font-size: 12.5px; }
+.cx-shell [data-ui="metric"] > div:nth-child(2) { margin-top: 9px; }
+.cx-shell [data-ui="metric"] > div:nth-child(2) > span:first-child,
+.cx-shell [data-ui="metric"] > div:nth-child(2) > a > span { font-size: 24px; color: var(--text); font-weight: 750; }
+
+/* Conversation cards and the filter surface have a distinct, spacious hierarchy. */
+.cx-shell .cx-inbox-toolbar { gap: 12px; }
+.cx-shell .cx-inbox-toolbar > form { flex-basis: 260px; }
+.cx-shell .cx-inbox-toolbar > form input { height: 40px; padding-left: 34px; }
+.cx-shell .cx-inbox-toolbar > button { min-height: 38px; border-radius: 10px; }
+.cx-shell .cx-inbox section[aria-label="Tickets"] > ul > li { border-radius: 14px; }
+.cx-shell .cx-conversation-layout { border-radius: 16px; }
+.cx-shell .cx-conversation-layout section[aria-label="Tickets"] > div:first-child { background: var(--surface); }
+.cx-shell .cx-conversation-layout section[aria-label="Tickets"] ul > li { padding-block: 15px; }
+.cx-shell .cx-inbox [role="dialog"][aria-label="Filter"] > div { padding: 20px; }
+.cx-shell .cx-inbox [data-focus-hide].sticky { top: calc(var(--cx-header-height) + 20px); }
+.cx-shell .cx-inbox [data-focus-hide].sticky > div { border-radius: 15px; }
+.cx-shell [data-ui="page"] > .grid { gap: 20px; }
+.cx-shell .cx-inbox > div:first-child [data-ui="metric-strip"] { margin-bottom: 5px; }
+
+/* Dark mode uses neutral charcoal surfaces. */
+.cx-shell[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #17181c;
+  --surface: #202126;
+  --surface-2: #27292f;
+  --surface-3: #30333a;
+  --border: #383b44;
+  --border-strong: #515662;
+  --text: #f0f1f4;
+  --text-2: #bdc1cb;
+  --text-3: #969ca9;
+  --link: #91bafa;
+  --brand: var(--user-accent, #34097e);
+  --brand-hover: color-mix(in srgb, var(--brand) 85%, #fff);
+  --brand-soft: color-mix(in srgb, var(--brand) 16%, transparent);
+  --brand-ink: var(--user-accent-ink-dark, #bda1ff);
+  --good-ink: #85cfa4;
+  --good-soft: #254531;
+  --warning-ink: #eac580;
+  --warning-soft: #453c27;
+  --serious-ink: #e8ad8e;
+  --serious-soft: #49362c;
+  --critical-ink: #ef9ca9;
+  --critical-soft: #492d35;
+  --info-soft: #2a3547;
+  --chart-grid: #383b44;
+  --chart-axis: #515662;
+  --chart-text: #969ca9;
+}
+.cx-shell[data-theme="dark"] .cx-sidebar { background: #1c1e23; }
+.cx-shell[data-theme="dark"] [data-ui="button"][data-variant="primary"] { color: #102d21; }
+.cx-shell[data-density="compact"] { --cx-page-gutter: 20px; }
+.cx-shell[data-density="compact"] [data-ui="page"] { padding: 20px; }
+.cx-shell[data-density="compact"] [data-ui="metric-strip"] { gap: 8px; }
+.cx-shell[data-density="compact"] [data-ui="metric-strip"] > [data-ui="metric"] { padding: 12px 14px; }
+.cx-shell[data-density="compact"] [data-ui="card-header"] { padding: 14px 16px 10px; }
+.cx-shell[data-density="compact"] [data-ui="card-body"] { padding: 0 16px 16px; }
+@media (max-width: 1279px) {
+  .cx-shell { --cx-page-gutter: 24px; }
+  .cx-shell .cx-tab { padding-inline: 10px; gap: 6px; }
+  .cx-shell [data-ui="page"] { padding: 24px; }
+  .cx-shell [data-ui="metric-strip"] { gap: 10px; }
+  .cx-shell [data-ui="metric-strip"] > [data-ui="metric"] { padding: 15px 12px; }
+}
+@media (max-width: 1023px) {
+  .cx-shell { --cx-header-height: 122px; }
+  .cx-shell .cx-header-row { height: 68px; }
+  .cx-shell .cx-tab { padding-block: 9px; }
+  .cx-shell [data-ui="page"] { padding: 22px 20px 32px; }
+  .cx-shell [data-section-panel] { position: static; }
+}
+@media (max-width: 639px) {
+  .cx-shell [data-ui="page"] { padding: 20px 14px 28px; }
+  .cx-shell [data-ui="page-header"] h1 { font-size: 24px; }
+  .cx-shell [data-ui="page-header"] { margin-bottom: 20px; }
+  .cx-shell [data-ui="card-header"] { padding: 16px 16px 12px; }
+  .cx-shell [data-ui="card-body"] { padding: 0 16px 16px; }
+  .cx-shell [data-ui="metric-strip"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cx-shell [data-ui="metric-strip"] > [data-ui="metric"] { padding: 15px 13px; }
+  .cx-shell [data-ui="metric"] > div:nth-child(2) > span:first-child,
+  .cx-shell [data-ui="metric"] > div:nth-child(2) > a > span { font-size: 22px; }
+  .cx-shell .cx-inbox-toolbar > form { flex-basis: 100%; }
+  .cx-shell .cx-inbox-toolbar { gap: 9px; }
+  .cx-shell .cx-inbox-toolbar > [data-ui="button"] { flex-grow: 1; }
+  .cx-shell .cx-conversation-layout { min-height: 560px; }
+  .cx-shell dialog { border-radius: 20px 20px 0 0; }
+  .cx-shell .cx-header-row { padding-inline: 12px; gap: 8px; }
+  .cx-shell .cx-header-row > div:last-child { gap: 2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-shell *, .cx-shell *::before, .cx-shell *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: .01ms !important; }
+}
+
+.cx-shell [data-ui="conversation-card"] { border-radius: 15px; box-shadow: 0 3px 12px rgb(24 28 36 / 3%); overflow: clip; }
+.cx-shell [data-ui="conversation-card"] > div:first-child { padding-top: 20px; padding-bottom: 8px; }
+.cx-shell [data-ui="conversation-card"] > div:last-child { background: var(--surface-2); padding-block: 11px; border-radius: 0 0 15px 15px; }
+.cx-shell .cx-filter-panel { border: 1px solid var(--border); border-radius: 15px; padding: 16px 12px 0; }
+.cx-shell .cx-filter-panel > div:first-child { padding: 1px 4px 16px; }
+.cx-shell .cx-filter-panel > div:first-child > span:first-child { font-size: 13px; letter-spacing: -.01em; text-transform: none; font-weight: 750; }
+.cx-shell .cx-filter-panel .scroll-thin > div.space-y-5 > div { border-radius: 12px; }
+.cx-shell [data-ui="report-filters"] { gap: 16px; padding: 16px; margin-bottom: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 13px; }
+.cx-shell [data-ui="report-filters"] button { border-radius: 9px; }
+@media (max-width: 639px) {
+  .cx-shell [data-ui="report-filters"] { gap: 10px; padding: 12px; }
+  .cx-shell [data-ui="conversation-card"] > div:first-child { padding-top: 16px; }
+}
+
+.cx-shell[data-theme="dark"] .bg-brand.text-white,
+.cx-shell[data-theme="dark"] [class*="bg-[var(--cx-accent"] { color: #102d21; }
+.cx-shell main :where(section, article, li, div).border.bg-surface:is(.rounded-lg, .rounded-md) { border-radius: 14px; }
+
+.cx-shell .cx-inbox-stats [data-ui="metric"] {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tile-accent) 12%, var(--surface)), color-mix(in srgb, var(--tile-accent) 2%, var(--surface)));
 }

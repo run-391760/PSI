@@ -211,7 +211,7 @@ test("credentialStatus reports flags and never secret values", async () => {
     assert.equal(by("pagespeed").unsetOk, true);
     assert.equal(by("db-mailbox").configured, null);
     assert.equal(st.llm, true);
-    assert.deepEqual(by("dataforseo").env, [[{ name: "DATAFORSEO_LOGIN", set: true }, { name: "DATAFORSEO_PASSWORD", set: true }]]);
+    assert.deepEqual(by("dataforseo").env, [[{ name: "DATAFORSEO_LOGIN", set: true, configurable: true, app: false }, { name: "DATAFORSEO_PASSWORD", set: true, configurable: true, app: false }]]);
   } finally {
     for (const k of ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ENABLE_PAGESPEED"]) {
       if (saved[k] === undefined) delete process.env[k];

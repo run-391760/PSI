@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, Label, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Label, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { BarPatterns } from "@/components/charts/bar-patterns";
 import { ChartLegend } from "@/components/charts/parts";
 import { AXIS, GRID, series as seriesColor } from "@/components/charts/theme";
 import { compact } from "@/lib/format";
@@ -24,9 +25,9 @@ type Row = Record<string, string | number | null>;
 const colored = (s: KSeries[]) => s.map((x, i) => ({ ...x, color: x.color ?? seriesColor(i) }));
 const xLabel = (v: unknown, f: XFormat) => (f === "raw" ? String(v ?? "") : f === "week" ? bucketLabel(String(v), "week") : dmy(String(v ?? "")));
 const short = (s: string, n = 16) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-const AXIS_LABEL = { fill: "var(--chart-text)", fontSize: 11 } as const;
+const AXIS_LABEL = { fill: "var(--chart-text)", fontSize: 12 } as const;
 
-function Tip({ active, payload, label, xFormat, percent, labels }: { active?: boolean; payload?: { dataKey?: string | number; value?: unknown; color?: string; payload?: Row }[]; label?: unknown; xFormat: XFormat; percent?: boolean; labels: Record<string, string> }) {
+function Tip({ active, payload, label, xFormat, percent, labels, colors }: { active?: boolean; payload?: { dataKey?: string | number; value?: unknown; color?: string; payload?: Row }[]; label?: unknown; xFormat: XFormat; percent?: boolean; labels: Record<string, string>; colors?: Record<string, string> }) {
   if (!active || !payload?.length) return null;
   const sum = payload.reduce((s, p) => s + (Number(p.value) || 0), 0);
   return (
@@ -35,7 +36,7 @@ function Tip({ active, payload, label, xFormat, percent, labels }: { active?: bo
       <ul className="space-y-1">
         {payload.map((p) => (
           <li key={String(p.dataKey)} className="flex items-center gap-2">
-            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: p.color }} aria-hidden />
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colors?.[String(p.dataKey)] ?? p.color }} aria-hidden />
             <span className="flex-1 text-text-2">{labels[String(p.dataKey)] ?? String(p.dataKey)}</span>
             <span className="tabular font-medium text-text">
               {percent ? `${Number(p.value ?? 0).toFixed(1)}%` : Number(p.value ?? 0).toLocaleString("en-US")}
@@ -53,7 +54,7 @@ function Hint({ show }: { show: boolean }) {
   return show ? <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-[12.5px] text-text-3">All series hidden. Click a legend item to show it.</p> : null;
 }
 
-/** Smooth line chart over time buckets; one line per series; dots and the hovered point are clickable. */
+/** Smooth trends with fading fills; outlined points and the hovered bucket open the report drill-down. */
 export function LineChartK({
   data,
   series,
@@ -76,6 +77,7 @@ export function LineChartK({
   legend?: boolean;
 }) {
   const { openDrill } = useReport();
+  const gradientId = `report-trend-${useId().replace(/:/g, "")}`;
   const { hidden, toggle } = useSeriesToggle(shared);
   const s = colored(series);
   const visible = s.filter((x) => !hidden.has(x.key));
@@ -99,7 +101,7 @@ export function LineChartK({
           }}
         >
           <circle cx={p.cx} cy={p.cy} r={12} fill="transparent" />
-          <circle cx={p.cx} cy={p.cy} r={r} fill={color} stroke="var(--surface)" strokeWidth={2} />
+          <circle cx={p.cx} cy={p.cy} r={r} fill="var(--surface)" stroke={color} strokeWidth={2.5} />
         </g>
       );
     };
@@ -107,7 +109,7 @@ export function LineChartK({
     <div>
       <div className="relative" style={{ height }}>
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart
+          <AreaChart
             data={data}
             margin={{ top: 8, right: 12, bottom: 0, left: yLabel ? 8 : 0 }}
             onClick={(st: { activeLabel?: unknown } | null) => {
@@ -117,16 +119,22 @@ export function LineChartK({
             }}
             className="cursor-pointer"
           >
-            <CartesianGrid {...GRID} />
+            <defs>
+              {s.map((x, i) => <linearGradient key={x.key} id={`${gradientId}-${i}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={x.color} stopOpacity={0.28} />
+                <stop offset="95%" stopColor={x.color} stopOpacity={0.015} />
+              </linearGradient>)}
+            </defs>
+            <CartesianGrid {...GRID} strokeDasharray="4 7" strokeOpacity={0.55} />
             <XAxis dataKey="key" {...AXIS} tickFormatter={(v) => xLabel(v, fmt === "week" ? "day" : fmt)} minTickGap={20} dy={4} />
             <YAxis {...AXIS} axisLine={false} width={yLabel ? 56 : 44} allowDecimals={false} domain={[0, "auto"]} tickFormatter={(v) => compact(Number(v))}>
               {yLabel && <Label value={yLabel} angle={-90} position="insideLeft" style={{ ...AXIS_LABEL, textAnchor: "middle" }} />}
             </YAxis>
             <Tooltip content={<Tip xFormat={fmt} labels={labels} />} cursor={{ stroke: "var(--chart-axis)", strokeWidth: 1 }} />
             {visible.map((x) => (
-              <Line key={x.key} type="monotone" dataKey={x.key} name={x.label} stroke={x.color} strokeWidth={2.5} dot={dot(x.key, x.color, data.length > 40 ? 0 : 3.5)} activeDot={dot(x.key, x.color, 5)} isAnimationActive={false} />
+              <Area key={x.key} type="monotone" dataKey={x.key} name={x.label} stroke={x.color} strokeWidth={2.5} fill={`url(#${gradientId}-${s.indexOf(x)})`} fillOpacity={1} dot={dot(x.key, x.color, data.length > 40 ? 0 : 3.5)} activeDot={dot(x.key, x.color, 5)} connectNulls={false} isAnimationActive={false} />
             ))}
-          </LineChart>
+          </AreaChart>
         </ResponsiveContainer>
         <Hint show={!visible.length} />
       </div>
@@ -170,6 +178,7 @@ export function ColumnChartK({
   interval?: Interval;
 }) {
   const { openDrill } = useReport();
+  const patternId = `report-bars-${useId().replace(/:/g, "")}`;
   const { hidden, toggle } = useSeriesToggle(shared);
   const s = colored(series);
   const visible = s.filter((x) => !hidden.has(x.key));
@@ -187,6 +196,7 @@ export function ColumnChartK({
       <div className="relative" style={{ height }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} layout={horizontal ? "vertical" : "horizontal"} margin={{ top: 8, right: 12, bottom: 0, left: yLabel ? 8 : 0 }} barCategoryGap={data.length <= 2 ? "30%" : "18%"}>
+            <BarPatterns id={patternId} colors={s.map(x => x.color)} />
             <CartesianGrid {...GRID} vertical={!!horizontal} horizontal={!horizontal} />
             {horizontal ? (
               <>
@@ -201,18 +211,18 @@ export function ColumnChartK({
                 </YAxis>
               </>
             )}
-            <Tooltip content={<Tip xFormat="raw" percent={percent} labels={labels} />} labelFormatter={(v) => cat(v)} cursor={{ fill: "var(--surface-3)", opacity: 0.6 }} />
+            <Tooltip content={<Tip xFormat="raw" percent={percent} labels={labels} colors={Object.fromEntries(s.map(x => [x.key, x.color]))} />} labelFormatter={(v) => cat(v)} cursor={{ fill: "var(--surface-3)", opacity: 0.6 }} />
             {visible.map((x, i) => (
               <Bar
                 key={x.key}
                 dataKey={x.key}
                 name={x.label}
                 stackId={stackId}
-                fill={x.color}
+                fill={`url(#${patternId}-${s.indexOf(x)})`}
                 maxBarSize={horizontal ? 56 : 64}
                 radius={stackId ? (i === visible.length - 1 ? (horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0]) : 0) : horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0]}
-                stroke="var(--surface)"
-                strokeWidth={stackId ? 1 : 0}
+                stroke={x.color}
+                strokeWidth={1.2}
                 isAnimationActive={false}
                 style={{ cursor: "pointer" }}
                 onClick={(d: { payload?: Row }) => {
@@ -302,7 +312,7 @@ export function PieChartK({
                 isAnimationActive={false}
                 label={showLabels ? ({ payload }: { payload?: { label: string; value: number } }) => (payload ? `${short(payload.label, 18)}: ${pct(payload.value)} (${compact(payload.value)})` : "") : false}
                 labelLine={showLabels}
-                style={{ cursor: "pointer", fontSize: 11 }}
+                style={{ cursor: "pointer", fontSize: 12 }}
                 onClick={(_: unknown, i: number) => {
                   const sl = visible[i];
                   if (sl) openDrill(drillFor(drill, { series: sl.dim ?? sl.key, title: [sl.label] }));

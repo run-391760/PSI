@@ -53,8 +53,8 @@ export function BubbleChart({
       <ResponsiveContainer width="100%" height="100%">
         <ScatterChart margin={{ top: 26, right: 48, bottom: 18, left: 12 }}>
           <CartesianGrid {...GRID} vertical />
-          <XAxis type="number" dataKey="x" name={xLabel} {...AXIS} scale={log ? "log" : "auto"} domain={log && xTicks ? [xTicks[0], xTicks[xTicks.length - 1]] : [0, "auto"]} ticks={xTicks} tickFormatter={(v) => formatValue(v, xFormat)} label={{ value: xLabel, position: "insideBottom", offset: -10, fill: "var(--chart-text)", fontSize: 11 }} />
-          <YAxis type="number" dataKey="y" name={yLabel} {...AXIS} axisLine={false} width={56} scale={log ? "log" : "auto"} domain={log && yTicks ? [yTicks[0], yTicks[yTicks.length - 1]] : [0, "auto"]} ticks={yTicks} tickFormatter={(v) => formatValue(v, yFormat)} label={{ value: yLabel, angle: -90, position: "insideLeft", fill: "var(--chart-text)", fontSize: 11, dx: 6 }} />
+          <XAxis type="number" dataKey="x" name={xLabel} {...AXIS} scale={log ? "log" : "auto"} domain={log && xTicks ? [xTicks[0], xTicks[xTicks.length - 1]] : [0, "auto"]} ticks={xTicks} tickFormatter={(v) => formatValue(v, xFormat)} label={{ value: xLabel, position: "insideBottom", offset: -10, fill: "var(--chart-text)", fontSize: 12 }} />
+          <YAxis type="number" dataKey="y" name={yLabel} {...AXIS} axisLine={false} width={56} scale={log ? "log" : "auto"} domain={log && yTicks ? [yTicks[0], yTicks[yTicks.length - 1]] : [0, "auto"]} ticks={yTicks} tickFormatter={(v) => formatValue(v, yFormat)} label={{ value: yLabel, angle: -90, position: "insideLeft", fill: "var(--chart-text)", fontSize: 12, dx: 6 }} />
           <ZAxis type="number" dataKey="z" range={[60, 900]} domain={[Math.min(...zs), Math.max(...zs)]} />
           <Tooltip
             cursor={{ strokeDasharray: "0", stroke: "var(--chart-axis)" }}
@@ -80,10 +80,10 @@ export function BubbleChart({
             }}
           />
           <Scatter data={rest} fill="var(--text-3)" fillOpacity={0.45} stroke="var(--surface)" strokeWidth={2} isAnimationActive={false}>
-            <LabelList dataKey="shown" position="top" style={{ fill: "var(--text-2)", fontSize: 10.5 }} />
+            <LabelList dataKey="shown" position="top" style={{ fill: "var(--text-2)", fontSize: 11.5 }} />
           </Scatter>
           <Scatter data={main} fill="var(--series-1)" fillOpacity={0.85} stroke="var(--surface)" strokeWidth={2} isAnimationActive={false}>
-            <LabelList dataKey="label" position="top" style={{ fill: "var(--text)", fontSize: 11, fontWeight: 600 }} />
+            <LabelList dataKey="label" position="top" style={{ fill: "var(--text)", fontSize: 12, fontWeight: 600 }} />
           </Scatter>
         </ScatterChart>
       </ResponsiveContainer>

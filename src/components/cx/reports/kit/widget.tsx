@@ -142,8 +142,8 @@ export function Widget({
 
   return (
     <Hideable id={id} label={label} className={cn("min-w-0", className)}>
-      <section ref={ref} className="flex h-full min-w-0 flex-col rounded-lg border border-border bg-surface shadow-card">
-        <header className="flex flex-wrap items-center gap-2 px-4 pt-3.5 pb-2">
+      <section data-ui="card" ref={ref} className="flex h-full min-w-0 flex-col rounded-lg border border-border bg-surface shadow-card">
+        <header data-ui="card-header" className="flex flex-wrap items-center gap-2 px-4 pt-3.5 pb-2">
           <h2 className="flex min-w-[10rem] flex-1 items-center gap-1.5 text-[15px] font-semibold text-text">
             <span className="truncate">{title}</span>
             {info && <InfoTip text={info} />}
@@ -154,7 +154,7 @@ export function Widget({
           </div>
         </header>
         {extra}
-        <div className={cn("min-w-0 flex-1 px-4 pb-4", bodyClassName)}>{tableView || children}</div>
+        <div data-ui="card-body" className={cn("min-w-0 flex-1 px-4 pb-4", bodyClassName)}>{tableView || children}</div>
       </section>
     </Hideable>
   );

@@ -12,8 +12,9 @@ export const usePrefs = () => useContext(PrefsContext);
 export function PrefsProvider({ brand, initial, children }: { brand: string; initial: InboxPrefs; children: ReactNode }) {
   const [prefs, set] = useState(initial);
   const setPrefs = useCallback((p: Partial<InboxPrefs>) => {
-    set((x) => ({ ...x, ...p }));
-    savePrefsAction(brand, p).catch(() => {});
+    const patch = p.mode || p.align ? { ...p, viewConfigured: true } : p;
+    set((x) => ({ ...x, ...patch }));
+    savePrefsAction(brand, patch).catch(() => {});
   }, [brand]);
   useEffect(() => unlockAudio(), []);
   return <PrefsContext.Provider value={{ prefs, setPrefs }}>{children}</PrefsContext.Provider>;

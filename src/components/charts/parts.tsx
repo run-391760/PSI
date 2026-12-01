@@ -63,6 +63,7 @@ export function ChartLegend({
           <li key={it.key}>
             <button
               type="button"
+              data-ui="chart-legend-item"
               onClick={() => onToggle?.(it.key)}
               disabled={!onToggle}
               className={cn("inline-flex items-center gap-1.5 text-text-2 transition-opacity", onToggle && "hover:text-text", off && "opacity-40")}

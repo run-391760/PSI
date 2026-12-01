@@ -76,7 +76,7 @@ export function ShowHidden({ scope, refresh, className }: { scope: string; refre
   const router = useRouter();
   const hidden = hiddenPanels(prefs.panels, scope);
   if (!hidden.length) return null;
-  const after = (p: Promise<void>) => refresh && p.then(() => router.refresh());
+  const after = (p: Promise<unknown>) => refresh && p.then(() => router.refresh());
   return (
     <Menu
       align="right"

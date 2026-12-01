@@ -36,8 +36,8 @@ export function TabsNav({ items, param = "tab", className }: { items: TabItem[];
             key={item.href}
             href={`${url.pathname}?${merged.toString()}`}
             className={cn(
-              "relative -mb-px flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[13px] font-medium whitespace-nowrap transition-colors",
-              active ? "border-brand text-text" : "border-transparent text-text-2 hover:text-text",
+              "relative flex items-center gap-1.5 rounded-[10px] px-3 py-2.5 text-[13px] font-medium whitespace-nowrap transition-colors",
+              active ? "text-text" : "text-text-2 hover:text-text",
             )}
             aria-current={active ? "page" : undefined}
           >
@@ -74,9 +74,9 @@ export function Tabs({
             aria-selected={active === t.id}
             onClick={() => setActive(t.id)}
             className={cn(
-              "text-[12.5px] font-medium whitespace-nowrap transition-colors",
+              "rounded-[10px] text-[12.5px] font-medium whitespace-nowrap transition-colors",
               variant === "underline"
-                ? cn("-mb-px border-b-2 px-2.5 py-2", active === t.id ? "border-brand text-text" : "border-transparent text-text-2 hover:text-text")
+                ? cn("px-2.5 py-2", active === t.id ? "text-text" : "text-text-2 hover:text-text")
                 : cn("rounded-md px-2.5 py-1", active === t.id ? "bg-brand-soft text-brand-ink" : "text-text-2 hover:bg-surface-3"),
             )}
           >
@@ -92,7 +92,7 @@ export function Tabs({
 /** Segmented control (e.g. 1M / 6M / 1Y / 2Y, Desktop / Mobile). */
 export function Segmented<T extends string>({ options, value, onChange, className, size = "sm" }: { options: { value: T; label: ReactNode }[]; value: T; onChange: (v: T) => void; className?: string; size?: "sm" | "md" }) {
   return (
-    <div className={cn("inline-flex rounded-md border border-border-strong bg-surface p-0.5", className)} role="radiogroup">
+    <div className={cn("inline-flex items-stretch rounded-md border border-border-strong bg-surface", className)} data-ui="segmented" role="radiogroup">
       {options.map((o) => (
         <button
           key={o.value}
@@ -100,7 +100,7 @@ export function Segmented<T extends string>({ options, value, onChange, classNam
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={cn("shrink-0 rounded px-2.5 font-medium whitespace-nowrap transition-colors", size === "sm" ? "h-6 text-[12px]" : "h-7 text-[13px]", value === o.value ? "bg-brand-soft text-brand-ink" : "text-text-2 hover:text-text")}
+          className={cn("flex shrink-0 items-center justify-center rounded-[inherit] px-2.5 py-1 font-medium whitespace-nowrap transition-colors", size === "sm" ? "min-h-7 text-[12px]" : "min-h-8 text-[13px]", value === o.value ? "bg-brand-soft text-brand-ink" : "text-text-2 hover:text-text")}
         >
           {o.label}
         </button>

@@ -4,7 +4,7 @@ import { InfoTip } from "./tooltip";
 
 export function Card({ className, children, id }: { className?: string; children: ReactNode; id?: string }) {
   return (
-    <section id={id} className={cn("rounded-lg border border-border bg-surface shadow-card", className)}>
+    <section data-ui="card" id={id} className={cn("rounded-lg border border-border bg-surface shadow-card", className)}>
       {children}
     </section>
   );
@@ -26,7 +26,7 @@ export function CardHeader({
   href?: string;
 }) {
   return (
-    <header className={cn("flex items-start justify-between gap-3 px-4 pt-3.5 pb-2", className)}>
+    <header data-ui="card-header" className={cn("flex items-start justify-between gap-3 px-4 pt-3.5 pb-2", className)}>
       <div className="min-w-0">
         <h2 className="flex items-center gap-1.5 text-[14px] font-semibold text-text">
           {href ? (
@@ -46,7 +46,7 @@ export function CardHeader({
 }
 
 export function CardBody({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("px-4 pb-4", className)}>{children}</div>;
+  return <div data-ui="card-body" className={cn("px-4 pb-4", className)}>{children}</div>;
 }
 
 export function CardFooter({ className, children }: { className?: string; children: ReactNode }) {

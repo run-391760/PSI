@@ -8,7 +8,7 @@ import { ScopePicker } from "@/components/cx/scope-picker";
 import { Input, Select } from "@/components/ui/input";
 import { MEDIA_TYPES, mediaLabel, parseMediaParam } from "@/lib/cx/ops/model";
 import type { ScopeOptions } from "@/lib/cx/ops/scope-model";
-import { DATE_PRESETS, matchPreset, parseDate, presetRange, rangeLabel, SORT_OPTIONS, toggleListValue } from "@/lib/cx/inbox/stream";
+import { DATE_PRESETS, matchPreset, presetRange, rangeLabel, SORT_OPTIONS, streamDateRange, toggleListValue } from "@/lib/cx/inbox/stream";
 import { num } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ACTIVE_ROW, useStreamHref } from "./stream-ui";
@@ -35,9 +35,9 @@ export function StreamPanel({ scopeOptions, mediaCounts, sortOptions = SORT_OPTI
   const moreActive = MORE_KEYS.filter((k) => search.get(k)).length;
   const [moreOpen, setMoreOpen] = useState(moreActive > 0);
   return (
-    <aside data-focus-hide className={cn("flex min-h-0 flex-col bg-bg", className)} aria-label="Filter">
+    <aside data-focus-hide className={cn("cx-filter-panel flex min-h-0 flex-col bg-surface", className)} aria-label="Filter">
       <div className="flex items-center justify-between gap-2 px-1 pt-1 pb-3">
-        <span className="text-[12px] font-bold tracking-[0.14em] text-text uppercase">Filter</span>
+        <span className="text-[12px] font-bold tracking-[0.14em] text-text uppercase">Refine your view</span>
         <span className="flex items-center gap-1">
           {onView && <ChangeView value={view ?? "cards"} onChange={onView} />}
           {onClose && <button type="button" onClick={onClose} className="rounded p-1 text-text-3 hover:bg-surface-3 hover:text-text" aria-label="Hide filter panel" title="Hide filter panel"><PanelRightClose className="h-4 w-4" /></button>}
@@ -67,11 +67,11 @@ export function StreamPanel({ scopeOptions, mediaCounts, sortOptions = SORT_OPTI
 export function ChangeView({ value, onChange }: { value: ViewKind; onChange: (v: ViewKind) => void }) {
   return (
     <span className="relative">
-      <MenuButton label={<>Change view<ChevronDown className="h-3 w-3" /></>} buttonClass="inline-flex h-7 items-center gap-1 rounded-md border border-border-strong bg-surface-3 px-2.5 text-[11.5px] font-bold tracking-[0.1em] text-text uppercase hover:bg-surface-2">
+      <MenuButton label={<>Layout<ChevronDown className="h-3 w-3" /></>} buttonClass="inline-flex h-7 items-center gap-1 rounded-md border border-border-strong bg-surface-3 px-2.5 text-[11.5px] font-bold tracking-[0.1em] text-text uppercase hover:bg-surface-2">
         {(close) => (
-          <div className="w-60 rounded-md bg-text p-1.5 text-[14px] text-bg shadow-pop" role="menu">
-            <ViewItem on={value === "cards"} onClick={() => { close(); onChange("cards"); }}>Ticket view</ViewItem>
-            <ViewItem on={value !== "cards"} onClick={() => { close(); onChange(value === "left" ? "left" : "split"); }}>Conversational view</ViewItem>
+          <div className="w-60 rounded-md border border-border bg-surface p-1.5 text-[14px] text-text shadow-pop" role="menu">
+            <ViewItem on={value === "cards"} onClick={() => { close(); onChange("cards"); }}>Conversation cards</ViewItem>
+            <ViewItem on={value !== "cards"} onClick={() => { close(); onChange(value === "left" ? "left" : "split"); }}>Conversation workspace</ViewItem>
             <ViewItem sub on={value === "split"} onClick={() => { close(); onChange("split"); }} tip="Customer messages on the left, your team's replies and notes on the right.">Left-Right aligned</ViewItem>
             <ViewItem sub on={value === "left"} onClick={() => { close(); onChange("left"); }} tip="Every message on the left, one under the other, like a transcript.">Left aligned</ViewItem>
           </div>
@@ -82,7 +82,7 @@ export function ChangeView({ value, onChange }: { value: ViewKind; onChange: (v:
 }
 function ViewItem({ children, on, onClick, sub, tip }: { children: ReactNode; on: boolean; onClick: () => void; sub?: boolean; tip?: string }) {
   return (
-    <button type="button" role="menuitemradio" aria-checked={on} onClick={onClick} className={cn("flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left hover:bg-bg/15", sub && "pl-6 text-[13px]", on && "font-semibold")}>
+    <button type="button" role="menuitemradio" aria-checked={on} onClick={onClick} className={cn("flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left hover:bg-surface-3", sub && "pl-6 text-[13px]", on && "font-semibold")}>
       <span className="flex-1">{children}</span>
       {tip && <span title={tip} aria-label={tip} className="inline-flex"><Info className="h-3.5 w-3.5 opacity-80" /></span>}
       {on && <Check className="h-3.5 w-3.5" />}
@@ -113,11 +113,11 @@ function MenuButton({ label, buttonClass, children, full }: { label: ReactNode; 
 // ---------------------------------------------------------------- date range
 
 function DateRange({ from, to, onChange }: { from?: string; to?: string; onChange: (from: string | null, to: string | null) => void }) {
-  const f = parseDate(from), t = parseDate(to);
+  const { from: f, to: t } = streamDateRange(from, to);
   const [a, setA] = useState(f ?? ""), [b, setB] = useState(t ?? "");
   useEffect(() => { setA(f ?? ""); setB(t ?? ""); }, [f, t]);
   const preset = matchPreset(f, t);
-  const label = rangeLabel(f, t);
+  const label = from === "all" ? "All time" : rangeLabel(f, t);
   return (
     <MenuButton full label={<><span className={cn("min-w-0 flex-1 truncate", !label && "text-text-3")}>{label || "dd/mm/yyyy - dd/mm/yyyy"}</span><Calendar className="h-4 w-4 shrink-0 text-text-3" /></>}
       buttonClass={cn("flex h-9 w-full items-center gap-2 rounded-md border bg-surface px-3 text-left text-[13px]", label ? "border-border-strong text-text" : "border-border-strong")}>
@@ -133,7 +133,7 @@ function DateRange({ from, to, onChange }: { from?: string; to?: string; onChang
             <label className="text-[11.5px] text-text-3">To<Input type="date" value={b} min={a || undefined} onChange={(e) => setB(e.target.value)} className="h-8 text-[12.5px]" /></label>
           </div>
           <div className="mt-2 flex items-center justify-between">
-            <button type="button" className="text-[12px] font-semibold text-text-2 uppercase hover:underline" onClick={() => { close(); onChange(null, null); }}>Clear</button>
+            <button type="button" className="text-[12px] font-semibold text-text-2 uppercase hover:underline" onClick={() => { close(); onChange("all", null); }}>All time</button>
             <button type="button" className="rounded bg-brand px-3 py-1 text-[12px] font-semibold text-white uppercase" onClick={() => { close(); onChange(a || null, b || null); }}>Apply</button>
           </div>
         </div>

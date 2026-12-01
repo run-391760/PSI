@@ -1,3 +1,5 @@
+import { DEFAULT_COLOR_THEME, normalizeColor } from "./color-theme";
+
 /**
  * Declutter preferences: pure, client-safe logic (no DB, no React). Used by the shell (focus mode,
  * density, menu customisation), <Hideable> panels and the server loader/actions.
@@ -21,6 +23,7 @@ export type NavPrefs = {
 export type UiPrefs = {
   focus: boolean;
   density: Density;
+  colorTheme: string;
   /** Sidebar collapsed to an icon rail (desktop). */
   collapsed: boolean;
   nav: NavPrefs;
@@ -29,7 +32,7 @@ export type UiPrefs = {
 };
 
 export const DEFAULT_NAV: NavPrefs = { pinned: [], hidden: [], shown: [], order: {} };
-export const DEFAULT_PREFS: UiPrefs = { focus: false, density: "comfortable", collapsed: false, nav: DEFAULT_NAV, panels: {} };
+export const DEFAULT_PREFS: UiPrefs = { focus: false, density: "comfortable", colorTheme: DEFAULT_COLOR_THEME, collapsed: false, nav: DEFAULT_NAV, panels: {} };
 
 const MAX_LIST = 200;
 const MAX_KEY = 160;
@@ -68,6 +71,7 @@ export function normalizePrefs(raw: unknown): UiPrefs {
     focus: r.focus === true,
     density: r.density === "compact" ? "compact" : "comfortable",
     collapsed: r.collapsed === true,
+    colorTheme: normalizeColor(r.colorTheme),
     nav: normalizeNav(r.nav),
     panels: normalizePanels(r.panels),
   };
@@ -80,6 +84,7 @@ export function normalizePatch(raw: unknown): Partial<UiPrefs> {
   const out: Partial<UiPrefs> = {};
   if ("focus" in raw) out.focus = full.focus;
   if ("density" in raw) out.density = full.density;
+  if ("colorTheme" in raw) out.colorTheme = full.colorTheme;
   if ("collapsed" in raw) out.collapsed = full.collapsed;
   if ("nav" in raw) out.nav = full.nav;
   if ("panels" in raw) out.panels = full.panels;
