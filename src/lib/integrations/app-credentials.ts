@@ -20,6 +20,9 @@ export const CONFIGURABLE = new Set<string>([
   "PERPLEXITY_API_KEY", "PERPLEXITY_MODEL", "PERPLEXITY_PRESET",
   "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD",
   "PAGESPEED_API_KEY",
+  // Social channel server keys (configurable in-app so no redeploy is needed to connect them).
+  "X_BEARER_TOKEN", "X_USER_ID", "X_USER_ACCESS_TOKEN",
+  "YOUTUBE_API_KEY", "YOUTUBE_UPLOAD_ACCESS_TOKEN",
 ]);
 
 export const isConfigurable = (name: string) => CONFIGURABLE.has(name);
