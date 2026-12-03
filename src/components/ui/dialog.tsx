@@ -274,7 +274,7 @@ const FOCUSABLE = "button, a[href], input, select, textarea, [tabindex]:not([tab
  * trigger). A trigger without its own button gets role=button + tabIndex so keyboards can open it.
  * Arrow keys move between items.
  */
-export function Menu({ trigger, children, align = "left", className }: { trigger: (open: boolean) => ReactNode; children: ReactNode | ((close: () => void) => ReactNode); align?: "left" | "right"; className?: string }) {
+export function Menu({ trigger, children, align = "left", className, floating = false }: { trigger: (open: boolean) => ReactNode; children: ReactNode | ((close: () => void) => ReactNode); align?: "left" | "right"; className?: string; floating?: boolean }) {
   const [open, setOpen] = useState(false);
   const [ownFocus, setOwnFocus] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -282,6 +282,33 @@ export function Menu({ trigger, children, align = "left", className }: { trigger
   const listRef = useRef<HTMLDivElement>(null);
   const focusFirst = useRef(false);
   const menuId = useId();
+
+  // Native popovers escape card/scroll clipping while retaining inherited theme variables.
+  useLayoutEffect(() => {
+    const menu = listRef.current;
+    if (!open || !floating || !menu) return;
+    menu.showPopover();
+    const position = () => {
+      const anchor = triggerRef.current?.getBoundingClientRect();
+      if (!anchor) return;
+      const gutter = 8, gap = 4;
+      menu.style.maxHeight = `${window.innerHeight - gutter * 2}px`;
+      const { width, height } = menu.getBoundingClientRect();
+      const left = align === "right" ? anchor.right - width : anchor.left;
+      const top = anchor.bottom + gap + height <= window.innerHeight - gutter
+        ? anchor.bottom + gap : anchor.top - gap - height;
+      menu.style.left = `${Math.max(gutter, Math.min(left, window.innerWidth - width - gutter))}px`;
+      menu.style.top = `${Math.max(gutter, Math.min(top, window.innerHeight - height - gutter))}px`;
+    };
+    position();
+    window.addEventListener("resize", position);
+    document.addEventListener("scroll", position, true);
+    return () => {
+      window.removeEventListener("resize", position);
+      document.removeEventListener("scroll", position, true);
+      if (menu.matches(":popover-open")) menu.hidePopover();
+    };
+  }, [open, floating, align]);
 
   const innerTrigger = () => triggerRef.current?.querySelector<HTMLElement>(FOCUSABLE) ?? null;
   const focusTrigger = () => (innerTrigger() ?? triggerRef.current)?.focus();
@@ -381,7 +408,7 @@ export function Menu({ trigger, children, align = "left", className }: { trigger
         {trigger(open)}
       </span>
       {open && (
-        <div ref={listRef} id={menuId} role="menu" className={cn("absolute z-50 mt-1 min-w-48 rounded-lg border border-border bg-surface py-1 shadow-pop", align === "right" ? "right-0" : "left-0", className)}>
+        <div ref={listRef} id={menuId} role="menu" popover={floating ? "manual" : undefined} className={cn("z-50 min-w-48 rounded-lg border border-border bg-surface py-1 text-text shadow-pop", floating ? "fixed inset-auto m-0 max-w-[calc(100vw-16px)] overflow-y-auto" : cn("absolute mt-1", align === "right" ? "right-0" : "left-0"), className)}>
           {typeof children === "function" ? children(close) : children}
         </div>
       )}
