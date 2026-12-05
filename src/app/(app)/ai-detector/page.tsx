@@ -21,7 +21,7 @@ export default async function AiDetectorPage({ searchParams }: PageProps<"/ai-de
           </>
         }
       />
-      <StudioClient docs={data.docs} doc={data.doc} aiOn={data.aiOn} />
+      <StudioClient key={data.doc?.id ?? "new"} docs={data.docs} doc={data.doc} aiOn={data.aiOn} />
     </Page>
   );
 }

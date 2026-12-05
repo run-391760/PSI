@@ -57,7 +57,13 @@ export async function saveAnalysis(
   args: { id?: string | null; title: string; original: string; detector: DetectResult; checks: ContentFlag[] },
 ): Promise<AiDoc> {
   const hash = hashText(args.original);
-  if (args.id) {
+  // Reuse an existing doc with identical text (re-checks and double-clicks shouldn't pile up copies).
+  let id = args.id ?? null;
+  if (!id) {
+    const [existing] = await query<{ id: string }>("SELECT id FROM ai_docs WHERE owner_id=$1 AND original_hash=$2 ORDER BY updated_at DESC LIMIT 1", [ownerId, hash]);
+    if (existing) id = existing.id;
+  }
+  if (id) {
     const [row] = await query<Row>(
       `UPDATE ai_docs SET title=$3, original=$4, original_hash=$5, detector=$6, checks=$7,
          status=CASE WHEN original_hash=$5 THEN status ELSE 'draft' END,
@@ -65,15 +71,15 @@ export async function saveAnalysis(
          approved_at=CASE WHEN original_hash=$5 THEN approved_at ELSE NULL END,
          updated_at=now()
        WHERE id=$1 AND owner_id=$2 RETURNING *`,
-      [args.id, ownerId, args.title, args.original, hash, JSON.stringify(args.detector), JSON.stringify(args.checks)],
+      [id, ownerId, args.title, args.original, hash, JSON.stringify(args.detector), JSON.stringify(args.checks)],
     );
     if (row) return toDoc(row);
   }
-  const id = randomUUID();
+  const newId = randomUUID();
   const [row] = await query<Row>(
     `INSERT INTO ai_docs(id, owner_id, title, original, original_hash, detector, checks)
      VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [id, ownerId, args.title, args.original, hash, JSON.stringify(args.detector), JSON.stringify(args.checks)],
+    [newId, ownerId, args.title, args.original, hash, JSON.stringify(args.detector), JSON.stringify(args.checks)],
   );
   return toDoc(row);
 }

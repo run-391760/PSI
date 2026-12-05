@@ -45,7 +45,11 @@ export function StudioClient({ docs, doc, aiOn }: { docs: AiDocSummary[]; doc: A
     });
   };
 
-  const analyze = () => run("analyze", () => analyzeAction({ id: doc?.id, title, text }), (d) => router.push(`/ai-detector?doc=${d.id}`));
+  const analyze = () =>
+    run("analyze", () => analyzeAction({ id: doc?.id, title, text }), (d) => {
+      if (d.id === doc?.id) router.refresh();
+      else router.push(`/ai-detector?doc=${d.id}`);
+    });
   const humanizeIt = () => run("humanize", () => humanizeAction({ id: doc!.id, instructions }), () => router.refresh());
   const approve = (approve: boolean) => run("approve", () => approveAction({ id: doc!.id, approve }), () => router.refresh());
   const newDoc = () => { setTitle(""); setText(""); setInstructions(""); setError(null); router.push("/ai-detector"); };
