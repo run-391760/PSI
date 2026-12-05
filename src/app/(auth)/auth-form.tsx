@@ -1,5 +1,6 @@
 "use client";
 
+import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -32,7 +33,7 @@ export function AuthForm({ mode, next, inviteRequired, google, initialError }: {
         <Input id="email" name="email" type="email" autoComplete="email" required />
       </Field>
       <Field label="Password" htmlFor="password" hint={mode === "register" ? "At least 10 characters." : undefined}>
-        <Input id="password" name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={10} required />
+        <PasswordInput mode={mode} />
       </Field>
       {mode === "register" && inviteRequired && (
         <Field label="Invite code" htmlFor="invite" hint="Sign-ups are invite-only. Ask your workspace admin for the code.">
@@ -61,6 +62,34 @@ export function AuthForm({ mode, next, inviteRequired, google, initialError }: {
         )}
       </p>
     </form>
+  );
+}
+
+/** Password field with a show/hide toggle so the user can verify what they typed. */
+function PasswordInput({ mode }: { mode: "login" | "register" }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <Input
+        id="password"
+        name="password"
+        type={show ? "text" : "password"}
+        autoComplete={mode === "login" ? "current-password" : "new-password"}
+        minLength={10}
+        required
+        className="pr-9"
+      />
+      <button
+        type="button"
+        onClick={() => setShow((s) => !s)}
+        aria-label={show ? "Hide password" : "Show password"}
+        aria-pressed={show}
+        title={show ? "Hide password" : "Show password"}
+        className="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-md text-text-3 hover:text-text-2 focus:text-text-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/30"
+      >
+        {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+      </button>
+    </div>
   );
 }
 
