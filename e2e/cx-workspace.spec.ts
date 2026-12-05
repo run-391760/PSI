@@ -102,6 +102,22 @@ test.describe("CX workspace redesign", () => {
     await expect(filter.getByRole("menuitemradio", { name: /Left aligned/ })).toBeVisible();
   });
 
+  test("clear all filters resets the conversation cards to the default scope", async ({ page }) => {
+    await page.goto("/cx/inbox?from=2026-01-01&to=2026-01-31&group=missing&profile=missing&scope=p.missing&lang=hi&attach=1&sort=oldest&q=unmatched&view=all", { waitUntil: "networkidle" });
+    const filter = page.getByRole("complementary", { name: "Filter", exact: true });
+    if (!await filter.isVisible()) await page.getByRole("button", { name: "Filter panel", exact: true }).click();
+    await filter.getByRole("button", { name: /Layout/ }).click();
+    await filter.getByRole("menuitemradio", { name: "Conversation cards", exact: true }).click();
+    await page.reload({ waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Clear all filters", exact: true }).click();
+    await expect(page).toHaveURL(/\/cx\/inbox(?:\?brand=[^&]+)?$/);
+    await expect(page.getByRole("button", { name: "Clear all filters", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Search tickets", exact: true })).toHaveValue("");
+    if (!await filter.isVisible()) await page.getByRole("button", { name: "Filter panel", exact: true }).click();
+    await filter.getByRole("button", { name: /Layout/ }).click();
+    await filter.getByRole("menuitemradio", { name: /^Left aligned/ }).click();
+  });
+
   test("mobile navigation and search fit a 390px viewport", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByRole("button", { name: "New ticket", exact: true })).toBeVisible();

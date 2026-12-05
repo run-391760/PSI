@@ -1,6 +1,7 @@
 "use client";
 
 import { publicLink } from "@/lib/cx/inbox/links";
+import { activeInboxFilters, clearInboxFilters } from "@/lib/cx/inbox/filter-query";
 import { cxLabel } from "@/components/shell/cx-labels";
 import { AlarmClock, ArrowUpRight, ChevronDown, Download, Expand, Filter, GitBranch, Inbox, ListOrdered, MessagesSquare, Paperclip, Plus, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
@@ -104,7 +105,7 @@ function InboxInner(props: InboxProps) {
   const [newOpen, setNewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const activeMore = MORE_KEYS.filter((k) => filters[k]);
+  const activeMore = MORE_KEYS.filter((k) => k === "from" || k === "to" ? search.get(k) : filters[k]);
   const [moreOpen, setMoreOpen] = useState(activeMore.length > 0);
   const cards = prefs.mode === "cards";
   const viewKind: ViewKind = cards ? "cards" : prefs.align;
@@ -116,6 +117,12 @@ function InboxInner(props: InboxProps) {
     return `${pathname}?${p.toString()}`;
   };
   const go = (patch: Record<string, string | null>) => router.push(href(patch), { scroll: false });
+  const clearFilters = () => {
+    setMoreOpen(false);
+    setChecked(new Set());
+    const query = clearInboxFilters(search.toString());
+    router.push(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  };
   const setView = (v: ViewKind) => setPrefs(v === "cards" ? { mode: "cards" } : { mode: "split", align: v });
   const toggleFilters = () => {
     if (cards && !selected && window.matchMedia("(min-width: 1024px)").matches) setPrefs({ panel: !prefs.panel });
@@ -141,7 +148,7 @@ function InboxInner(props: InboxProps) {
     router.refresh();
   };
   const channelKinds = useMemo(() => [...new Set([...props.channels.map((c) => c.kind), ...tickets.map((t) => t.channel_kind)])], [props.channels, tickets]);
-  const activeFilters = (["channel", "priority", "status", "team", "tag", "sentiment", "group", "media", "post", ...MORE_KEYS] as const).filter((k) => filters[k] && !(k === "group" && filters[k] === "all"));
+  const activeFilters = activeInboxFilters(search.toString());
   const exportQs = new URLSearchParams([...search.entries()].filter(([k]) => !["t", "ticket", "act"].includes(k)));
   exportQs.set("brand", brand.id);
   const onCheck = (id: string) => (v: boolean) => setChecked((c) => { const n = new Set(c); if (v) n.add(id); else n.delete(id); return n; });
@@ -217,7 +224,7 @@ function InboxInner(props: InboxProps) {
           <SlidersHorizontal className="h-3 w-3" />More filters{activeMore.length ? ` (${activeMore.length})` : ""}
         </button>
         {(activeFilters.length > 0 || filters.q) && (
-          <button className="inline-flex items-center gap-1 px-1 text-[12px] text-link hover:underline" onClick={() => go({ channel: null, priority: null, status: null, team: null, tag: null, sentiment: null, q: null, t: null, group: props.groups.length ? "all" : null, media: null, post: null, ...Object.fromEntries(MORE_KEYS.map((k) => [k, null])) })}>
+          <button className="inline-flex items-center gap-1 px-1 text-[12px] text-link hover:underline" onClick={clearFilters}>
             <X className="h-3 w-3" />Clear
           </button>
         )}
@@ -267,7 +274,7 @@ function InboxInner(props: InboxProps) {
         <div className="flex w-full flex-wrap items-center gap-1.5 text-[12px]">
           <span className="text-text-3">{tickets.length}{tickets.length >= 300 ? "+" : ""} ticket{tickets.length === 1 ? "" : "s"}</span>
           {filters.post && <Link href={href({ post: null, t: null })} className="inline-flex items-center gap-1 rounded-full border border-link/40 bg-brand-soft px-2 py-0.5 text-link"><MessagesSquare className="h-3 w-3" />Same post<X className="h-3 w-3" /></Link>}
-          <button className="inline-flex items-center gap-1 px-1 text-link hover:underline" onClick={() => go({ channel: null, priority: null, status: null, team: null, tag: null, sentiment: null, q: null, t: null, view: null, media: null, post: null, profile: null, topic: null, scope: null, lang: null, attach: null, cls: null, ...Object.fromEntries(MORE_KEYS.map((k) => [k, null])) })}><X className="h-3 w-3" />Clear all filters</button>
+          <button className="inline-flex items-center gap-1 px-1 text-link hover:underline" onClick={clearFilters}><X className="h-3 w-3" />Clear all filters</button>
         </div>
       )}
     </div>
