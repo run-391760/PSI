@@ -24,6 +24,7 @@ import {
   MessageSquareQuote,
   Network,
   Radar,
+  ScanText,
   ScrollText,
   Search,
   Settings,
@@ -117,6 +118,14 @@ export const NAV: NavGroup[] = [
       { href: "/site-audit", label: "Site Audit", icon: Gauge, description: "Crawl your site and fix 100+ technical issues." },
       { href: "/on-page-checker", label: "On Page SEO Checker", short: "On Page SEO", icon: FileCheck2, description: "Page-level optimization ideas for live pages from top-10 rivals.", requires: ["dataforseo"] },
       { href: "/log-file-analyzer", label: "Log File Analyzer", icon: ScrollText, description: "How search bots crawl your site, from access logs.", defaultHidden: true },
+    ],
+  },
+  {
+    id: "seo-content",
+    section: "optimize",
+    label: "Content",
+    items: [
+      { href: "/ai-detector", label: "AI Detector & Humanizer", short: "AI Detector", icon: ScanText, description: "Flag AI-style, copied or thin writing, check AI-search readiness, and rewrite for clarity and natural tone while keeping every fact.", badge: "New" },
     ],
   },
   {
