@@ -21,6 +21,7 @@ import { cxSettingsSchema } from "./cx-settings";
 import { optimizerSchema } from "./optimizer";
 import { optimizerCrawlSchema } from "./optimizer-crawl";
 import { aiStudioSchema } from "./ai-studio";
+import { seoAccessSchema } from "./seo-access";
 
 export const schema = [
   coreSchema,
@@ -46,4 +47,5 @@ export const schema = [
   optimizerSchema,
   optimizerCrawlSchema,
   aiStudioSchema,
+  seoAccessSchema,
 ].join("\n");

@@ -15,10 +15,11 @@ import "./declutter.css";
 import "./cx-shell.css";
 import "./color-theme.css";
 import "./typography.css";
+import "./seo-shell.css";
 
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
-type FrameProps = { user: { name: string; email: string }; unread: number; cxUnread?: number; logoutAction: () => Promise<void>; available?: Record<string, boolean>; children: ReactNode };
+type FrameProps = { user: { name: string; email: string }; unread: number; cxUnread?: number; logoutAction: () => Promise<void>; available?: Record<string, boolean>; allowedTools?: string[] | null; children: ReactNode };
 
 function useFocusShortcuts() {
   const { prefs, update } = useUiPrefs();
@@ -38,14 +39,14 @@ function useFocusShortcuts() {
 }
 
 /** SEO workspace: dark full-height sidebar + light topbar. */
-function SeoFrame({ user, unread, logoutAction, available, children }: FrameProps) {
+function SeoFrame({ user, unread, logoutAction, available, allowedTools, children }: FrameProps) {
   const prefs = useFocusShortcuts();
   const { accent } = useUiPrefs();
   const [mobileOpen, setMobileOpen] = useState(false);
   const close = useCallback(() => setMobileOpen(false), []);
   return (
-    <div style={colorThemeStyle(accent)} className="group/shell platform-shell flex min-h-screen" data-focus={prefs.focus ? "on" : "off"} data-density={prefs.density}>
-      <Sidebar mobileOpen={mobileOpen} onClose={close} available={available} />
+    <div style={colorThemeStyle(accent)} className="group/shell platform-shell seo-shell flex min-h-screen" data-shell="seo" data-focus={prefs.focus ? "on" : "off"} data-density={prefs.density}>
+      <Sidebar mobileOpen={mobileOpen} onClose={close} available={available} allowedTools={allowedTools} />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar user={user} unread={unread} onMenu={() => setMobileOpen(true)} logoutAction={logoutAction} />
         <main className="min-w-0 flex-1">{children}</main>

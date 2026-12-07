@@ -1,4 +1,4 @@
-import { CircleCheck, CircleDashed, ExternalLink, Info, KeyRound, Palette, Plug, ShieldAlert, User, Wallet } from "lucide-react";
+import { CircleCheck, CircleDashed, ExternalLink, Info, KeyRound, Palette, Plug, ShieldAlert, User, Users, Wallet } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requirePageUser } from "@/lib/auth";
@@ -8,7 +8,10 @@ import { monthlySpend } from "@/lib/providers/dataforseo";
 import { globalBudgetUsd, integrations, maxMonthlyUsd, systemInfo } from "@/lib/reports/platform";
 import { credentialStatus } from "@/lib/integrations/registry";
 import { appConfiguredNames } from "@/lib/integrations/app-credentials";
+import { seoTabsByGroup } from "@/lib/seo/access/catalog";
+import { isSeoManager, listSeoMembers } from "@/lib/seo/access/members";
 import { AccountSummary } from "@/components/settings/account-summary";
+import { UsersPanel } from "@/components/settings/users-panel";
 import { ApiKeyMap } from "@/components/settings/api-key-map";
 import { BudgetForm, DeleteAccount, PasswordForm, ProfileForm, SignOutOthers, ThemeSelector } from "@/components/settings/account-forms";
 import { CopyButton } from "@/components/settings/copy-button";
@@ -23,6 +26,7 @@ export const metadata: Metadata = { title: "Settings" };
 
 const TABS = [
   { id: "profile", label: "Profile", icon: User },
+  { id: "users", label: "Users", icon: Users, managerOnly: true },
   { id: "integrations", label: "Integrations", icon: Plug },
   { id: "budget", label: "Budget", icon: Wallet },
   { id: "appearance", label: "Appearance", icon: Palette },
@@ -33,7 +37,10 @@ type TabId = (typeof TABS)[number]["id"];
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const user = await requirePageUser();
   const sp = await searchParams;
-  const tab: TabId = TABS.some((t) => t.id === sp.tab) ? (sp.tab as TabId) : "profile";
+  const manager = await isSeoManager(user.id);
+  const visibleTabs = TABS.filter((t) => manager || !("managerOnly" in t && t.managerOnly));
+  const tab: TabId = visibleTabs.some((t) => t.id === sp.tab) ? (sp.tab as TabId) : "profile";
+  const usersData = tab === "users" && manager ? { members: await listSeoMembers(user.id), groups: seoTabsByGroup() } : null;
   const [[info], [sessions], spend, [counts]] = await Promise.all([
     query<{ created_at: string | Date }>("SELECT created_at FROM users WHERE id=$1", [user.id]),
     query<{ count: number }>("SELECT count(*)::int AS count FROM sessions WHERE user_id=$1 AND expires_at>now()", [user.id]),
@@ -48,7 +55,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       <PageHeader breadcrumbs={[{ label: "Settings" }]} title="Settings" description="Your profile, data providers, spending limits and preferences." />
       <TabsNav
         className="mb-5"
-        items={TABS.map((t) => ({
+        items={visibleTabs.map((t) => ({
           href: t.id === "profile" ? "/settings" : `/settings?tab=${t.id}`,
           label: (
             <span className="inline-flex items-center gap-1.5">
@@ -83,6 +90,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <AccountSummary name={user.name} email={user.email} since={info ? dateLabel(info.created_at instanceof Date ? info.created_at : new Date(info.created_at)) : "n/a"} projects={counts.projects} reports={counts.reports} />
         </div>
       )}
+
+      {tab === "users" && usersData && <UsersPanel members={usersData.members} groups={usersData.groups} />}
 
       {tab === "integrations" && <Integrations />}
 

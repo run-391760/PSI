@@ -21,7 +21,7 @@ import { Page } from "@/components/shell/page";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { Callout, EmptyState } from "@/components/ui/feedback";
 import { Bar } from "@/components/ui/progress";
 
 export const metadata: Metadata = { title: "Home" };
@@ -64,6 +64,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   return (
     <Page>
       <AutoRefresh active={active} interval={4000} />
+      {sp.denied === "1" && (
+        <div className="mb-4">
+          <Callout tone="warning" title="That tab isn't available to you">Ask a workspace admin if you need access to it.</Callout>
+        </div>
+      )}
       {welcome && <WelcomeBanner name={user.name} />}
 
       <Card className="mb-4 overflow-hidden">

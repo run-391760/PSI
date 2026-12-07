@@ -7,8 +7,8 @@ import { type FocusEvent, type MouseEvent, type ReactNode, useEffect, useMemo, u
 import { activeHref, applyNavPrefs, panelState, setPanel } from "@/lib/cx/ui/prefs-logic";
 import { cn } from "@/lib/utils";
 import { CustomizeMenuDialog } from "./customize-menu";
-import { NAV, NAV_SECTIONS, navSectionPanel, type NavItem, type NavSection } from "./nav";
-import { Logo } from "./logo";
+import { NAV, NAV_SECTIONS, navSectionPanel, type NavGroup, type NavItem, type NavSection } from "./nav";
+import { Wordmark } from "./wordmark";
 import { useUiPrefs } from "./ui-prefs";
 
 type Group = { id: string; label: string; items: NavItem[] };
@@ -34,7 +34,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1
  * the current page's row. Desktop: 220px, or a 52px icon rail when collapsed or in focus mode. Phones:
  * a modal drawer (Esc closes, focus moves in and is kept inside, inert while closed).
  */
-export function Sidebar({ mobileOpen, onClose, available }: { mobileOpen: boolean; onClose: () => void; available?: Partial<Record<string, boolean>> }) {
+export function Sidebar({ mobileOpen, onClose, available, allowedTools }: { mobileOpen: boolean; onClose: () => void; available?: Partial<Record<string, boolean>>; allowedTools?: string[] | null }) {
   const pathname = usePathname();
   const { prefs, update } = useUiPrefs();
   const desktop = useDesktop();
@@ -58,7 +58,10 @@ export function Sidebar({ mobileOpen, onClose, available }: { mobileOpen: boolea
   const rail = prefs.collapsed || prefs.focus;
 
   const blocks = useMemo<Block[]>(() => {
-    const groups = applyNavPrefs(NAV, prefs.nav);
+    // Restricted users (allowedTools set) only see granted tools; "/dashboard" is always kept.
+    const permitted = allowedTools ? new Set<string>([...allowedTools, "/dashboard"]) : null;
+    const grant = (g: NavGroup) => (permitted ? { ...g, items: g.items.filter((i) => permitted.has(i.href)) } : g);
+    const groups = applyNavPrefs(NAV, prefs.nav).map(grant).filter((g) => g.items.length > 0);
     const section = (id: string) => NAV.find((g) => g.id === id)?.section;
     const out: Block[] = groups.filter((g) => !section(g.id)).map((g) => ({ id: g.id, label: g.label, groups: [{ ...g, label: "" }] }));
     for (const s of NAV_SECTIONS) {
@@ -66,7 +69,7 @@ export function Sidebar({ mobileOpen, onClose, available }: { mobileOpen: boolea
       if (gs.length) out.push({ id: s.id, label: s.label, section: s, groups: gs });
     }
     return out;
-  }, [prefs.nav]);
+  }, [prefs.nav, allowedTools]);
 
   const settingsHref = "/settings";
   const best = activeHref(pathname, [...blocks.flatMap((b) => b.groups.flatMap((g) => g.items.map((i) => i.href))), settingsHref]);
@@ -115,7 +118,7 @@ export function Sidebar({ mobileOpen, onClose, available }: { mobileOpen: boolea
 
   const railHide = rail && "lg:hidden";
   const railCenter = rail && "lg:justify-center lg:px-0";
-  const footerItem = cn("flex h-8 w-full items-center gap-3 px-5 text-[12.5px] text-nav-muted transition-colors hover:bg-white/5 hover:text-white", railCenter);
+  const footerItem = cn("flex h-8 w-full items-center gap-3 px-5 text-[12.5px] text-nav-muted transition-colors hover:bg-surface-2 hover:text-text", railCenter);
 
   const row = (g: Group, item: NavItem, railOnly?: boolean) => {
     const active = isActive(item.href);
@@ -140,7 +143,7 @@ export function Sidebar({ mobileOpen, onClose, available }: { mobileOpen: boolea
           {...tipProps(item.label)}
           className={cn(
             "group flex h-9 items-center gap-3 px-5 text-[14px] transition-colors",
-            active ? "bg-nav-active font-medium text-white" : "text-nav-text hover:bg-white/5 hover:text-white",
+            active ? "bg-nav-active font-medium text-text" : "text-nav-text hover:bg-surface-2 hover:text-text",
             railCenter,
           )}
         >
@@ -163,20 +166,18 @@ export function Sidebar({ mobileOpen, onClose, available }: { mobileOpen: boolea
         aria-modal={drawer && mobileOpen ? true : undefined}
         inert={drawer && !mobileOpen}
         className={cn(
-          "no-print fixed inset-y-0 left-0 z-50 flex w-[260px] max-w-[85vw] flex-col bg-nav text-nav-text transition-[width,transform] duration-200 lg:sticky lg:top-0 lg:h-screen lg:max-w-none lg:translate-x-0",
-          rail ? "lg:w-[52px]" : "lg:w-[220px]",
+          "seo-sidebar no-print fixed inset-y-0 left-0 z-50 flex w-[260px] max-w-[85vw] flex-col bg-nav text-nav-text transition-[width,transform] duration-200 lg:sticky lg:top-0 lg:h-screen lg:max-w-none lg:translate-x-0",
+          rail ? "lg:w-[72px]" : "lg:w-[244px]",
           mobileOpen ? "translate-x-0 shadow-modal lg:shadow-none" : "-translate-x-full",
         )}
         aria-label="Main navigation"
       >
-        <div className={cn("flex h-12 shrink-0 items-center gap-2 border-b border-white/5 px-5", railCenter)}>
+        <div className={cn("flex h-12 shrink-0 items-center gap-2 border-b border-border px-5", railCenter)}>
           <Link href="/dashboard" className="flex min-w-0 items-center gap-2" aria-label="Nerve Signal home">
-            <Logo size={24} />
-            <span className={cn("text-[13.5px] font-semibold tracking-wide text-white uppercase", railHide)}>
-              Nerve <span className="text-nav-accent">Signal</span>
-            </span>
+            {rail && <span className="hidden text-[17px] font-extrabold tracking-tight text-brand-ink lg:inline">NS</span>}
+            <span className={cn(railHide)}><Wordmark workspace="SEO" /></span>
           </Link>
-          <button ref={closeRef} type="button" className="-mr-2 ml-auto rounded p-1.5 text-nav-muted hover:text-white lg:hidden" onClick={onClose} aria-label="Close navigation">
+          <button ref={closeRef} type="button" className="-mr-2 ml-auto rounded p-1.5 text-nav-muted hover:text-text lg:hidden" onClick={onClose} aria-label="Close navigation">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -193,15 +194,15 @@ export function Sidebar({ mobileOpen, onClose, available }: { mobileOpen: boolea
                     onClick={() => toggleSection(s)}
                     aria-expanded={!closed}
                     aria-controls={bodyId}
-                    className={cn("group/sec flex w-full items-center gap-2 px-5 pt-3 pb-1.5 text-left text-[11.5px] font-semibold tracking-[0.08em] text-white uppercase", railHide)}
+                    className={cn("group/sec flex w-full items-center gap-2 px-5 pt-3 pb-1.5 text-left text-[11.5px] font-semibold tracking-[0.08em] text-text uppercase", railHide)}
                   >
                     <span className="flex-1 truncate">{b.label}</span>
                     <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 text-nav-muted transition-transform group-hover/sec:text-nav-text", closed && "-rotate-90")} aria-hidden />
                   </button>
                 ) : (
-                  b.label && <div className={cn("px-5 pt-3 pb-1.5 text-[11.5px] font-semibold tracking-[0.08em] text-white uppercase", railHide)}>{b.label}</div>
+                  b.label && <div className={cn("px-5 pt-3 pb-1.5 text-[11.5px] font-semibold tracking-[0.08em] text-text uppercase", railHide)}>{b.label}</div>
                 )}
-                {rail && bi > 0 && <div className="mx-3 my-2 hidden border-t border-white/5 lg:block" />}
+                {rail && bi > 0 && <div className="mx-3 my-2 hidden border-t border-border lg:block" />}
                 <div id={bodyId}>
                   {b.groups.map((g) => {
                     // A collapsed section keeps the current page's row; the icon rail always shows every item.
@@ -219,7 +220,7 @@ export function Sidebar({ mobileOpen, onClose, available }: { mobileOpen: boolea
             );
           })}
         </nav>
-        <div className="shrink-0 border-t border-white/5 py-1.5" onMouseLeave={() => setTip(null)}>
+        <div className="shrink-0 border-t border-border py-1.5" onMouseLeave={() => setTip(null)}>
           <button type="button" onClick={() => setCustomizing(true)} className={footerItem} aria-label="Customize menu" {...tipProps("Customize menu")}>
             <SlidersHorizontal className="h-4 w-4 shrink-0" />
             <span className={cn(railHide)}>Customize menu</span>
@@ -227,7 +228,7 @@ export function Sidebar({ mobileOpen, onClose, available }: { mobileOpen: boolea
           <Link
             href={settingsHref}
             aria-label="Settings"
-            className={cn(footerItem, isActive(settingsHref) && "bg-nav-active text-white")}
+            className={cn(footerItem, isActive(settingsHref) && "bg-nav-active text-text")}
             aria-current={isActive(settingsHref) ? "page" : undefined}
             {...tipProps("Settings")}
           >
