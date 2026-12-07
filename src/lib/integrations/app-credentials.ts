@@ -23,6 +23,8 @@ export const CONFIGURABLE = new Set<string>([
   // Social channel server keys (configurable in-app so no redeploy is needed to connect them).
   "X_BEARER_TOKEN", "X_USER_ID", "X_USER_ACCESS_TOKEN",
   "YOUTUBE_API_KEY", "YOUTUBE_UPLOAD_ACCESS_TOKEN",
+  // Licensed AI-detector + plagiarism providers for the AI Detector & Humanizer (no redeploy).
+  "GPTZERO_API_KEY", "ORIGINALITY_API_KEY", "WINSTON_API_KEY", "PANGRAM_API_KEY", "COPYLEAKS_EMAIL", "COPYLEAKS_API_KEY",
 ]);
 
 export const isConfigurable = (name: string) => CONFIGURABLE.has(name);

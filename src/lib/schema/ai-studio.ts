@@ -14,4 +14,9 @@ CREATE TABLE IF NOT EXISTS ai_docs (
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ai_docs_owner ON ai_docs(owner_id, updated_at DESC);
+ALTER TABLE ai_docs ADD COLUMN IF NOT EXISTS originality jsonb;
+ALTER TABLE ai_docs ADD COLUMN IF NOT EXISTS fact_guard jsonb;
+ALTER TABLE ai_docs ADD COLUMN IF NOT EXISTS articulation jsonb;
+ALTER TABLE ai_docs ADD COLUMN IF NOT EXISTS findings jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE ai_docs ADD COLUMN IF NOT EXISTS humanize_status text;
 `;

@@ -142,6 +142,24 @@ export const CREDENTIALS: Credential[] = [
     note: "Used only for AI Visibility answers, not for writing features.",
     docs: "https://docs.perplexity.ai/",
   },
+  {
+    id: "ai-detectors",
+    label: "AI content detectors",
+    provider: "GPTZero / Originality.ai / Winston / Pangram / Copyleaks",
+    storage: "env",
+    kind: "key",
+    env: [["GPTZERO_API_KEY"], ["ORIGINALITY_API_KEY"], ["WINSTON_API_KEY"], ["PANGRAM_API_KEY"], ["COPYLEAKS_EMAIL", "COPYLEAKS_API_KEY"]],
+    configured: () => anySet([["GPTZERO_API_KEY"], ["ORIGINALITY_API_KEY"], ["WINSTON_API_KEY"], ["PANGRAM_API_KEY"], ["COPYLEAKS_EMAIL", "COPYLEAKS_API_KEY"]]),
+    detail: () => {
+      const on: string[] = ([["GPTZERO_API_KEY", "GPTZero"], ["ORIGINALITY_API_KEY", "Originality.ai"], ["WINSTON_API_KEY", "Winston"], ["PANGRAM_API_KEY", "Pangram"]] as const).filter(([k]) => isSet(k)).map(([, n]) => n);
+      if (isSet("COPYLEAKS_EMAIL") && isSet("COPYLEAKS_API_KEY")) on.push("Copyleaks");
+      return on.length ? `${on.length} detector${on.length === 1 ? "" : "s"}: ${on.join(", ")}` : null;
+    },
+    unsetNote: "Without a detector key the AI check falls back to a style heuristic (a hint, not calibrated).",
+    powers: [seo("AI Detector & Humanizer: licensed AI detection + plagiarism", "/ai-detector")],
+    note: "Any one provider activates the detector; configure several for an abstaining ensemble (more agreement = higher confidence). Originality.ai or Winston also power the plagiarism check. No numeric AI percentage is ever shown to users.",
+    docs: "https://gptzero.me/",
+  },
   // ---------------------------------------------------------------------------------- SEO data
   {
     id: "dataforseo",

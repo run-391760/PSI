@@ -16,8 +16,9 @@ export default async function AiDetectorPage({ searchParams }: PageProps<"/ai-de
         meta={
           <>
             <Badge tone="brand">New</Badge>
-            {data.aiOn ? <Badge tone="good">Humanizer: {data.aiLabel}</Badge> : <Badge tone="neutral">Humanizer needs an AI key</Badge>}
-            <Badge tone="neutral">Detector is a heuristic hint</Badge>
+            {data.detectors.length ? <Badge tone="good">Detectors: {data.detectors.join(", ")}</Badge> : <Badge tone="neutral">Detector: style heuristic (add a licensed key)</Badge>}
+            {data.plagiarismOn ? <Badge tone="good">Plagiarism on</Badge> : <Badge tone="neutral">Plagiarism off</Badge>}
+            {data.aiOn ? <Badge tone="good">Humanizer ready</Badge> : <Badge tone="neutral">Humanizer needs an AI key</Badge>}
           </>
         }
       />

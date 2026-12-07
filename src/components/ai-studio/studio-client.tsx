@@ -1,10 +1,12 @@
 "use client";
 
-import { Check, FileText, Plus, ScanText, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { AlertTriangle, Check, FileText, Plus, ScanText, ShieldCheck, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { analyzeAction, approveAction, deleteDocAction, humanizeAction } from "@/app/(app)/ai-detector/actions";
-import { DETECT_DISCLAIMER, DETECT_LABELS, type DetectResult, type DetectLabel } from "@/lib/ai-studio/detect";
+import { DETECT_DISCLAIMER, DETECT_LABELS, type DetectLabel } from "@/lib/ai-studio/detect";
+import type { EnsembleResult } from "@/lib/ai-studio/ensemble";
+import type { OriginalityResult } from "@/lib/ai-studio/originality";
 import type { ContentFlag, FlagSeverity } from "@/lib/ai-studio/quality";
 import type { AiDoc, AiDocSummary } from "@/lib/ai-studio/store";
 import { Badge, type Tone } from "@/components/ui/badge";
@@ -15,7 +17,7 @@ import { Field, Input, Textarea } from "@/components/ui/input";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const DETECT_TONE: Record<DetectResult["label"], Tone> = { human: "good", ai: "critical", mixed: "warning", unsure: "neutral", too_short: "neutral", not_checked: "neutral" };
+const DETECT_TONE: Record<DetectLabel, Tone> = { human: "good", ai: "critical", mixed: "warning", unsure: "neutral", too_short: "neutral", not_checked: "neutral" };
 const FLAG_TONE: Record<FlagSeverity, Tone> = { critical: "critical", warn: "warning", info: "info", good: "good" };
 const labelShort = (l: DetectLabel | null) => (l ? DETECT_LABELS[l].title : null);
 
@@ -28,7 +30,6 @@ export function StudioClient({ docs, doc, aiOn }: { docs: AiDocSummary[]; doc: A
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"analyze" | "humanize" | "approve" | null>(null);
 
-  // The open document is the source of truth once saved; local text drives a fresh/edited draft.
   const edited = !doc || text !== doc.original || title !== doc.title;
 
   const run = (kind: "analyze" | "humanize" | "approve", fn: () => Promise<{ ok: boolean; error?: string; data?: unknown }>, after?: (data: AiDoc) => void) => {
@@ -64,7 +65,6 @@ export function StudioClient({ docs, doc, aiOn }: { docs: AiDocSummary[]; doc: A
 
   return (
     <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
-      {/* Saved documents */}
       <aside className="space-y-2">
         <Button variant="secondary" size="sm" className="w-full" onClick={newDoc}><Plus className="h-4 w-4" />New check</Button>
         <div className="rounded-lg border border-border bg-surface">
@@ -92,7 +92,6 @@ export function StudioClient({ docs, doc, aiOn }: { docs: AiDocSummary[]; doc: A
         </div>
       </aside>
 
-      {/* Workspace */}
       <div className="min-w-0 space-y-4">
         {error && <Callout tone="critical">{error}</Callout>}
 
@@ -112,13 +111,13 @@ export function StudioClient({ docs, doc, aiOn }: { docs: AiDocSummary[]; doc: A
           </CardBody>
         </Card>
 
-        {doc?.detector && !edited && <Analysis detector={doc.detector} checks={doc.checks} />}
+        {doc?.detector && !edited && <Analysis detector={doc.detector} checks={doc.checks} originality={doc.originality} />}
 
         {doc && !edited && (
           <Card>
             <CardHeader
               title="Humanizer"
-              description="Rewrite for clarity and a natural tone. Facts, numbers and names are preserved; anything uncertain becomes a [bracketed placeholder]. Shown as a preview — nothing is applied automatically."
+              description="Rewrite for clarity and natural tone. Protected by a fact guard (every number, date, name and link must survive) and an articulation guard (must be equal or better on every writing dimension). A failing guard withholds the rewrite."
             />
             <CardBody className="space-y-3">
               {!aiOn && <Callout tone="warning">Connect an AI key (Anthropic, OpenAI, Gemini or Sarvam) in Settings → Integrated apps to use the humanizer.</Callout>}
@@ -127,37 +126,7 @@ export function StudioClient({ docs, doc, aiOn }: { docs: AiDocSummary[]; doc: A
                 <Wand2 className="h-4 w-4" />{doc.humanized ? "Rewrite again" : "Humanize"}
               </Button>
 
-              {doc.humanized && (
-                <div className="space-y-3 pt-1">
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <Panel title="Before" body={doc.original} />
-                    <Panel title="After" body={doc.humanized} tone />
-                  </div>
-                  {doc.changes.length > 0 && (
-                    <div>
-                      <h4 className="mb-1 text-[12.5px] font-semibold text-text">What changed</h4>
-                      <ul className="space-y-1">
-                        {doc.changes.map((c, i) => (
-                          <li key={i} className="flex items-start gap-2 text-[12.5px] text-text-2">
-                            <Badge tone="neutral">{c.type}</Badge>
-                            <span>{c.note}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                    {doc.status === "approved" ? (
-                      <>
-                        <Badge tone="good"><Check className="h-3 w-3" />Approved{doc.approvedBy ? ` by ${doc.approvedBy}` : ""}</Badge>
-                        <Button variant="ghost" size="sm" onClick={() => approve(false)} loading={busy === "approve"} disabled={pending}>Unapprove</Button>
-                      </>
-                    ) : (
-                      <Button variant="secondary" onClick={() => approve(true)} loading={busy === "approve"} disabled={pending}><Check className="h-4 w-4" />Approve this version</Button>
-                    )}
-                  </div>
-                </div>
-              )}
+              {doc.humanized && <HumanizerResult doc={doc} onApprove={approve} busy={busy === "approve"} pending={pending} />}
             </CardBody>
           </Card>
         )}
@@ -166,56 +135,156 @@ export function StudioClient({ docs, doc, aiOn }: { docs: AiDocSummary[]; doc: A
   );
 }
 
-function Analysis({ detector, checks }: { detector: DetectResult; checks: ContentFlag[] }) {
+function Analysis({ detector, checks, originality }: { detector: EnsembleResult; checks: ContentFlag[]; originality: OriginalityResult | null }) {
   const info = DETECT_LABELS[detector.label];
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <Card>
-        <CardHeader title="AI-writing hint" description={`${detector.metrics.words} words analysed`} />
-        <CardBody className="space-y-3">
-          <div className="flex items-center gap-2">
-            <Badge tone={DETECT_TONE[detector.label]} className="h-6 px-2 text-[12.5px]"><Sparkles className="h-3.5 w-3.5" />{info.title}</Badge>
-            {detector.band && <span className="text-[12px] text-text-3">{detector.band} confidence</span>}
-          </div>
-          <Callout tone="info">{DETECT_DISCLAIMER}</Callout>
-          <ul className="space-y-1 text-[12.5px] text-text-2">
-            {detector.reasons.map((r, i) => <li key={i} className="flex gap-2"><span className="text-text-3">•</span><span>{r}</span></li>)}
-          </ul>
-          <details className="text-[12px] text-text-3">
-            <summary className="cursor-pointer select-none">Details</summary>
-            <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
-              <dt>Avg sentence length</dt><dd className="text-right tabular-nums">{detector.metrics.avgSentenceWords} words</dd>
-              <dt>Sentence-length variety</dt><dd className="text-right tabular-nums">{detector.metrics.burstiness}</dd>
-              <dt>Vocabulary variety</dt><dd className="text-right tabular-nums">{detector.metrics.lexicalDiversity}</dd>
-              <dt>Generic AI phrases</dt><dd className="text-right tabular-nums">{detector.metrics.clicheHits.length}</dd>
-              <dt>Formal connectors / 1k words</dt><dd className="text-right tabular-nums">{detector.metrics.connectivePer1k}</dd>
-            </dl>
-          </details>
-        </CardBody>
-      </Card>
-      <Card>
-        <CardHeader title="Content & SEO checks" description="Originality, thin content and AI-search readiness" />
-        <CardBody>
-          <ul className="space-y-2">
-            {checks.map((f) => (
-              <li key={f.id} className="flex items-start gap-2">
-                <Badge tone={FLAG_TONE[f.severity]}>{f.severity === "good" ? "OK" : f.severity}</Badge>
-                <div>
-                  <div className="text-[13px] font-medium text-text">{f.title}</div>
-                  <div className="text-[12.5px] text-text-2">{f.detail}</div>
-                </div>
+    <>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card>
+          <CardHeader title="AI-writing verdict" description={`${detector.metrics.words} words · ${detector.engine === "licensed" ? "licensed detectors" : "style heuristic"}`} />
+          <CardBody className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={DETECT_TONE[detector.label]} className="h-6 px-2 text-[12.5px]"><Sparkles className="h-3.5 w-3.5" />{info.title}</Badge>
+              {detector.band && <span className="text-[12px] text-text-3">{detector.band} confidence</span>}
+              {detector.abstained && <Badge tone="neutral">abstained</Badge>}
+            </div>
+            {detector.providers.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-[11.5px] text-text-3">Sources:</span>
+                {detector.providers.map((p) => (
+                  <Badge key={p.name} tone={p.label === "ai" ? "critical" : p.label === "human" ? "good" : "warning"}>{p.name}: {p.label}</Badge>
+                ))}
+              </div>
+            )}
+            <Callout tone="info">{DETECT_DISCLAIMER}</Callout>
+            <ul className="space-y-1 text-[12.5px] text-text-2">
+              {detector.reasons.map((r, i) => <li key={i} className="flex gap-2"><span className="text-text-3">•</span><span>{r}</span></li>)}
+            </ul>
+          </CardBody>
+        </Card>
+        <Card>
+          <CardHeader title="Content & SEO checks" description="Originality, thin content and AI-search readiness" />
+          <CardBody>
+            <ul className="space-y-2">
+              {checks.map((f) => (
+                <li key={f.id} className="flex items-start gap-2">
+                  <Badge tone={FLAG_TONE[f.severity]}>{f.severity === "good" ? "OK" : f.severity}</Badge>
+                  <div>
+                    <div className="text-[13px] font-medium text-text">{f.title}</div>
+                    <div className="text-[12.5px] text-text-2">{f.detail}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </CardBody>
+        </Card>
+      </div>
+
+      {originality && (
+        <Card>
+          <CardHeader title="External originality (plagiarism)" description={originality.available ? `${originality.provider}${originality.matchedPercent != null ? ` · ${Math.round(originality.matchedPercent)}% matched` : ""}` : "Not checked"} />
+          <CardBody>
+            {!originality.available ? (
+              <Callout tone="info">{originality.note}</Callout>
+            ) : originality.matches.length === 0 ? (
+              <p className="text-[12.5px] text-text-2">No external matches found. {originality.note}</p>
+            ) : (
+              <>
+                <p className="mb-2 text-[12px] text-text-3">{originality.note}</p>
+                <ul className="space-y-1.5">
+                  {originality.matches.map((m, i) => (
+                    <li key={i} className="flex items-center justify-between gap-2 text-[12.5px]">
+                      <a href={m.url} target="_blank" rel="noreferrer" className="truncate text-link hover:underline">{m.title || m.url}</a>
+                      {m.percent != null && <Badge tone="warning">{Math.round(m.percent)}%</Badge>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </CardBody>
+        </Card>
+      )}
+    </>
+  );
+}
+
+function HumanizerResult({ doc, onApprove, busy, pending }: { doc: AiDoc; onApprove: (a: boolean) => void; busy: boolean; pending: boolean }) {
+  const blocked = doc.humanizeStatus === "blocked";
+  const guard = doc.factGuard;
+  const art = doc.articulation;
+  return (
+    <div className="space-y-3 pt-1">
+      {blocked ? (
+        <Callout tone="critical" title="Rewrite withheld — needs a person">
+          The rewrite changed a fact or wasn't clearly better, so it can't be approved. Fix the original or edit by hand, then re-run.
+        </Callout>
+      ) : (
+        <Callout tone="good" title="Passed the fact & articulation guards">Facts preserved and equal-or-better on every writing dimension.</Callout>
+      )}
+
+      {guard && guard.violations.length > 0 && (
+        <div>
+          <h4 className="mb-1 flex items-center gap-1.5 text-[12.5px] font-semibold text-text"><AlertTriangle className="h-3.5 w-3.5 text-critical-ink" />Fact guard ({guard.violations.length})</h4>
+          <ul className="space-y-1">
+            {guard.violations.map((v, i) => (
+              <li key={i} className="flex items-start gap-2 text-[12.5px] text-text-2">
+                <Badge tone={v.severity === "critical" ? "critical" : "warning"}>{v.kind}</Badge>
+                <span>{v.detail}</span>
               </li>
             ))}
           </ul>
-        </CardBody>
-      </Card>
+        </div>
+      )}
+
+      {art?.available && art.dims.length > 0 && (
+        <details className="text-[12px] text-text-3">
+          <summary className="flex cursor-pointer items-center gap-1.5 select-none"><ShieldCheck className="h-3.5 w-3.5" />Articulation {art.pass ? "passed" : "regressed"} — per-dimension scores</summary>
+          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1">
+            {art.dims.map((d) => (
+              <div key={d.id} className="flex items-center justify-between gap-2">
+                <dt className={cn(d.regressed && "text-critical-ink")}>{d.label}</dt>
+                <dd className="tabular-nums">{d.before} → <span className={cn("font-medium", d.after > d.before ? "text-good-ink" : d.regressed ? "text-critical-ink" : "")}>{d.after}</span></dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
+
+      <div className="grid gap-3 md:grid-cols-2">
+        <Panel title="Before" body={doc.original} />
+        <Panel title={blocked ? "After (withheld)" : "After"} body={doc.humanized ?? ""} tone={!blocked} muted={blocked} />
+      </div>
+
+      {doc.changes.length > 0 && (
+        <div>
+          <h4 className="mb-1 text-[12.5px] font-semibold text-text">What changed</h4>
+          <ul className="space-y-1">
+            {doc.changes.map((c, i) => (
+              <li key={i} className="flex items-start gap-2 text-[12.5px] text-text-2"><Badge tone="neutral">{c.type}</Badge><span>{c.note}</span></li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+        {blocked ? (
+          <span className="text-[12.5px] text-text-3">Approval is disabled while the rewrite is withheld.</span>
+        ) : doc.status === "approved" ? (
+          <>
+            <Badge tone="good"><Check className="h-3 w-3" />Approved{doc.approvedBy ? ` by ${doc.approvedBy}` : ""}</Badge>
+            <Button variant="ghost" size="sm" onClick={() => onApprove(false)} loading={busy} disabled={pending}>Unapprove</Button>
+          </>
+        ) : (
+          <Button variant="secondary" onClick={() => onApprove(true)} loading={busy} disabled={pending}><Check className="h-4 w-4" />Approve this version</Button>
+        )}
+      </div>
     </div>
   );
 }
 
-function Panel({ title, body, tone }: { title: string; body: string; tone?: boolean }) {
+function Panel({ title, body, tone, muted }: { title: string; body: string; tone?: boolean; muted?: boolean }) {
   return (
-    <div className={cn("rounded-md border p-3", tone ? "border-good/40 bg-good-soft/30" : "border-border bg-surface-2")}>
+    <div className={cn("rounded-md border p-3", tone ? "border-good/40 bg-good-soft/30" : "border-border bg-surface-2", muted && "opacity-70")}>
       <div className="mb-1 text-[11.5px] font-semibold tracking-wide text-text-3 uppercase">{title}</div>
       <p className="max-h-80 overflow-auto text-[12.5px] whitespace-pre-wrap text-text-2">{body}</p>
     </div>

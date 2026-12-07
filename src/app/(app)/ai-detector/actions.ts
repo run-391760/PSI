@@ -3,8 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { detectAi } from "@/lib/ai-studio/detect";
+import { scoreArticulation } from "@/lib/ai-studio/articulation";
+import { detectEnsemble } from "@/lib/ai-studio/ensemble";
+import { factGuard } from "@/lib/ai-studio/fact-guard";
+import { buildFindings } from "@/lib/ai-studio/findings";
 import { humanize } from "@/lib/ai-studio/humanize";
+import { externalOriginality } from "@/lib/ai-studio/originality";
 import { contentChecks } from "@/lib/ai-studio/quality";
 import { deleteDoc, getDoc, saveAnalysis, saveHumanized, setApproval, type AiDoc } from "@/lib/ai-studio/store";
 import { fail, type ActionResult } from "@/lib/content/action";
@@ -16,15 +20,16 @@ const analyzeInput = z.object({
   text: z.string().trim().min(1, "Paste some content first.").max(200_000),
 });
 
-/** Run the detector + content checks on the pasted text and save it as a draft. */
+/** Detector ensemble + content checks + external originality, saved as a draft. */
 export async function analyzeAction(input: z.infer<typeof analyzeInput>): Promise<ActionResult<AiDoc>> {
   try {
     const user = await requireUser();
     const { id, title, text } = analyzeInput.parse(input);
-    const detector = detectAi(text);
+    const [detector, originality] = await Promise.all([detectEnsemble(text), externalOriginality(text)]);
     const checks = contentChecks(text);
+    const findings = buildFindings({ detector, checks, originality });
     const name = title || text.split(/\n/)[0]?.slice(0, 80).trim() || "Untitled";
-    const doc = await saveAnalysis(user.id, { id: id ?? null, title: name, original: text, detector, checks });
+    const doc = await saveAnalysis(user.id, { id: id ?? null, title: name, original: text, detector, checks, originality, findings });
     revalidatePath("/ai-detector");
     return { ok: true, data: doc };
   } catch (e) {
@@ -34,7 +39,7 @@ export async function analyzeAction(input: z.infer<typeof analyzeInput>): Promis
 
 const humanizeInput = z.object({ id: z.string(), instructions: z.string().trim().max(500).optional() });
 
-/** Produce a fact-preserving rewrite of a saved draft (needs an AI key). */
+/** Rewrite, then run the fact guard (EDIT-02) + articulation guard (EDIT-04). A failing guard withholds the rewrite. */
 export async function humanizeAction(input: z.infer<typeof humanizeInput>): Promise<ActionResult<AiDoc>> {
   try {
     const user = await requireUser();
@@ -42,7 +47,10 @@ export async function humanizeAction(input: z.infer<typeof humanizeInput>): Prom
     const doc = await getDoc(user.id, id);
     if (!doc) throw new AppError("That document was not found.", 404);
     const result = await humanize(doc.original, { instructions });
-    const saved = await saveHumanized(user.id, id, result.rewritten, result.changes, instructions ?? "");
+    const [guard, articulation] = await Promise.all([factGuard(doc.original, result.rewritten), scoreArticulation(doc.original, result.rewritten)]);
+    const status = guard.ok && articulation.pass ? "passed" : "blocked";
+    const findings = buildFindings({ detector: doc.detector ?? undefined, checks: doc.checks, originality: doc.originality ?? undefined, factGuard: guard });
+    const saved = await saveHumanized(user.id, id, { humanized: result.rewritten, changes: result.changes, instructions: instructions ?? "", factGuard: guard, articulation, status, findings });
     if (!saved) throw new AppError("That document was not found.", 404);
     revalidatePath("/ai-detector");
     return { ok: true, data: saved };
@@ -58,7 +66,7 @@ export async function approveAction(input: z.infer<typeof approveInput>): Promis
     const user = await requireUser();
     const { id, approve } = approveInput.parse(input);
     const doc = await setApproval(user.id, id, approve, user.name || user.email);
-    if (!doc) throw new AppError("That document was not found.", 404);
+    if (!doc) throw new AppError(approve ? "This rewrite was withheld by a fact/quality guard and can't be approved." : "That document was not found.", 409);
     revalidatePath("/ai-detector");
     return { ok: true, data: doc };
   } catch (e) {

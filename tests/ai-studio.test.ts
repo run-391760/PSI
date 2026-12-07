@@ -2,6 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { detectAi, MIN_WORDS } from "../src/lib/ai-studio/detect";
 import { contentChecks } from "../src/lib/ai-studio/quality";
+import { combineVerdicts } from "../src/lib/ai-studio/ensemble";
+import { deterministicFactCheck } from "../src/lib/ai-studio/fact-guard";
+import type { ProviderVerdict } from "../src/lib/ai-studio/detectors";
+
+const pv = (name: string, label: ProviderVerdict["label"], ai: number | null = null): ProviderVerdict => ({ id: name.toLowerCase(), name, label, ai });
 
 // Uniform, cliché-laden, connector-heavy copy with repeated openers → reads as AI.
 const AI_SENTENCES = [
@@ -58,4 +63,39 @@ test("content checks flag thin content, repetition and superlatives; clean text 
   // A long, structured, non-repetitive draft raises no thin/repetition/superlative problems.
   const good = contentChecks(`## About the campus\n\n- Vadodara campus\n- Open 9am to 5pm\n\n${HUMAN_TEXT}`);
   assert.ok(!good.some((f) => ["thin", "repetition", "superlatives"].includes(f.id)), JSON.stringify(good.map((f) => f.id)));
+});
+
+test("ensemble abstains on detector disagreement, agrees on consensus, falls back without licensed keys", () => {
+  const heuristic = detectAi(HUMAN_TEXT);
+
+  const none = combineVerdicts([], heuristic);
+  assert.equal(none.engine, "heuristic");
+  assert.ok(none.reasons[0].includes("heuristic only"));
+
+  const agree = combineVerdicts([pv("GPTZero", "ai", 0.95), pv("Winston", "ai", 0.9)], heuristic);
+  assert.equal(agree.label, "ai");
+  assert.equal(agree.band, "medium");
+  assert.equal(agree.engine, "licensed");
+
+  const split = combineVerdicts([pv("GPTZero", "ai", 0.9), pv("Originality.ai", "human", 0.1)], heuristic);
+  assert.equal(split.label, "unsure");
+  assert.equal(split.abstained, true);
+
+  const errored = combineVerdicts([pv("GPTZero", "error"), pv("Winston", "error")], heuristic);
+  assert.equal(errored.engine, "heuristic");
+
+  // QA probabilities retained internally; no public percentage field.
+  assert.ok("qa" in agree && !("percent" in agree));
+});
+
+test("deterministic fact guard catches dropped numbers, money, dates and links", () => {
+  const original = "The annual fee is ₹1,20,000 and classes start on 2026-07-15. Apply at https://parul.ac.in/apply before the deadline.";
+  const faithful = "Classes begin on 2026-07-15. The yearly fee is ₹1,20,000 — apply at https://parul.ac.in/apply ahead of the deadline.";
+  assert.deepEqual(deterministicFactCheck(original, faithful), []);
+
+  const broken = "The fee is affordable and classes start soon. Apply on our website before the deadline.";
+  const v = deterministicFactCheck(original, broken);
+  assert.ok(v.some((x) => x.kind === "money" && x.severity === "critical"));
+  assert.ok(v.some((x) => x.kind === "url" && x.severity === "critical"));
+  assert.ok(v.some((x) => x.kind === "date" && x.severity === "critical"));
 });
