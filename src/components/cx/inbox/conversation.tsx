@@ -135,7 +135,10 @@ export function Conversation(props: Props) {
     router.refresh();
   };
   const done = ["solved", "closed", "ignored"].includes(t.crm_status);
-  const disabled = readOnly ? "Viewers can't reply." : detail.locked ? `Locked: resolved more than ${settings.lockDays} days ago, so it can't be edited or reopened.` : live.lockedBy ? `${live.lockedBy.name} is working on this ticket. Press Continue to take over.` : null;
+  // A listening mention (hashtag/tag post found by discovery) is read-only: you can't reply to a
+  // stranger's post through the platform's API. Use the "View mention" link to respond on the platform.
+  const isListening = (t.tags ?? []).includes("listening");
+  const disabled = readOnly ? "Viewers can't reply." : isListening ? "Listen-only — this is a listening mention. Open the original post to respond on the platform." : detail.locked ? `Locked: resolved more than ${settings.lockDays} days ago, so it can't be edited or reopened.` : live.lockedBy ? `${live.lockedBy.name} is working on this ticket. Press Continue to take over.` : null;
   const editDisabled = readOnly || detail.locked || !!live.lockedBy;
   // Admins/supervisors (and the owner) can leave a private coaching note for the handling agent.
   const isAdmin = props.role === "owner" || props.role === "admin" || props.role === "supervisor";

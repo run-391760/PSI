@@ -227,6 +227,38 @@ export function mapReddit(json: J): RawMention[] {
   });
 }
 
+// ------------------------------------------------------------------ Instagram (hashtag search)
+
+/**
+ * Instagram Hashtag Search `recent_media`/`top_media` → mentions. The Graph API returns the public
+ * media (caption, counts, permalink) but NOT the author username or the comment text, so the author is
+ * the hashtag itself and comments stay as a count only.
+ */
+export function mapInstagramHashtag(json: J, tag: string): RawMention[] {
+  return ((json?.data ?? []) as J[]).flatMap((m) => {
+    const id = str(m.id);
+    if (!id) return [];
+    const video = String(m.media_type ?? "").toUpperCase() === "VIDEO";
+    return [
+      {
+        source: "instagram" as const,
+        externalId: `ig:${id}`,
+        url: httpsUrl(m.permalink),
+        author: `#${tag}`,
+        authorHandle: null,
+        authorFollowers: null,
+        title: "",
+        body: str(m.caption),
+        language: null,
+        country: null,
+        publishedAt: iso(m.timestamp),
+        engagement: eng({ likes: m.like_count, comments: m.comments_count }),
+        media: httpsUrl(m.media_url) ? [{ type: video ? ("video" as const) : ("image" as const), url: m.media_url, preview: httpsUrl(m.media_url), alt: null }] : [],
+      },
+    ];
+  });
+}
+
 // ------------------------------------------------------------------ YouTube
 
 export function mapYouTubeSearch(json: J): RawMention[] {
@@ -507,6 +539,15 @@ export async function fetchSource(source: ListenSource, t: TopicQuery): Promise<
     case "bluesky": {
       const jwt = await blueskyAuth();
       for (const q of plan.plain(2).slice(0, 6)) out.push(...mapBluesky(await getJson(`https://bsky.social/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(q)}&sort=latest&limit=50`, { headers: { Authorization: `Bearer ${jwt}` } })));
+      break;
+    }
+    case "instagram": {
+      // Hashtag discovery runs "as" the brand's own IG business account, so it needs a brand context.
+      if (!t.brand) break;
+      const tags = plan.hashtags();
+      if (!tags.length) break;
+      const { fetchInstagramHashtags } = await import("./instagram");
+      out.push(...(await fetchInstagramHashtags(t.brand.projectId, tags)));
       break;
     }
     case "google-reviews":

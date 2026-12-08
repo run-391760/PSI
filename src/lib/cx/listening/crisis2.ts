@@ -12,24 +12,38 @@ import { topPhrases } from "./insights";
 
 /** Crisis v2 (server): extra settings, auto-ticketing, playbooks + checklists, recovery, debrief, AI statement. */
 
-export type ExtraSettings = { autoTicket: boolean; autoTicketAll: boolean; ratingDrop: number; trendingAlerts: boolean };
+export type ExtraSettings = { autoTicket: boolean; autoTicketAll: boolean; autoTicketEvery: boolean; ratingDrop: number; trendingAlerts: boolean };
 
 export async function getExtraSettings(projectId: string): Promise<ExtraSettings> {
-  const [r] = await query<{ auto_ticket: boolean; auto_ticket_all: boolean; rating_drop: number; trending_alerts: boolean }>(
-    "SELECT auto_ticket, auto_ticket_all, rating_drop, trending_alerts FROM cx_listening_settings WHERE project_id=$1",
+  const [r] = await query<{ auto_ticket: boolean; auto_ticket_all: boolean; auto_ticket_every: boolean; rating_drop: number; trending_alerts: boolean }>(
+    "SELECT auto_ticket, auto_ticket_all, auto_ticket_every, rating_drop, trending_alerts FROM cx_listening_settings WHERE project_id=$1",
     [projectId],
   );
-  return { autoTicket: r?.auto_ticket ?? false, autoTicketAll: r?.auto_ticket_all ?? false, ratingDrop: Number(r?.rating_drop ?? 0.5), trendingAlerts: r?.trending_alerts ?? true };
+  return { autoTicket: r?.auto_ticket ?? false, autoTicketAll: r?.auto_ticket_all ?? false, autoTicketEvery: r?.auto_ticket_every ?? false, ratingDrop: Number(r?.rating_drop ?? 0.5), trendingAlerts: r?.trending_alerts ?? true };
 }
 
-export const extraInput = z.object({ autoTicket: z.boolean(), autoTicketAll: z.boolean(), ratingDrop: z.coerce.number().min(0.1).max(4), trendingAlerts: z.boolean() });
+export const extraInput = z.object({ autoTicket: z.boolean(), autoTicketAll: z.boolean(), autoTicketEvery: z.boolean().optional().default(false), ratingDrop: z.coerce.number().min(0.1).max(4), trendingAlerts: z.boolean() });
 export async function saveExtraSettings(projectId: string, input: z.input<typeof extraInput>) {
   const s = extraInput.parse(input);
   await query(
-    `INSERT INTO cx_listening_settings(project_id,auto_ticket,auto_ticket_all,rating_drop,trending_alerts) VALUES($1,$2,$3,$4,$5)
-     ON CONFLICT(project_id) DO UPDATE SET auto_ticket=$2, auto_ticket_all=$3, rating_drop=$4, trending_alerts=$5`,
-    [projectId, s.autoTicket, s.autoTicketAll, s.ratingDrop, s.trendingAlerts],
+    `INSERT INTO cx_listening_settings(project_id,auto_ticket,auto_ticket_all,auto_ticket_every,rating_drop,trending_alerts) VALUES($1,$2,$3,$4,$5,$6)
+     ON CONFLICT(project_id) DO UPDATE SET auto_ticket=$2, auto_ticket_all=$3, auto_ticket_every=$4, rating_drop=$5, trending_alerts=$6`,
+    [projectId, s.autoTicket, s.autoTicketAll, s.autoTicketEvery, s.ratingDrop, s.trendingAlerts],
   );
+}
+
+/** Create an inbox ticket for each freshly-stored mention (used by the ingest loop when auto_ticket_every is on). */
+export async function ticketNewMentions(projectId: string, mentionIds: string[], cap = 200): Promise<number> {
+  let created = 0;
+  for (const id of mentionIds.slice(0, cap)) {
+    try {
+      const t = await createTicketFromMention(projectId, id);
+      if (!t.existing) created++;
+    } catch {
+      /* a single bad mention shouldn't stop the batch */
+    }
+  }
+  return created;
 }
 
 // ------------------------------------------------------------------ auto-ticketing (N6)

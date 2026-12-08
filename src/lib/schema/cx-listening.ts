@@ -87,7 +87,18 @@ ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS rating_alert_at times
 ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS trending_alerts boolean NOT NULL DEFAULT true;
 ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS trending_sent jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS er_formula jsonb NOT NULL DEFAULT '{}';
+-- Create an inbox ticket for EVERY new listening mention (not only crisis-spike ones), so hashtag/tag
+-- posts land in All Messages even when non-actionable.
+ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS auto_ticket_every boolean NOT NULL DEFAULT false;
 ALTER TABLE cx_crisis_events ADD COLUMN IF NOT EXISTS risk jsonb NOT NULL DEFAULT '{}';
+
+-- Instagram Hashtag Search: resolved hashtag->id cache (Graph requires querying media by hashtag id,
+-- and the 30-unique-hashtags/7-day quota is per IG business account).
+CREATE TABLE IF NOT EXISTS cx_ig_hashtags (
+  project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  tag text NOT NULL, hashtag_id text NOT NULL, resolved_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, tag)
+);
 
 CREATE TABLE IF NOT EXISTS cx_listening_media (
   mention_id text PRIMARY KEY REFERENCES cx_mentions(id) ON DELETE CASCADE,

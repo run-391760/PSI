@@ -42,7 +42,7 @@ const SENT_TONE = { positive: "good", neutral: "neutral", negative: "critical" }
 /** Platforms that BrandEye-style tools show but this module cannot collect yet, and why. */
 const NOT_COLLECTED = [
   { name: "X (Twitter)", why: "search needs the paid X API (Basic, about $200/month)" },
-  { name: "Instagram hashtags", why: "needs the Meta connection with Instagram Hashtag Search approved in App Review" },
+  { name: "Facebook hashtags/tags", why: "Meta has no API for other accounts' posts that tag you or use your hashtag; only mentions on your own Page arrive in the Inbox" },
   { name: "LinkedIn", why: "LinkedIn has no public search API; comments on your own page arrive in the Inbox once connected" },
 ];
 

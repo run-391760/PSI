@@ -71,7 +71,7 @@ export async function addNoteAction(brandId: string, id: string, body: string): 
 
 // ------------------------------------------------------------------ crisis v2 (WP3)
 
-export async function saveExtraSettingsAction(brandId: string, input: { autoTicket: boolean; autoTicketAll: boolean; ratingDrop: number; trendingAlerts: boolean }): Promise<ActionResult<null>> {
+export async function saveExtraSettingsAction(brandId: string, input: { autoTicket: boolean; autoTicketAll: boolean; autoTicketEvery?: boolean; ratingDrop: number; trendingAlerts: boolean }): Promise<ActionResult<null>> {
   try {
     const { project } = await brand(brandId);
     await saveExtraSettings(project.id, input);

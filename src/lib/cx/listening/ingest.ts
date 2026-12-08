@@ -60,7 +60,7 @@ export async function storeMentions(projectId: string, topicId: string | null, s
     );
     const row = res[0] as { id?: string; inserted?: boolean } | undefined;
     if (row?.inserted) inserted++;
-    if (row?.id) ids.push(row.id);
+    if (row?.id && row?.inserted) ids.push(row.id); // new mentions only (used for auto-ticketing)
     if (row?.id && r.media?.length)
       await query("INSERT INTO cx_listening_media(mention_id,project_id,media) VALUES($1,$2,$3::jsonb) ON CONFLICT(mention_id) DO UPDATE SET media=excluded.media", [row.id, projectId, JSON.stringify(r.media.slice(0, 8))]);
   }
@@ -109,6 +109,11 @@ async function ingestRun(project: Project, progress: (done: number, total: numbe
   const available = new Set(sourceStatuses().filter((s) => s.available).map((s) => s.source));
   const plan = topics.flatMap((t) => (t.sources.length ? t.sources : [...LISTEN_SOURCES]).map((s) => ({ topic: t, source: s })));
   const report: FetchReport = { at: new Date().toISOString(), sources: {}, inserted: 0 };
+  // When auto-ticket-every is on, every new listening mention (hashtag/tag posts included) becomes an
+  // inbox ticket in All Messages — collected across the run and ticketed once at the end (capped).
+  const { getExtraSettings, ticketNewMentions } = await import("./crisis2");
+  const autoTicketEvery = (await getExtraSettings(project.id)).autoTicketEvery;
+  const newMentionIds: string[] = [];
   const bump = (s: string, patch: { fetched?: number; inserted?: number; error?: string; skipped?: string }) => {
     const r = (report.sources[s] ??= { fetched: 0, inserted: 0 });
     r.fetched += patch.fetched ?? 0;
@@ -136,14 +141,16 @@ async function ingestRun(project: Project, progress: (done: number, total: numbe
     try {
       const raw = await fetchSource(source, { keywords: topic.keywords, excluded: topic.excluded, appIds: topic.app_ids, country: project.country || "US", language: project.language || "en", spec: topicSpec(topic), brand: { projectId: project.id, ownerId: project.owner_id, country: project.country || "US" }, topicKind: topic.kind, cancelled });
       const rows = prepareMentions(raw, topic, source);
-      const { inserted } = await storeMentions(project.id, topic.id, source, rows, { indic });
+      const { inserted, ids } = await storeMentions(project.id, topic.id, source, rows, { indic });
       bump(source, { fetched: rows.length, inserted });
       report.inserted += inserted;
+      if (autoTicketEvery) newMentionIds.push(...ids);
     } catch (e) {
       bump(source, { error: `${topic.name}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) });
     }
   }
   for (const t of topics) await markTopicFetched(t.id);
+  if (autoTicketEvery && newMentionIds.length) await ticketNewMentions(project.id, newMentionIds).catch(() => 0);
   if (!(await cancelled())) {
     const { ingestSocialProfiles } = await import("@/lib/cx/admin/social-profiles");
     const p = await ingestSocialProfiles(project.id).catch((e) => ({ inserted: 0, profiles: 0, error: e instanceof Error ? e.message : String(e) }));

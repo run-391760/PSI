@@ -105,6 +105,27 @@ test("Bluesky searchPosts → mentions", () => {
   assert.equal(r[0].authorFollowers, 99);
 });
 
+test("Instagram hashtag recent_media → mentions (no author/comments, counts only)", () => {
+  const r = c.mapInstagramHashtag(
+    { data: [{ id: "178xyz", caption: "Loving #paruluniversity campus", media_type: "IMAGE", media_url: "https://scontent.cdninstagram.com/x.jpg", permalink: "https://www.instagram.com/p/ABC/", timestamp: "2026-11-02T10:00:00+0000", like_count: 12, comments_count: 3 }] },
+    "paruluniversity",
+  );
+  assert.equal(r[0].source, "instagram");
+  assert.equal(r[0].externalId, "ig:178xyz");
+  assert.equal(r[0].url, "https://www.instagram.com/p/ABC/");
+  assert.equal(r[0].author, "#paruluniversity");
+  assert.equal(r[0].authorHandle, null);
+  assert.equal(r[0].body, "Loving #paruluniversity campus");
+  assert.deepEqual(r[0].engagement, { likes: 12, comments: 3 });
+  assert.equal(r[0].media?.[0].type, "image");
+  // VIDEO media_type maps to a video item.
+  const v = c.mapInstagramHashtag({ data: [{ id: "9", media_type: "VIDEO", media_url: "https://x/v.mp4", permalink: "https://www.instagram.com/p/V/" }] }, "tag");
+  assert.equal(v[0].media?.[0].type, "video");
+  // Instagram is a registered, non-strict listening source.
+  assert.ok(s.LISTEN_SOURCES.includes("instagram"));
+  assert.equal(s.STRICT_MATCH.instagram, false);
+});
+
 test("topic keyword rules, exclusions and queries", () => {
   assert.deepEqual(s.parseRule('acme AND (refund OR "late delivery")'), [["acme"], ["refund", "late delivery"]]);
   assert.ok(s.matchesTopic("Acme refund took weeks", ["acme AND (refund OR delay)"], []));

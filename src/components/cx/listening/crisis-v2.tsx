@@ -25,7 +25,7 @@ type Msg = { ok: boolean; text: string } | null;
 const Note = ({ msg }: { msg: Msg }) => (msg ? <span className={cn("text-[12.5px]", msg.ok ? "text-good-ink" : "text-critical-ink")}>{msg.text}</span> : null);
 
 /** Auto-ticketing, review-drop and trending-alert settings. */
-export function ExtraSettingsForm({ brandId, initial, compact }: { brandId: string; initial: { autoTicket: boolean; autoTicketAll: boolean; ratingDrop: number; trendingAlerts: boolean }; compact?: boolean }) {
+export function ExtraSettingsForm({ brandId, initial, compact }: { brandId: string; initial: { autoTicket: boolean; autoTicketAll: boolean; autoTicketEvery: boolean; ratingDrop: number; trendingAlerts: boolean }; compact?: boolean }) {
   const router = useRouter();
   const [s, setS] = useState(initial);
   const [saving, setSaving] = useState(false);
@@ -53,6 +53,10 @@ export function ExtraSettingsForm({ brandId, initial, compact }: { brandId: stri
           )}
           <label className="flex items-center gap-2 text-[13px]">
             <Checkbox checked={s.trendingAlerts} onChange={(e) => setS({ ...s, trendingAlerts: e.target.checked })} /> Alert on trending issues (≥ 3× normal)
+          </label>
+          <label className="flex items-start gap-2 text-[13px]">
+            <Checkbox checked={s.autoTicketEvery} onChange={(e) => setS({ ...s, autoTicketEvery: e.target.checked })} />
+            <span>List every mention in All Messages <span className="block text-[12px] text-text-3">Create an inbox ticket for every new listening mention — hashtag/tag posts included — even non-actionable ones. Marked “listening”.</span></span>
           </label>
         </>
       )}
