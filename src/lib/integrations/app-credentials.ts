@@ -18,6 +18,8 @@ export const CONFIGURABLE = new Set<string>([
   "GEMINI_API_KEY", "GEMINI_MODEL",
   "SARVAM_API_KEY", "SARVAM_MODEL",
   "PERPLEXITY_API_KEY", "PERPLEXITY_MODEL", "PERPLEXITY_PRESET",
+  // Pins which provider(s) the writing layer uses, e.g. "sarvam" (AI Visibility is unaffected).
+  "LLM_PROVIDERS",
   "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD",
   "PAGESPEED_API_KEY",
   // Social channel server keys (configurable in-app so no redeploy is needed to connect them).

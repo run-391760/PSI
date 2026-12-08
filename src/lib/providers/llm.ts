@@ -35,8 +35,24 @@ const PROVIDERS: { id: LlmProvider; env: string; label: string; name: string }[]
 ];
 const info = (p: LlmProvider) => PROVIDERS.find((x) => x.id === p)!;
 
-/** Configured providers, most preferred first. */
-export const llmProviders = (): LlmProvider[] => PROVIDERS.filter((p) => !!process.env[p.env]?.trim()).map((p) => p.id);
+/**
+ * Which providers the WRITING layer (Optimizer, Humanizer, CX replies/briefs, guards) may use, in order.
+ *
+ * `LLM_PROVIDERS` pins the list — e.g. `sarvam` routes all writing to Sarvam even when an Anthropic or
+ * OpenAI key is present for AI Visibility. AI Visibility is unaffected: it reads each engine's key
+ * directly through providers/ai-engines.ts. The pin is strict — a pinned provider whose key is missing is
+ * dropped, and if nothing pinned is configured the writing features report "not configured" rather than
+ * silently falling back to a provider the operator excluded. Unset = the default order below.
+ */
+export function llmOrder(env: NodeJS.ProcessEnv = process.env): LlmProvider[] {
+  const configured = PROVIDERS.filter((p) => !!env[p.env]?.trim()).map((p) => p.id);
+  const pinned = (env.LLM_PROVIDERS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (!pinned.length) return configured;
+  return pinned.filter((id): id is LlmProvider => (configured as string[]).includes(id));
+}
+
+/** Configured providers, most preferred first (honouring LLM_PROVIDERS). */
+export const llmProviders = (): LlmProvider[] => llmOrder();
 export const llmConfigured = () => llmProviders().length > 0;
 /**
  * Up to `n` distinct configured providers, most preferred first: one per independent reviewer in a

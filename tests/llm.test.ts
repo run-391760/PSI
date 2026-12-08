@@ -20,7 +20,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   return new Response(JSON.stringify(r.body), { status: r.status, headers: { "content-type": "application/json", "request-id": "req_test" } });
 }) as typeof fetch;
 
-const KEYS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "SARVAM_API_KEY", "OPENAI_MODEL", "GEMINI_MODEL", "SARVAM_MODEL"] as const;
+const KEYS = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "SARVAM_API_KEY", "OPENAI_MODEL", "GEMINI_MODEL", "SARVAM_MODEL", "LLM_PROVIDERS"] as const;
 const saved: Partial<Record<string, string | undefined>> = {};
 const warn = console.warn;
 beforeEach(() => {
@@ -70,6 +70,22 @@ test("Sarvam alone is a full AI provider; blank keys do not count", () => {
   keys("SARVAM_API_KEY");
   assert.deepEqual(llmProviders(), ["sarvam"]);
   assert.equal(llmLabel(), "Sarvam AI");
+});
+
+test("LLM_PROVIDERS pins the writing layer to chosen providers (AI Visibility keys stay untouched)", () => {
+  // Anthropic/OpenAI present for AI Visibility, but writing must go to Sarvam only.
+  keys("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "SARVAM_API_KEY");
+  assert.deepEqual(llmProviders(), ["anthropic", "openai", "sarvam"], "default order without a pin");
+  process.env.LLM_PROVIDERS = "sarvam";
+  assert.deepEqual(llmProviders(), ["sarvam"]);
+  assert.equal(llmLabel(), "Sarvam AI");
+  // Order is honoured, whitespace/case tolerated.
+  process.env.LLM_PROVIDERS = " Sarvam , OpenAI ";
+  assert.deepEqual(llmProviders(), ["sarvam", "openai"]);
+  // A pinned provider with no key is dropped; nothing silently falls back to an excluded provider.
+  process.env.LLM_PROVIDERS = "gemini";
+  assert.deepEqual(llmProviders(), []);
+  assert.equal(llmConfigured(), false);
 });
 
 test("providersFor returns up to n distinct configured providers in priority order", () => {
