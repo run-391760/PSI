@@ -1,0 +1,83 @@
+.seo-shell {
+  height: 100dvh;
+  min-height: 0;
+  overflow: clip;
+  --nav-bg: #ffffff;
+  --nav-bg-2: #f7f8fa;
+  --nav-text: #60656e;
+  --nav-muted: #737983;
+  --nav-badge: var(--brand-soft);
+  --nav-badge-ink: var(--user-accent-ink-light);
+}
+.seo-shell .seo-workspace { height: 100%; }
+.seo-shell .seo-content { overflow-y: auto; overscroll-behavior-y: contain; scroll-padding-block: 24px; }
+.seo-shell .seo-topbar { flex-shrink: 0; }
+.seo-shell .seo-sidebar { height: 100dvh; min-height: 0; }
+.seo-shell .nav-scroll { overscroll-behavior-y: contain; }
+.seo-shell .optimizer-tab-scroll { flex-shrink: 0; }
+.seo-shell .optimizer-tab-scroll:disabled { opacity: .3; cursor: default; }
+.seo-shell .opt-tabs { overscroll-behavior-x: contain; }
+.seo-shell :is(.seo-sidebar, .seo-topbar) {
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;
+  --surface-3: #eff1f4;
+  --text: #25282d;
+  --text-2: #60656e;
+  --text-3: #737983;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --brand-ink: var(--user-accent-ink-light);
+  --link: var(--user-accent-ink-light);
+  background: #ffffff;
+  color: var(--text);
+  color-scheme: light;
+}
+.seo-shell .seo-sidebar {
+  border-right: 1px solid color-mix(in srgb, var(--user-accent) 20%, #e5e7eb);
+  box-shadow: 4px 0 12px -5px color-mix(in srgb, var(--user-accent) 28%, transparent);
+}
+.seo-shell .seo-sidebar > div:first-child { height: 72px; padding-inline: 24px; }
+.seo-shell .seo-sidebar nav { padding: 15px 12px; }
+.seo-shell .seo-sidebar nav li > a {
+  min-height: 42px; height: auto; padding: 10px 12px; border-radius: 10px;
+  font-size: 14px; font-weight: 650;
+}
+.seo-shell .seo-sidebar nav li + li { margin-top: 4px; }
+.seo-shell .seo-sidebar nav li > a[aria-current="page"] { font-weight: 750; }
+.seo-shell .seo-sidebar nav button { border-radius: 10px; }
+.seo-shell .seo-sidebar > div:last-child { padding: 12px; }
+.seo-shell .seo-sidebar > div:last-child :is(a, button) { min-height: 38px; border-radius: 10px; padding-inline: 12px; }
+.seo-shell .seo-sidebar .nav-scroll { scrollbar-color: var(--border-strong) transparent; }
+.seo-shell .seo-topbar {
+  border-bottom-color: color-mix(in srgb, var(--user-accent) 20%, #e5e7eb);
+  box-shadow: 0 4px 12px -5px color-mix(in srgb, var(--user-accent) 28%, transparent);
+}
+.seo-shell [data-ui="page"] { padding: 30px 32px 40px; max-width: 1680px; }
+.seo-shell [data-ui="page-header"] { margin-bottom: 24px; }
+.seo-shell [data-ui="page-header"] h1 { font-size: 25px; font-weight: 700; letter-spacing: -.035em; }
+.seo-shell [data-ui="card"] { border-radius: 16px; box-shadow: 0 3px 14px rgb(24 28 36 / 2%); }
+.seo-shell [data-ui="card-header"] { padding: 20px 22px 14px; gap: 16px; }
+.seo-shell [data-ui="card-header"] h2 { font-size: 15px; font-weight: 750; }
+.seo-shell [data-ui="card-body"] { padding: 0 22px 22px; }
+.seo-shell [data-ui="metric-strip"] > [data-ui="metric"] {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tile-accent) 12%, var(--surface)), color-mix(in srgb, var(--tile-accent) 2%, var(--surface)));
+}
+.seo-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+.seo-shell :is(select, textarea) { border-radius: 9px; }
+.seo-shell table thead { background: var(--surface-2); }
+.seo-shell table th { color: var(--text-3); font-weight: 650; }
+.seo-shell table tbody tr:hover { background: var(--surface-2); }
+.seo-shell[data-density="compact"] [data-ui="page"] { padding: 20px; }
+.seo-shell[data-density="compact"] [data-ui="metric-strip"] { gap: 8px; }
+@media (max-width: 639px) {
+  .seo-shell [data-ui="page"] { padding: 20px 14px 28px; }
+  .seo-shell [data-ui="card-header"] { padding: 16px 16px 12px; }
+  .seo-shell [data-ui="card-body"] { padding: 0 16px 16px; }
+  .seo-shell [data-ui="metric-strip"] { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .seo-shell [data-ui="metric-strip"] > [data-ui="metric"] { padding: 14px; }
+}
+@media print {
+  .seo-shell { display: block; height: auto; overflow: visible; }
+  .seo-shell .seo-workspace { display: block; height: auto; }
+  .seo-shell .seo-content { overflow: visible; }
+}
