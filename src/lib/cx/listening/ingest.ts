@@ -24,7 +24,7 @@ export function prepareMentions(raw: RawMention[], topic: TopicLike, source: Lis
     seen.add(r.externalId);
     const text = `${r.title} ${r.body}`.trim();
     if (!text) return [];
-    if (!opts.keepAll && (STRICT_MATCH[source] ? !matchesSpec(text, spec) : isExcluded(text, spec.excluded))) return [];
+    if (!opts.keepAll && !r.trusted && (STRICT_MATCH[source] ? !matchesSpec(text, spec) : isExcluded(text, spec.excluded))) return [];
     const a = analyzeText(text);
     const language = r.language ?? a.language;
     if (rejectReason({ ...r, language, site: source === "news" ? r.authorHandle : null }, spec)) return [];

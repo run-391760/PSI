@@ -241,3 +241,10 @@ test("dashboard aggregations and tokenization", () => {
   assert.equal(a.topAuthors(rows).byMentions[0].author, "Reuters");
   assert.equal(a.delta(12, 3, 10), null);
 });
+
+test("own-subreddit posts are marked trusted so strict matching keeps them", () => {
+  // A post in the brand's own subreddit that never spells the brand name out.
+  const raw = [{ id: "t3_z1", title: "Embarrassing moment", body: "", communityName: "r/paruluniversity", username: "someone", createdAt: "2026-12-05T00:00:00Z" }];
+  assert.equal(c.mapMonidReddit(raw)[0].trusted, undefined, "keyword-searched mentions are not trusted");
+  assert.equal(c.mapMonidReddit(raw, { trusted: true })[0].trusted, true, "subreddit-feed mentions are");
+});

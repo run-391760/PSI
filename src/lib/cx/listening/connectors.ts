@@ -27,6 +27,13 @@ export type RawMention = {
   engagement: Record<string, number>;
   /** Images/videos attached to the post (UGC board). */
   media?: MediaItem[];
+  /**
+   * The mention comes from a place that is about the brand by definition — its own subreddit, say — so
+   * it is kept even when the text never spells the brand's name out. Without this, strict keyword
+   * matching throws away most of a brand's own community: a post titled "Embarrassing moment" in
+   * r/paruluniversity contains no keyword at all.
+   */
+  trusted?: boolean;
 };
 export type MediaItem = { type: "image" | "video"; url: string; preview: string | null; alt: string | null };
 
@@ -243,7 +250,7 @@ const listOf = (o: unknown): J[] => {
  * providers use; confirm a given endpoint with monidInspect (free) before relying on one. External ids
  * are normalised to Reddit's own `t3_…` fullname so these de-duplicate against the official connector.
  */
-export function mapMonidReddit(output: unknown): RawMention[] {
+export function mapMonidReddit(output: unknown, opts: { trusted?: boolean } = {}): RawMention[] {
   return listOf(output).flatMap((row) => {
     const d = ((row as J)?.data ?? row) as J; // some providers wrap each row in { data: … }
     const id = str(d.name) || str(d.id) || str(d.post_id) || str(d.postId);
@@ -266,6 +273,7 @@ export function mapMonidReddit(output: unknown): RawMention[] {
         language: null,
         country: null,
         publishedAt: iso(d.created_utc ?? d.created ?? d.createdAt ?? d.created_at ?? d.timestamp),
+        trusted: opts.trusted || undefined,
         engagement: eng({
           score: d.score ?? d.ups ?? d.upVotes ?? d.upvotes,
           comments: d.num_comments ?? d.numberOfComments ?? d.numComments ?? d.comment_count ?? d.comments,

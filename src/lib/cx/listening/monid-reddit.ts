@@ -31,6 +31,17 @@ const SORTS = ["relevance", "hot", "new", "top", "comments", "controversial", "r
 const pick = <T extends readonly string[]>(allowed: T, raw: string | undefined, fallback: T[number]): T[number] =>
   ((allowed as readonly string[]).includes((raw ?? "").trim().toLowerCase()) ? (raw as string).trim().toLowerCase() : fallback) as T[number];
 const TIME = () => pick(TIMES, process.env.MONID_REDDIT_TIME, "month");
+/**
+ * Subreddits that are about the brand itself (comma-separated, with or without the r/ prefix). These
+ * are read as whole feeds rather than searched, because a brand's own community discusses it without
+ * ever spelling its name out — r/paruluniversity alone returns a hundred posts a week, nearly all of
+ * which keyword search never sees. Their posts are marked trusted so strict matching keeps them.
+ */
+const SUBREDDITS = () =>
+  (process.env.MONID_REDDIT_SUBREDDITS ?? "")
+    .split(",")
+    .map((x) => x.trim().replace(/^\/?r\//i, "").replace(/\/$/, ""))
+    .filter(Boolean);
 const SORT = () => pick(SORTS, process.env.MONID_REDDIT_SORT, "new");
 /** Sort orders swept on the first run: each returns a different slice of Reddit's index. */
 const BACKFILL_SORTS = ["new", "top", "relevance", "comments"] as const;
@@ -66,6 +77,22 @@ export async function fetchMonidReddit(queries: string[], opts: { projectId?: st
       }
     }
   }
+  // The brand's own subreddits, read as feeds. maxItems is capped at 100 per job by the endpoint, so
+  // each sort order is a separate pass to reach past that ceiling.
+  for (const sub of SUBREDDITS()) {
+    for (const sort of sorts) {
+      const output = await monidRun(PROVIDER(), ENDPOINT(), {
+        startUrls: [{ url: `https://www.reddit.com/r/${sub}/` }],
+        sort: sort === "relevance" ? "hot" : sort, // relevance is search-only; a feed falls back to hot
+        time,
+        maxItems,
+        fetchPostComments: true,
+        skipComments: false,
+      });
+      if (output) out.push(...mapMonidReddit(output, { trusted: true }));
+    }
+  }
+
   // Only claim the sweep is done once it has actually returned something, so a failed or empty first
   // run is retried rather than silently leaving the brand on cheap incremental fetches forever.
   if (deep && out.length && opts.projectId)
