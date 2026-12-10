@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { Bar, BarChart as RBarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { type AxisFormat, type ValueFormat, formatAxis, formatValue } from "./format";
@@ -28,7 +29,8 @@ export function BarChart({
   highlight,
   yDomain,
   className,
-  patterned = false,
+  patterned = true,
+  hrefKey,
 }: {
   data: Record<string, unknown>[];
   xKey: string;
@@ -49,8 +51,18 @@ export function BarChart({
   yDomain?: [number | "auto" | "dataMin" | "dataMax", number | "auto" | "dataMin" | "dataMax"];
   className?: string;
   patterned?: boolean;
+  /**
+   * Key on each row holding a URL; clicking that bar goes there. A key rather than a callback because
+   * these charts are rendered from server components, which cannot hand a function across the boundary.
+   */
+  hrefKey?: string;
 }) {
+  const router = useRouter();
   const patternId = `bars-${useId().replace(/:/g, "")}`;
+  const go = (idx: number) => {
+    const h = hrefKey ? (data[idx]?.[hrefKey] as string | undefined) : undefined;
+    if (h) router.push(h);
+  };
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const colored = series.map((s, i) => ({ ...s, color: s.color ?? seriesColor(i) }));
   const labels = Object.fromEntries(colored.map((s) => [s.key, s.label]));
@@ -89,7 +101,7 @@ export function BarChart({
               const isTop = !stacked || i === visibleSeries.length - 1;
               const radius: [number, number, number, number] = isTop ? (horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]) : [0, 0, 0, 0];
               return (
-                <Bar key={s.key} dataKey={s.key} name={s.label} fill={patterned ? `url(#${patternId}-${colored.indexOf(s)})` : s.color} stackId={stacked ? "a" : undefined} radius={radius} maxBarSize={24} stroke={patterned ? s.color : stacked ? "var(--surface)" : undefined} strokeWidth={patterned ? 1.2 : stacked ? 2 : 0} isAnimationActive={false}>
+                <Bar key={s.key} dataKey={s.key} name={s.label} fill={patterned ? `url(#${patternId}-${colored.indexOf(s)})` : s.color} stackId={stacked ? "a" : undefined} radius={radius} maxBarSize={24} stroke={patterned ? s.color : stacked ? "var(--surface)" : undefined} strokeWidth={patterned ? 1.2 : stacked ? 2 : 0} isAnimationActive={false} cursor={hrefKey ? "pointer" : undefined} onClick={hrefKey ? ((_: unknown, idx: number) => go(idx)) : undefined}>
                   {highlight && data.map((d, idx) => <Cell key={idx} fillOpacity={String(d[xKey]) === highlight ? 1 : 0.35} />)}
                   {valueLabels && series.length === 1 && <LabelList dataKey={s.key} position={horizontal ? "right" : "top"} formatter={(v: unknown) => formatValue(v, yFormat)} style={{ fill: "var(--text-2)", fontSize: 12 }} />}
                 </Bar>

@@ -286,6 +286,8 @@ async function PlatformView({ brandId, source, period, sp, report }: { brandId: 
   const keep = { source, ...(period.custom ? { from: period.from, to: period.to } : { days: String(period.days) }), topic: f.topic };
   const feedKeep = { ...keep, sentiment: f.sentiment, q: f.q, sort: f.sort === "engagement" ? "engagement" : undefined, day: f.day };
   const share = (n: number) => (s.mentions ? ` (${pct((n / s.mentions) * 100)})` : "");
+  // Each bar links to its own day, so clicking the trend filters the feed to that date.
+  const trendWithLinks = d.trend.map((t) => ({ ...t, href: href(brandId, { ...feedKeep, day: t.date }) }));
   const exportHref = `/api/cx/listening/export?${new URLSearchParams({ brand: brandId, source, from: f.day ?? period.from, to: f.day ?? period.to, ...(f.topic ? { topic: f.topic } : {}), ...(f.sentiment && f.sentiment !== "unknown" ? { sentiment: f.sentiment } : {}), ...(f.q ? { q: f.q } : {}) })}`;
   const sentChips = [
     { id: undefined, label: "All" },
@@ -308,7 +310,13 @@ async function PlatformView({ brandId, source, period, sp, report }: { brandId: 
         <CardBody className="flex flex-wrap items-center gap-2 py-3">
           <span className="text-[11.5px] font-semibold tracking-wide text-text-3 uppercase">Targeted keywords</span>
           {d.listening.length ? (
-            d.listening.flatMap((t) => t.keywords.slice(0, 6).map((k) => <Badge key={`${t.id}:${k}`} tone={t.kind === "brand" ? "brand" : "neutral"} >{k}</Badge>))
+            d.listening.flatMap((t) =>
+              t.keywords.slice(0, 6).map((k) => (
+                <Link key={`${t.id}:${k}`} href={href(brandId, { ...feedKeep, q: k, day: undefined })} title={`Show mentions containing “${k}”`}>
+                  <Badge tone={t.kind === "brand" ? "brand" : "neutral"}>{k}</Badge>
+                </Link>
+              )),
+            )
           ) : (
             <span className="text-[12.5px] text-text-3">No active topic listens on {sourceLabel(source)}.</span>
           )}
@@ -319,14 +327,26 @@ async function PlatformView({ brandId, source, period, sp, report }: { brandId: 
       </Card>
 
       <MetricStrip>
-        <Metric label="Total mentions" value={num(s.mentions)} sub={period.label} />
-        <Metric label="Social reach" value={num(s.authors)} sub="unique authors" />
-        <Metric label="Engagement" value={d.interactions == null ? "n/a" : compact(d.interactions)} sub={d.views != null ? `${compact(d.views)} views` : "likes, replies, reposts, score"} info="Sum of the interaction counters the platform reports (likes, reposts, replies, comments, score, points, votes)." />
-        <Metric label="Potential reach" value={s.reach == null ? "n/a" : compact(s.reach)} sub="Followers, where reported" />
+        <Metric label="Total mentions" value={num(s.mentions)} sub={period.label} href={href(brandId, { ...keep })} />
+        <Metric label="Social reach" value={num(s.authors)} sub="unique authors" href={`${href(brandId, { ...feedKeep })}#authors`} />
+        <Metric label="Engagement" value={d.interactions == null ? "n/a" : compact(d.interactions)} sub={d.views != null ? `${compact(d.views)} views` : "likes, replies, reposts, score"} info="Sum of the interaction counters the platform reports (likes, reposts, replies, comments, score, points, votes)." href={href(brandId, { ...feedKeep, sort: "engagement" })} />
+        <Metric label="Potential reach" value={s.reach == null ? "n/a" : compact(s.reach)} sub="Followers, where reported" href={`${href(brandId, { ...feedKeep })}#authors`} />
         <Metric
           label="Sentiment"
           value={s.mentions ? `${num(s.positive)} pos` : "n/a"}
-          sub={s.mentions ? `${num(s.negative)} neg${share(s.negative)} · ${num(d.neutral)} neutral` : undefined}
+          href={s.mentions ? href(brandId, { ...feedKeep, sentiment: "positive" }) : undefined}
+          sub={
+            s.mentions ? (
+              <>
+                <Link href={href(brandId, { ...feedKeep, sentiment: "negative" })} className="text-link hover:underline">
+                  {num(s.negative)} neg{share(s.negative)}
+                </Link>{" · "}
+                <Link href={href(brandId, { ...feedKeep, sentiment: "neutral" })} className="text-link hover:underline">
+                  {num(d.neutral)} neutral
+                </Link>
+              </>
+            ) : undefined
+          }
         />
       </MetricStrip>
 
@@ -345,13 +365,13 @@ async function PlatformView({ brandId, source, period, sp, report }: { brandId: 
             <Card>
               <CardHeader title="Daily mentions trend" description={`Mentions per day on ${sourceLabel(source)} (publication date, UTC)`} />
               <CardBody>
-                <BarChart data={d.trend} xKey="date" xFormat="day" series={[{ key: "mentions", label: "Mentions" }]} height={220} valueLabels={d.trend.length <= 14} />
+                <BarChart data={trendWithLinks} xKey="date" xFormat="day" series={[{ key: "mentions", label: "Mentions" }]} height={220} valueLabels={d.trend.length <= 14} hrefKey="href" />
               </CardBody>
             </Card>
             <Card>
               <CardHeader title="Daily sentiment trend" description="Sentiment distribution by day" />
               <CardBody>
-                <BarChart data={d.trend} xKey="date" xFormat="day" stacked showLegend height={220} series={(["positive", "neutral", "negative"] as const).map((k) => ({ key: k, label: SENTIMENT_META[k].label, color: SENTIMENT_META[k].color }))} />
+                <BarChart data={trendWithLinks} xKey="date" xFormat="day" stacked showLegend height={220} hrefKey="href" series={(["positive", "neutral", "negative"] as const).map((k) => ({ key: k, label: SENTIMENT_META[k].label, color: SENTIMENT_META[k].color }))} />
               </CardBody>
             </Card>
           </Grid>
@@ -440,7 +460,8 @@ async function PlatformView({ brandId, source, period, sp, report }: { brandId: 
                   </div>
                 </CardBody>
               </Card>
-              <Card>
+              {/* Anchor target for the Social reach and Potential reach tiles. */}
+              <Card id="authors">
                 <CardHeader title="Top mentioners" description="By number of mentions" />
                 <AuthorTable rows={d.authorsByMentions} metric="mentions" />
               </Card>
