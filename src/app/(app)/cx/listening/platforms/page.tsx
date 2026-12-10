@@ -238,9 +238,18 @@ function AuthorTable({ rows, metric }: { rows: AuthorStat[]; metric: "mentions" 
  * inserted, and why it was skipped or how it failed) but nothing used to show it, so a platform that
  * collected nothing looked identical whether it was skipped, errored, or genuinely found no mentions.
  */
-function LastFetch({ source, report, connected }: { source: ListenSource; report: ListeningSettings["lastFetch"]; connected: boolean }) {
+function LastFetch({ source, report, connected, stored, inPeriod, period }: { source: ListenSource; report: ListeningSettings["lastFetch"]; connected: boolean; stored: { total: number; undated: number; oldest: string | null; newest: string | null }; inPeriod: number; period: PlatformPeriod }) {
   const r = (report as FetchReport)?.sources?.[source];
-  if (!r || !connected) return null;
+  // Collected plenty but showing few? Say so, and say where the stored mentions actually sit.
+  const hidden = stored.total - inPeriod;
+  const outOfRange =
+    hidden > 0 ? (
+      <Callout tone="info" title={`${hidden} stored ${sourceLabel(source)} ${hidden === 1 ? "mention is" : "mentions are"} outside ${period.label.toLowerCase()}`}>
+        {stored.total} stored in total{stored.oldest && stored.newest ? `, dated ${stored.oldest.slice(0, 10)} to ${stored.newest.slice(0, 10)}` : ""}
+        {stored.undated > 0 ? `. ${stored.undated} have no publication date, so no date range will show them.` : ". Widen the period to see them."}
+      </Callout>
+    ) : null;
+  if (!r || !connected) return outOfRange;
   if (r.error)
     return (
       <Callout tone="critical" title={`The last fetch of ${sourceLabel(source)} failed`}>
@@ -260,9 +269,12 @@ function LastFetch({ source, report, connected }: { source: ListenSource; report
       </Callout>
     );
   return (
-    <p className="text-[12.5px] text-text-3">
-      Last fetch: {r.fetched} {r.fetched === 1 ? "post" : "posts"} returned, {r.inserted} new.
-    </p>
+    <>
+      {outOfRange}
+      <p className="text-[12.5px] text-text-3">
+        Last fetch: {r.fetched} {r.fetched === 1 ? "post" : "posts"} returned, {r.inserted} new.
+      </p>
+    </>
   );
 }
 
@@ -290,7 +302,7 @@ async function PlatformView({ brandId, source, period, sp, report }: { brandId: 
           {st.setup || st.costNote} Stored mentions (if any) are still shown.
         </Callout>
       )}
-      <LastFetch source={source} report={report} connected={!!st?.available} />
+      <LastFetch source={source} report={report} connected={!!st?.available} stored={d.stored} inPeriod={s.mentions} period={period} />
 
       <Card>
         <CardBody className="flex flex-wrap items-center gap-2 py-3">

@@ -140,6 +140,19 @@ export async function platformDashboard(projectId: string, source: ListenSource,
   );
   const rows = raw.map((r) => ({ ...r, published_at: r.published_at ? new Date(r.published_at).toISOString() : null }));
   const s = summary(rows);
+  // Everything stored for this platform, ignoring the period: tells apart "collected nothing" from
+  // "collected plenty, all outside the dates you are looking at", and shows when a date is missing.
+  const [storedRow] = await query<{ n: number; dated: number; oldest: string | null; newest: string | null }>(
+    `SELECT count(*)::int n, count(published_at)::int dated, min(published_at) oldest, max(published_at) newest
+       FROM cx_mentions WHERE project_id=$1 AND source=$2 AND status<>'ignored'`,
+    [projectId, source],
+  );
+  const stored = {
+    total: storedRow?.n ?? 0,
+    undated: (storedRow?.n ?? 0) - (storedRow?.dated ?? 0),
+    oldest: storedRow?.oldest ? new Date(storedRow.oldest).toISOString() : null,
+    newest: storedRow?.newest ? new Date(storedRow.newest).toISOString() : null,
+  };
   const dayList = days(`${period.to}T00:00:00Z`, period.days);
   const trend = dailyTrend(rows, dayList);
   const eng = rows.map((r) => interactions(r.engagement));
@@ -187,6 +200,7 @@ export async function platformDashboard(projectId: string, source: ListenSource,
     topics,
     listening: topicsFor(topics, source),
     summary: s,
+    stored,
     neutral: rows.length - s.positive - s.negative,
     interactions: hasEng ? eng.reduce<number>((a, v) => a + (v ?? 0), 0) : null,
     views: hasViews ? views.reduce<number>((a, v) => a + (v ?? 0), 0) : null,
