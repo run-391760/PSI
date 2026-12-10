@@ -25,6 +25,12 @@ const num = (raw: string | undefined, dflt: number, max: number) => Math.max(1, 
 /** Results per query on routine runs, and on the one-off deep sweep. */
 const MAX_ITEMS = () => num(process.env.MONID_REDDIT_MAX_ITEMS, 25, 100);
 const BACKFILL_ITEMS = () => num(process.env.MONID_REDDIT_BACKFILL_ITEMS, 100, 100);
+/**
+ * Hard ceiling on billed calls in one run. Worst case is MAX_CALLS x maxItems results, so the default
+ * bounds a routine run near $3 and the one-off deep sweep near $12 at $0.002 a result. Work beyond the
+ * cap is not lost: the next run plans it again.
+ */
+const MAX_CALLS = () => num(process.env.MONID_REDDIT_MAX_CALLS, 60, 500);
 
 const TIMES = ["all", "day", "hour", "month", "week", "year"] as const;
 const SORTS = ["relevance", "hot", "new", "top", "comments", "controversial", "rising"] as const;
@@ -96,33 +102,39 @@ export async function fetchMonidReddit(queries: string[], opts: { projectId?: st
   const time = deep ? "all" : process.env.MONID_REDDIT_TIME?.trim() ? TIME() : windowSince(state.lastFetchAt);
   const maxItems = deep ? BACKFILL_ITEMS() : MAX_ITEMS();
 
-  const out: RawMention[] = [];
-  for (const query_ of unique.slice(0, opts.max ?? (deep ? 12 : 6))) {
-    for (const sort of sorts) {
-      // Posts and comments need separate calls: with both flags on, the item budget goes entirely to
-      // posts and no comment is ever returned. Comments are where most of the discussion about a
-      // brand actually sits, so they are collected in their own pass.
-      for (const mode of MODES) {
-        const output = await monidRun(PROVIDER(), ENDPOINT(), { searches: [query_], sort, time, maxItems, ...mode });
-        if (output) out.push(...mapMonidReddit(output));
-      }
-    }
-  }
-  // The brand's own subreddits, read as feeds. maxItems is capped at 100 per job by the endpoint, so
-  // each sort order is a separate pass to reach past that ceiling.
-  for (const sub of SUBREDDITS()) {
-    for (const sort of sorts) {
-      const output = await monidRun(PROVIDER(), ENDPOINT(), {
-        startUrls: [{ url: `https://www.reddit.com/r/${sub}/` }],
-        sort: sort === "relevance" ? "hot" : sort, // relevance is search-only; a feed falls back to hot
-        time,
-        maxItems,
-        fetchPostComments: true,
-        skipComments: false,
+  // The work is planned before any of it is billed, so the ceiling is knowable rather than discovered:
+  // at most MAX_CALLS jobs of maxItems results each. Searches come first, so a cap that bites loses the
+  // brand's own subreddit last -- it is the densest source and the cheapest to re-reach next run.
+  type Job = { input: Record<string, unknown>; trusted: boolean };
+  const jobs: Job[] = [];
+  for (const q of unique.slice(0, opts.max ?? (deep ? 12 : 6)))
+    for (const sort of sorts)
+      // Posts and comments need separate calls: with both flags on the item budget goes entirely to
+      // posts and no comment is ever returned. Comments carry most of the discussion about a brand.
+      for (const mode of MODES) jobs.push({ input: { searches: [q], sort, time, maxItems, ...mode }, trusted: false });
+  for (const sub of SUBREDDITS())
+    for (const sort of sorts)
+      jobs.push({
+        input: {
+          startUrls: [{ url: `https://www.reddit.com/r/${sub}/` }],
+          sort: sort === "relevance" ? "hot" : sort, // relevance is search-only; a feed falls back to hot
+          time,
+          maxItems,
+          fetchPostComments: true,
+          skipComments: false,
+        },
+        trusted: true,
       });
-      if (output) out.push(...mapMonidReddit(output, { trusted: true }));
-    }
+
+  const budget = MAX_CALLS();
+  const planned = jobs.length;
+  const out: RawMention[] = [];
+  for (const job of jobs.slice(0, budget)) {
+    const output = await monidRun(PROVIDER(), ENDPOINT(), job.input);
+    if (output) out.push(...mapMonidReddit(output, { trusted: job.trusted }));
   }
+  if (planned > budget)
+    console.warn(`[listening] Reddit: ran ${budget} of ${planned} planned calls (MONID_REDDIT_MAX_CALLS). The rest are picked up next run.`);
 
   // Only claim the sweep is done once it has actually returned something, so a failed or empty first
   // run is retried rather than silently leaving the brand on cheap incremental fetches forever.
