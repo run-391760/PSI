@@ -21,7 +21,7 @@ import { DistributionBar } from "@/components/ui/progress";
 import { requirePageUser } from "@/lib/auth";
 import { cxContext } from "@/lib/cx/context";
 import { ensureCrisisSchedules } from "@/lib/cx/listening/crisis";
-import { getSettings, sourceStatuses } from "@/lib/cx/listening/data";
+import { getSettings, sourceStatuses, type FetchReport, type ListeningSettings } from "@/lib/cx/listening/data";
 import { PERIOD_DAYS, platformDashboard, platformHub, readPeriod, readPlatformFilters, type AuthorStat, type PlatformPeriod } from "@/lib/cx/listening/platforms";
 import { isListenSource, sourceLabel, type ListenSource } from "@/lib/cx/listening/sources";
 import { compact, dateLabel, num, pct, timeAgo } from "@/lib/format";
@@ -124,7 +124,7 @@ export default async function PlatformsPage({ searchParams }: { searchParams: Pr
       />
       <ListeningNav current="/cx/listening/platforms" brandId={brand.id} />
       {tabs}
-      {source ? <PlatformView brandId={brand.id} source={source} period={period} sp={sp} /> : <Hub brandId={brand.id} period={period} periodKeep={periodKeep} />}
+      {source ? <PlatformView brandId={brand.id} source={source} period={period} sp={sp} report={settings.lastFetch} /> : <Hub brandId={brand.id} period={period} periodKeep={periodKeep} />}
     </Page>
   );
 }
@@ -233,7 +233,40 @@ function AuthorTable({ rows, metric }: { rows: AuthorStat[]; metric: "mentions" 
   );
 }
 
-async function PlatformView({ brandId, source, period, sp }: { brandId: string; source: ListenSource; period: PlatformPeriod; sp: SP }) {
+/**
+ * What the last ingest actually did for this source. The run records a per-source report (fetched,
+ * inserted, and why it was skipped or how it failed) but nothing used to show it, so a platform that
+ * collected nothing looked identical whether it was skipped, errored, or genuinely found no mentions.
+ */
+function LastFetch({ source, report, connected }: { source: ListenSource; report: ListeningSettings["lastFetch"]; connected: boolean }) {
+  const r = (report as FetchReport)?.sources?.[source];
+  if (!r || !connected) return null;
+  if (r.error)
+    return (
+      <Callout tone="critical" title={`The last fetch of ${sourceLabel(source)} failed`}>
+        {r.error}
+      </Callout>
+    );
+  if (r.skipped)
+    return (
+      <Callout tone="warning" title={`${sourceLabel(source)} was skipped in the last fetch`}>
+        {r.skipped}. Check that a topic listens on this platform.
+      </Callout>
+    );
+  if (!r.fetched)
+    return (
+      <Callout tone="info" title={`The last fetch of ${sourceLabel(source)} found nothing`}>
+        The connector ran without error and returned no posts. Widen the period or check the keywords below.
+      </Callout>
+    );
+  return (
+    <p className="text-[12.5px] text-text-3">
+      Last fetch: {r.fetched} {r.fetched === 1 ? "post" : "posts"} returned, {r.inserted} new.
+    </p>
+  );
+}
+
+async function PlatformView({ brandId, source, period, sp, report }: { brandId: string; source: ListenSource; period: PlatformPeriod; sp: SP; report: ListeningSettings["lastFetch"] }) {
   const f = readPlatformFilters(sp);
   const d = await platformDashboard(brandId, source, period, f);
   const st = sourceStatuses().find((s) => s.source === source);
@@ -257,6 +290,7 @@ async function PlatformView({ brandId, source, period, sp }: { brandId: string; 
           {st.setup || st.costNote} Stored mentions (if any) are still shown.
         </Callout>
       )}
+      <LastFetch source={source} report={report} connected={!!st?.available} />
 
       <Card>
         <CardBody className="flex flex-wrap items-center gap-2 py-3">
