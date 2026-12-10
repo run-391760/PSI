@@ -269,6 +269,7 @@ export function mapMonidReddit(output: unknown): RawMention[] {
         engagement: eng({
           score: d.score ?? d.ups ?? d.upVotes ?? d.upvotes,
           comments: d.num_comments ?? d.numberOfComments ?? d.numComments ?? d.comment_count ?? d.comments,
+          replies: d.numberOfreplies ?? d.numberOfReplies,
         }),
         media: [],
       },

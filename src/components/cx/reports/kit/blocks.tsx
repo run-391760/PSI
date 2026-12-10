@@ -126,6 +126,10 @@ export function WordCloudK({ words, tone = "neutral", drill, empty = "Not enough
         {shown.map((w, i) => (
           <button key={w.word} type="button" onClick={() => open(w.word)} className={cn("leading-tight hover:underline", i % 3 === 0 ? "text-text" : toneCls)} style={{ fontSize: size(w.count) + 1, fontWeight: w.count >= (max + min) / 2 ? 600 : 400 }} title={`${w.count.toLocaleString("en-US")} conversations`}>
             {w.word}
+            {/* The count rides along at a fixed size, so it stays legible on the smallest words. */}
+            <span className="ml-1 inline-block translate-y-[-0.1em] rounded bg-surface-3 px-1 align-middle font-normal text-text-3 tabular-nums" style={{ fontSize: 10 }}>
+              {w.count.toLocaleString("en-US")}
+            </span>
           </button>
         ))}
       </div>

@@ -34,6 +34,11 @@ const TIME = () => pick(TIMES, process.env.MONID_REDDIT_TIME, "month");
 const SORT = () => pick(SORTS, process.env.MONID_REDDIT_SORT, "new");
 /** Sort orders swept on the first run: each returns a different slice of Reddit's index. */
 const BACKFILL_SORTS = ["new", "top", "relevance", "comments"] as const;
+/** One pass for posts, one for comments — see the loop below for why they cannot be combined. */
+const MODES = [
+  { searchPosts: true, searchComments: false },
+  { searchPosts: false, searchComments: true },
+] as const;
 
 async function backfilled(projectId: string): Promise<boolean> {
   const [r] = await query<{ at: string | null }>("SELECT reddit_backfilled_at at FROM cx_listening_settings WHERE project_id=$1", [projectId]);
@@ -52,8 +57,13 @@ export async function fetchMonidReddit(queries: string[], opts: { projectId?: st
   const out: RawMention[] = [];
   for (const query_ of unique.slice(0, opts.max ?? (deep ? 12 : 6))) {
     for (const sort of sorts) {
-      const output = await monidRun(PROVIDER(), ENDPOINT(), { searches: [query_], sort, time, maxItems, searchPosts: true, skipComments: true });
-      if (output) out.push(...mapMonidReddit(output));
+      // Posts and comments need separate calls: with both flags on, the item budget goes entirely to
+      // posts and no comment is ever returned. Comments are where most of the discussion about a
+      // brand actually sits, so they are collected in their own pass.
+      for (const mode of MODES) {
+        const output = await monidRun(PROVIDER(), ENDPOINT(), { searches: [query_], sort, time, maxItems, ...mode });
+        if (output) out.push(...mapMonidReddit(output));
+      }
     }
   }
   // Only claim the sweep is done once it has actually returned something, so a failed or empty first
