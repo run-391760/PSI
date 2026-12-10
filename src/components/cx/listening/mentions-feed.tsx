@@ -21,6 +21,10 @@ export type FeedMention = {
   topic_name: string | null;
   topic_kind: string | null;
   source: string;
+  /** Reddit fullname: t1_ is a comment, t3_ a post. Absent for sources that have no such distinction. */
+  external_id?: string | null;
+  /** Which of the topic's keywords this text actually matched, when one does. */
+  keyword?: string | null;
   url: string | null;
   author: string;
   author_handle: string | null;
@@ -160,6 +164,8 @@ export function MentionsFeed({ brandId, mentions }: { brandId: string; mentions:
                     <span className="text-text-3" title={m.published_at ? dateTimeLabel(m.published_at) : undefined}>
                       · {m.published_at ? timeAgo(m.published_at) : "date n/a"}
                     </span>
+                    {/^t1_/.test(m.external_id ?? "") && <Badge>Comment</Badge>}
+                    {/^t3_/.test(m.external_id ?? "") && <Badge>Post</Badge>}
                     {m.status === "new" && <Badge tone="brand">New</Badge>}
                     {m.status === "ignored" && <Badge>Ignored</Badge>}
                   </div>
@@ -192,6 +198,7 @@ export function MentionsFeed({ brandId, mentions }: { brandId: string; mentions:
                       ))}
                     </select>
                     {m.topic_name && <Badge tone={KIND_TONE[m.topic_kind ?? ""] ?? "neutral"}>{m.topic_name}</Badge>}
+                    {m.keyword && <Badge>Keyword: {m.keyword}</Badge>}
                     {m.language && m.language !== "en" && <Badge>{languageName(m.language)}</Badge>}
                     {m.tags.map((t) => (
                       <span key={t} className="inline-flex items-center gap-1 rounded bg-surface-3 px-1.5 py-0.5 text-[11.5px] text-text-2">

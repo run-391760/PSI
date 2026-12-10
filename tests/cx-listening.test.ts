@@ -268,3 +268,18 @@ test("Reddit fetch window is the smallest bucket that still reaches the last fet
   assert.equal(windowSince(ago(200 * DAY), now), "year");
   assert.equal(windowSince(ago(900 * DAY), now), "all", "a very old last fetch falls back to everything");
 });
+
+test("Reddit comments get their parent post as a title", () => {
+  const url = "https://www.reddit.com/r/paruluniversity/comments/1yary73/parul_university_online_mca_2026_batch_looking/19tjt4vrrfele/";
+  assert.equal(c.parentPostTitle(url), "Parul university online mca 2026 batch looking");
+  assert.equal(c.parentPostTitle("https://www.reddit.com/r/x/"), "", "a post permalink has no parent");
+
+  const [m] = c.mapMonidReddit([{ id: "t1_19tjt4vrrfele", url, username: "someone", body: "fees?", communityName: "r/paruluniversity", createdAt: "2026-12-03T05:10:00Z", dataType: "comment", upVotes: 1, numberOfreplies: 2 }]);
+  assert.equal(m.title, "r/paruluniversity: Comment on: Parul university online mca 2026 batch looking");
+  assert.equal(m.externalId, "t1_19tjt4vrrfele", "comment fullnames are preserved, not forced to t3_");
+  assert.deepEqual(m.engagement, { score: 1, replies: 2 });
+
+  // A comment whose permalink gives nothing still says what it is rather than showing an empty title.
+  const [bare] = c.mapMonidReddit([{ id: "t1_zz", url: "https://www.reddit.com/", body: "hi", dataType: "comment" }]);
+  assert.equal(bare.title, "Comment");
+});

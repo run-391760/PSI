@@ -250,6 +250,18 @@ const listOf = (o: unknown): J[] => {
  * providers use; confirm a given endpoint with monidInspect (free) before relying on one. External ids
  * are normalised to Reddit's own `t3_…` fullname so these de-duplicate against the official connector.
  */
+/**
+ * A Reddit comment permalink carries its parent post's title as a slug:
+ * /r/sub/comments/<postId>/parul_university_online_mca_2026/<commentId>. Reading it gives a comment the
+ * context it otherwise arrives without — the endpoint returns no parent title, and asking for one would
+ * mean a billed call per comment.
+ */
+export function parentPostTitle(url: string): string {
+  const m = /\/comments\/[a-z0-9]+\/([a-z0-9_]+)/i.exec(url);
+  const words = m?.[1]?.replace(/_/g, " ").trim() ?? "";
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "";
+}
+
 export function mapMonidReddit(output: unknown, opts: { trusted?: boolean } = {}): RawMention[] {
   return listOf(output).flatMap((row) => {
     const d = ((row as J)?.data ?? row) as J; // some providers wrap each row in { data: … }
@@ -258,7 +270,10 @@ export function mapMonidReddit(output: unknown, opts: { trusted?: boolean } = {}
     const link = str(d.permalink) || str(d.url) || str(d.link) || str(d.post_url);
     const community = str(d.subreddit_name_prefixed) || str(d.communityName) || str(d.subreddit) || str(d.parsedCommunityName);
     const subreddit = community ? `r/${community.replace(/^r\//, "")}` : "";
-    const title = str(d.title);
+    const isComment = /^t1_/.test(id) || String(d.dataType ?? "") === "comment";
+    const parent = isComment ? parentPostTitle(link) : "";
+    // Comments arrive with no title at all, so without this they show as a bare quote with no subject.
+    const title = str(d.title) || (isComment ? (parent ? `Comment on: ${parent}` : "Comment") : "");
     const author = str(d.author) || str(d.author_name) || str(d.username);
     return [
       {

@@ -287,6 +287,12 @@ async function PlatformView({ brandId, source, period, sp, report }: { brandId: 
   const feedKeep = { ...keep, sentiment: f.sentiment, q: f.q, sort: f.sort === "engagement" ? "engagement" : undefined, day: f.day };
   const share = (n: number) => (s.mentions ? ` (${pct((n / s.mentions) * 100)})` : "");
   // Each bar links to its own day, so clicking the trend filters the feed to that date.
+  // Which targeted keyword a mention actually matched, so the card can say why it was collected.
+  const watched = [...new Set(d.listening.flatMap((t) => t.keywords))].sort((a, b) => b.length - a.length);
+  const matchedKeyword = (text: string) => {
+    const hay = text.toLowerCase();
+    return watched.find((k) => k && hay.includes(k.toLowerCase())) ?? null;
+  };
   const trendWithLinks = d.trend.map((t) => ({ ...t, href: href(brandId, { ...feedKeep, day: t.date }) }));
   const exportHref = `/api/cx/listening/export?${new URLSearchParams({ brand: brandId, source, from: f.day ?? period.from, to: f.day ?? period.to, ...(f.topic ? { topic: f.topic } : {}), ...(f.sentiment && f.sentiment !== "unknown" ? { sentiment: f.sentiment } : {}), ...(f.q ? { q: f.q } : {}) })}`;
   const sentChips = [
@@ -430,7 +436,7 @@ async function PlatformView({ brandId, source, period, sp, report }: { brandId: 
                 <MentionsFeed
                   brandId={brandId}
                   mentions={d.feed.rows.map((m) => ({
-                    id: m.id, topic_name: m.topic_name, topic_kind: m.topic_kind, source: m.source, url: m.url, author: m.author, author_handle: m.author_handle,
+                    id: m.id, topic_name: m.topic_name, topic_kind: m.topic_kind, source: m.source, external_id: m.external_id, keyword: matchedKeyword(`${m.title} ${m.body}`), url: m.url, author: m.author, author_handle: m.author_handle,
                     author_followers: m.author_followers, title: m.title, body: m.body.slice(0, 1200), language: m.language, translation: m.translation?.slice(0, 1200) ?? null,
                     published_at: m.published_at ? new Date(m.published_at).toISOString() : null, sentiment: m.sentiment, intent: m.intent, engagement: m.engagement,
                     status: m.status, tags: m.tags, ticket_id: m.ticket_id, ticket_number: m.ticket_number,
