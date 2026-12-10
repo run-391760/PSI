@@ -3,6 +3,7 @@ import { channelAvailable } from "@/lib/cx/providers";
 import { googleConfigured, oauthConfigured, serviceAccount } from "@/lib/google/oauth";
 import { liveEngine } from "@/lib/providers/ai-engines";
 import { llmConfigured, llmLabel } from "@/lib/providers/llm";
+import { monidEnabled } from "@/lib/providers/monid";
 import { newsEnabled } from "@/lib/providers/news";
 import { pagespeedEnabled } from "@/lib/providers/pagespeed";
 import { sarvamModel } from "@/lib/providers/sarvam";
@@ -46,6 +47,8 @@ export type Credential = {
 };
 
 const isSet = (name: string) => Boolean(process.env[name] && process.env[name]!.trim());
+/** The brand's own Reddit app: preferred over the Monid fallback because it is free and can also reply. */
+const redditOwnApp = () => isSet("REDDIT_CLIENT_ID") && isSet("REDDIT_CLIENT_SECRET");
 const anySet = (groups: string[][]) => groups.some((g) => g.every(isSet));
 const seo = (feature: string, href: string): Power => ({ workspace: "SEO", feature, href });
 const cx = (feature: string, href: string): Power => ({ workspace: "CX", feature, href });
@@ -362,8 +365,27 @@ export const CREDENTIALS: Credential[] = [
     kind: "key",
     env: [["REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET"]],
     configured: () => channelAvailable("reddit"),
+    // Which route is actually serving Reddit right now: the brand's own app, or the Monid fallback.
+    detail: () => (redditOwnApp() ? "Reddit app — listening and replies" : monidEnabled() ? "Listening via Monid — read-only, replies need a Reddit app" : null),
+    unsetOk: () => monidEnabled(),
+    unsetNote: "Optional while Monid is connected: Reddit listening falls back to it. Set both for the free official API, which is also the only way to reply or vote.",
     powers: [cx("Listening: Reddit", "/cx/listening/platforms"), cx("Social profiles: Reddit", "/cx/settings/social-profiles")],
     docs: "https://www.reddit.com/prefs/apps",
+  },
+  {
+    id: "monid",
+    label: "Monid",
+    provider: "Monid",
+    storage: "env",
+    kind: "key",
+    env: [["MONID_API_KEY"]],
+    optional: ["MONID_REDDIT_PROVIDER", "MONID_REDDIT_ENDPOINT", "MONID_REDDIT_MAX_ITEMS"],
+    configured: () => monidEnabled(),
+    detail: () => (monidEnabled() ? `Reddit listening · ${process.env.MONID_REDDIT_MAX_ITEMS || 25} results per query` : null),
+    unsetNote: "Optional. Without it, Reddit listening needs the brand's own Reddit app (REDDIT_CLIENT_ID + REDDIT_CLIENT_SECRET).",
+    powers: [cx("Listening: Reddit", "/cx/listening/platforms")],
+    note: "One prepaid wallet in front of many data providers, billed per result (about $0.002 each on the default Apify Reddit endpoint, so MONID_REDDIT_MAX_ITEMS is the cost dial). Read-only: Monid can fetch public posts but never reply, comment or vote. Used for Reddit listening only when the brand has no Reddit app of its own.",
+    docs: "https://app.monid.ai/access/api-keys",
   },
   {
     id: "bluesky",
