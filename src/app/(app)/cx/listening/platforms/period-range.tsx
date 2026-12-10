@@ -3,7 +3,7 @@
 import { CalendarDays, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { MAX_RANGE_DAYS } from "@/lib/cx/listening/platforms";
+import { MAX_RANGE_DAYS } from "@/lib/cx/listening/sources";
 import { cn } from "@/lib/utils";
 
 /**

@@ -117,6 +117,13 @@ export function hashtagsFor(keyword: string): string[] {
 }
 
 /** Sources whose results must contain the keyword text (others match on full text server-side). */
+/**
+ * Longest custom ?from=&to= range on the Platforms dashboards. Lives here, not in platforms.ts, because
+ * the date picker is a client component and platforms.ts reaches the database: importing it from there
+ * pulls pg into the browser bundle and the build fails on `tls`.
+ */
+export const MAX_RANGE_DAYS = 1830;
+
 export const STRICT_MATCH: Record<ListenSource, boolean> = {
   news: false,
   youtube: false,

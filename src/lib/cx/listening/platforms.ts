@@ -1,7 +1,7 @@
 import { query } from "@/lib/db";
 import { dailyTrend, days, summary, topAuthors, type MentionRow } from "./analytics";
 import { listTopics, type Mention, type Topic } from "./data";
-import { LISTEN_SOURCES, SENTIMENTS, type ListenSource } from "./sources";
+import { LISTEN_SOURCES, SENTIMENTS, type ListenSource, MAX_RANGE_DAYS } from "./sources";
 
 /**
  * Per-platform listening dashboards (BrandEye-style): one hub card per source and one dashboard per
@@ -31,7 +31,7 @@ export const viewsOf = (eng: Record<string, unknown> | null | undefined) => {
 
 export type PlatformPeriod = { days: number; from: string; to: string; label: string; custom: boolean };
 export const PERIOD_DAYS = [7, 30, 90] as const;
-export const MAX_RANGE_DAYS = 1830;
+export { MAX_RANGE_DAYS };
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 const validDay = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
