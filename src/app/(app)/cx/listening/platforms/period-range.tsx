@@ -3,15 +3,16 @@
 import { CalendarDays, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { MAX_RANGE_DAYS } from "@/lib/cx/listening/platforms";
 import { cn } from "@/lib/utils";
 
 /**
  * Custom date range for the Platforms dashboards. readPeriod() already accepts ?from=&to= (inclusive
- * UTC days, 366 max) — this is the control that sets them. The same limits are mirrored here so the
+ * UTC days, capped) — this is the control that sets them. The same limits are mirrored here so the
  * reason a range is refused is visible before navigating, rather than silently falling back to 7 days.
  */
 
-const MAX_DAYS = 366;
+
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 const field = "h-7 rounded border border-border-strong bg-surface px-1.5 text-[12.5px] text-text";
 
@@ -23,7 +24,7 @@ export function PeriodRange({ brandId, from, to, custom, keep }: { brandId: stri
   const today = isoDay(new Date());
 
   const span = f && t && f <= t ? Math.round((Date.parse(t) - Date.parse(f)) / 86400000) + 1 : 0;
-  const error = !f || !t ? "Pick both dates." : f > t ? "The start date must be on or before the end date." : span > MAX_DAYS ? `That is ${span} days; the longest range is ${MAX_DAYS}.` : null;
+  const error = !f || !t ? "Pick both dates." : f > t ? "The start date must be on or before the end date." : span > MAX_RANGE_DAYS ? `That is ${span} days; the longest range is ${MAX_RANGE_DAYS}.` : null;
 
   const go = (params: Record<string, string | undefined>) => {
     const u = new URLSearchParams({ brand: brandId });

@@ -31,14 +31,20 @@ export const viewsOf = (eng: Record<string, unknown> | null | undefined) => {
 
 export type PlatformPeriod = { days: number; from: string; to: string; label: string; custom: boolean };
 export const PERIOD_DAYS = [7, 30, 90] as const;
+export const MAX_RANGE_DAYS = 1830;
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 const validDay = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
-/** Period from ?days= (7/30/90) or a custom ?from=&to= range (max 366 days). Both ends inclusive, UTC days. */
+/**
+ * Period from ?days= (7/30/90) or a custom ?from=&to= range. Both ends inclusive, UTC days.
+ * The range is capped at MAX_RANGE_DAYS so the daily trend stays a bounded array; the mention query
+ * has its own LIMIT, so this guards chart density rather than the database. Five years is enough to
+ * cover a brand that has backfilled its whole history.
+ */
 export function readPeriod(sp: Record<string, string | string[] | undefined>, now = new Date()): PlatformPeriod {
   if (validDay(sp.from) && validDay(sp.to) && sp.from <= sp.to) {
     const n = Math.round((Date.parse(sp.to) - Date.parse(sp.from)) / 86400000) + 1;
-    if (n <= 366) return { days: n, from: sp.from, to: sp.to, label: `${sp.from} to ${sp.to}`, custom: true };
+    if (n <= MAX_RANGE_DAYS) return { days: n, from: sp.from, to: sp.to, label: `${sp.from} to ${sp.to}`, custom: true };
   }
   const n = PERIOD_DAYS.find((d) => String(d) === sp.days) ?? 7;
   return { days: n, from: isoDay(new Date(now.getTime() - (n - 1) * 86400000)), to: isoDay(now), label: `Last ${n} days`, custom: false };
