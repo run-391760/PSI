@@ -28,6 +28,7 @@ import { compact, dateLabel, num, pct, timeAgo } from "@/lib/format";
 import { latestJob } from "@/lib/jobs/queue";
 import { SENTIMENT_META } from "@/lib/monitoring/sentiment";
 import { cn } from "@/lib/utils";
+import { PeriodRange } from "./period-range";
 
 export const metadata: Metadata = { title: "Platforms" };
 type SP = Record<string, string | string[] | undefined>;
@@ -54,15 +55,18 @@ function href(brandId: string, sp: Record<string, string | number | undefined>) 
 
 function PeriodPicker({ brandId, period, keep }: { brandId: string; period: PlatformPeriod; keep: Record<string, string | undefined> }) {
   return (
-    <div className="flex rounded-md border border-border-strong bg-surface p-0.5" role="group" aria-label="Period">
-      {PERIOD_DAYS.map((d) => {
-        const on = !period.custom && period.days === d;
-        return (
-          <Link key={d} href={href(brandId, { ...keep, days: d })} aria-current={on ? "true" : undefined} className={cn("rounded px-2.5 py-1 text-[12.5px] font-medium", on ? "bg-brand text-white" : "text-text-2 hover:text-text")}>
-            {d}D
-          </Link>
-        );
-      })}
+    <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex rounded-md border border-border-strong bg-surface p-0.5" role="group" aria-label="Period">
+        {PERIOD_DAYS.map((d) => {
+          const on = !period.custom && period.days === d;
+          return (
+            <Link key={d} href={href(brandId, { ...keep, days: d, from: undefined, to: undefined })} aria-current={on ? "true" : undefined} className={cn("rounded px-2.5 py-1 text-[12.5px] font-medium", on ? "bg-brand text-white" : "text-text-2 hover:text-text")}>
+              {d}D
+            </Link>
+          );
+        })}
+      </div>
+      <PeriodRange brandId={brandId} from={period.from} to={period.to} custom={period.custom} keep={keep} />
     </div>
   );
 }
