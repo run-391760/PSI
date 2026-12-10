@@ -51,18 +51,49 @@ const MODES = [
   { searchPosts: false, searchComments: true },
 ] as const;
 
-async function backfilled(projectId: string): Promise<boolean> {
-  const [r] = await query<{ at: string | null }>("SELECT reddit_backfilled_at at FROM cx_listening_settings WHERE project_id=$1", [projectId]);
-  return !!r?.at;
+/** Buckets the endpoint accepts, smallest first. There is no arbitrary date range. */
+const WINDOWS = [
+  { time: "hour", ms: 3_600_000 },
+  { time: "day", ms: 86_400_000 },
+  { time: "week", ms: 7 * 86_400_000 },
+  { time: "month", ms: 30 * 86_400_000 },
+  { time: "year", ms: 365 * 86_400_000 },
+] as const;
+
+/**
+ * The smallest window that still reaches back to the last fetch. Asking for a month every hour bills
+ * for a month of results to learn about an hour of new ones; billing is per result returned, so the
+ * narrower window is the saving.
+ *
+ * The gap is padded by half an hour because Reddit indexes a post some time after it is written: a
+ * window that only just covered the gap would miss anything indexed late, and a mention missed this
+ * way is never looked for again.
+ */
+export function windowSince(lastFetchAt: string | null | undefined, now = Date.now()): (typeof WINDOWS)[number]["time"] | "all" {
+  if (!lastFetchAt) return "all";
+  const since = Date.parse(lastFetchAt);
+  if (!Number.isFinite(since)) return "all";
+  const needed = Math.max(0, now - since) + 1_800_000;
+  return WINDOWS.find((w) => needed <= w.ms)?.time ?? "all";
+}
+
+async function fetchState(projectId: string): Promise<{ backfilled: boolean; lastFetchAt: string | null }> {
+  const [r] = await query<{ at: string | null; last: string | null }>(
+    "SELECT reddit_backfilled_at at, last_fetch_at last FROM cx_listening_settings WHERE project_id=$1",
+    [projectId],
+  );
+  return { backfilled: !!r?.at, lastFetchAt: r?.last ?? null };
 }
 
 export async function fetchMonidReddit(queries: string[], opts: { projectId?: string; max?: number } = {}): Promise<RawMention[]> {
   // Every query is a separately billed job, so repeated keywords would cost twice for one result set.
   const seen = new Set<string>();
   const unique = queries.map((q) => q.trim()).filter((q) => q && !seen.has(q.toLowerCase()) && seen.add(q.toLowerCase()));
-  const deep = !!opts.projectId && !(await backfilled(opts.projectId));
+  const state = opts.projectId ? await fetchState(opts.projectId) : { backfilled: true, lastFetchAt: null };
+  const deep = !!opts.projectId && !state.backfilled;
   const sorts = deep ? BACKFILL_SORTS : [SORT()];
-  const time = deep ? "all" : TIME();
+  // MONID_REDDIT_TIME still wins when set; otherwise routine runs only ask for what is new.
+  const time = deep ? "all" : process.env.MONID_REDDIT_TIME?.trim() ? TIME() : windowSince(state.lastFetchAt);
   const maxItems = deep ? BACKFILL_ITEMS() : MAX_ITEMS();
 
   const out: RawMention[] = [];

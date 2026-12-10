@@ -248,3 +248,23 @@ test("own-subreddit posts are marked trusted so strict matching keeps them", () 
   assert.equal(c.mapMonidReddit(raw)[0].trusted, undefined, "keyword-searched mentions are not trusted");
   assert.equal(c.mapMonidReddit(raw, { trusted: true })[0].trusted, true, "subreddit-feed mentions are");
 });
+
+test("Reddit fetch window is the smallest bucket that still reaches the last fetch", async () => {
+  const { windowSince } = await import("../src/lib/cx/listening/monid-reddit");
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
+  // Never fetched: there is no floor to work from, so take everything.
+  assert.equal(windowSince(null, now), "all");
+  assert.equal(windowSince("not a date", now), "all");
+  // A recent run only needs the newest posts.
+  assert.equal(windowSince(ago(10 * MIN), now), "hour");
+  // The half-hour pad is deliberate: 45 minutes ago needs more than an hour of cover, because Reddit
+  // indexes posts late and anything missed is never looked for again.
+  assert.equal(windowSince(ago(45 * MIN), now), "day");
+  assert.equal(windowSince(ago(20 * HOUR), now), "day");
+  assert.equal(windowSince(ago(3 * DAY), now), "week");
+  assert.equal(windowSince(ago(20 * DAY), now), "month");
+  assert.equal(windowSince(ago(200 * DAY), now), "year");
+  assert.equal(windowSince(ago(900 * DAY), now), "all", "a very old last fetch falls back to everything");
+});
