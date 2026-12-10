@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { llmProviders, structured, type LlmProvider } from "@/lib/providers/llm";
+import { llmKeyed, structured, type LlmProvider } from "@/lib/providers/llm";
 import type { Sentiment } from "@/lib/monitoring/sentiment";
 
 /**
@@ -12,8 +12,15 @@ export type AiSentiment = { sentiment: Sentiment; score: number; abusive: boolea
 
 /** Providers used for sentiment, in order (only configured ones are tried). */
 export const SENTIMENT_PROVIDERS: LlmProvider[] = ["gemini", "sarvam"];
+/**
+ * How much of each text the model reads. A 1,000-character cut decided the sentiment of a long review
+ * or forum post from its opening lines, which is where people set up a complaint before making it.
+ * Batches are now assembled to a character budget instead of a fixed count, so a few long texts make a
+ * small batch and many short ones still go up together.
+ */
+const MAX_CHARS = Math.max(500, Math.min(20_000, Number(process.env.CX_SENTIMENT_MAX_CHARS) || 8000));
 const BATCH = 25;
-const MAX_CHARS = 1000;
+const BATCH_CHARS = 60_000;
 
 const SCHEMA = z.object({
   results: z.array(z.object({
@@ -53,7 +60,7 @@ export function sentimentBudgetLeft() {
   return Math.max(0, dailyLimit() - (today === day ? used : 0));
 }
 
-export const aiSentimentEnabled = () => dailyLimit() > 0 && llmProviders().some((p) => SENTIMENT_PROVIDERS.includes(p));
+export const aiSentimentEnabled = () => dailyLimit() > 0 && llmKeyed().some((p) => SENTIMENT_PROVIDERS.includes(p));
 
 /** Map the model's results back to the inputs (pure): unknown or missing items are null, scores clamped to -1..1. */
 export function alignResults(count: number, results: z.infer<typeof SCHEMA>["results"]): (AiSentiment | null)[] {
@@ -71,12 +78,29 @@ export async function aiSentiments(texts: string[], opts: { timeoutMs?: number }
   const out: (AiSentiment | null)[] = texts.map(() => null);
   if (!texts.length || !aiSentimentEnabled()) return out;
   const allowed = take(texts.length);
-  for (let start = 0; start < allowed; start += BATCH) {
-    const chunk = texts.slice(start, Math.min(start + BATCH, allowed));
-    const prompt = chunk.map((t, i) => `[${i}] ${t.replace(/\s+/g, " ").trim().slice(0, MAX_CHARS) || "(empty)"}`).join("\n");
+  const clipped = texts.slice(0, allowed).map((t) => t.replace(/\s+/g, " ").trim().slice(0, MAX_CHARS));
+  // Group by characters, not by count, so long texts are not crammed into one oversized prompt.
+  const groups: number[][] = [];
+  let cur: number[] = [];
+  let curChars = 0;
+  clipped.forEach((t, i) => {
+    if (cur.length && (cur.length >= BATCH || curChars + t.length > BATCH_CHARS)) {
+      groups.push(cur);
+      cur = [];
+      curChars = 0;
+    }
+    cur.push(i);
+    curChars += t.length;
+  });
+  if (cur.length) groups.push(cur);
+
+  for (const group of groups) {
+    const start = group[0];
+    const chunk = group.map((i) => clipped[i]);
+    const prompt = chunk.map((t, i) => `[${i}] ${t || "(empty)"}`).join("\n");
     try {
       const { data } = await structured(SCHEMA, SYSTEM, `Label these ${chunk.length} texts:\n${prompt}`, {
-        providers: SENTIMENT_PROVIDERS, effort: "low", maxTokens: 120 * chunk.length + 400, timeoutMs: opts.timeoutMs ?? 30_000, name: "sentiment",
+        providers: SENTIMENT_PROVIDERS, ignorePin: true, effort: "low", maxTokens: 120 * chunk.length + 400, timeoutMs: opts.timeoutMs ?? 30_000, name: "sentiment",
       });
       alignResults(chunk.length, data.results).forEach((r, i) => { out[start + i] = r; });
     } catch (e) {

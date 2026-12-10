@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { z } from "zod";
 import { AppError } from "../src/lib/domain";
-import { CLAUDE_MODEL, complete, completeOrThrow, GEMINI_DEFAULT_MODEL, jsonSchemaOf, llmConfigured, llmLabel, llmProviders, OPENAI_DEFAULT_MODEL, providersFor, structured } from "../src/lib/providers/llm";
+import { CLAUDE_MODEL, complete, completeOrThrow, GEMINI_DEFAULT_MODEL, jsonSchemaOf, llmConfigured, llmKeyed, llmLabel, llmProviders, OPENAI_DEFAULT_MODEL, providersFor, structured } from "../src/lib/providers/llm";
 import { SARVAM_DEFAULT_MODEL } from "../src/lib/providers/sarvam";
 
 // No network: every provider call goes through this fetch stub, routed by host.
@@ -86,6 +86,13 @@ test("LLM_PROVIDERS pins the writing layer to chosen providers (AI Visibility ke
   process.env.LLM_PROVIDERS = "gemini";
   assert.deepEqual(llmProviders(), []);
   assert.equal(llmConfigured(), false);
+});
+
+test("llmKeyed ignores LLM_PROVIDERS, so pinning writing does not take Gemini from sentiment", () => {
+  keys("GEMINI_API_KEY", "SARVAM_API_KEY", "ANTHROPIC_API_KEY");
+  process.env.LLM_PROVIDERS = "sarvam";
+  assert.deepEqual(llmProviders(), ["sarvam"], "the writing layer honours the pin");
+  assert.deepEqual(llmKeyed(), ["anthropic", "gemini", "sarvam"], "work that names its own model still sees every key");
 });
 
 test("providersFor returns up to n distinct configured providers in priority order", () => {

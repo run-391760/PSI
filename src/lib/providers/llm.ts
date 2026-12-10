@@ -53,6 +53,13 @@ export function llmOrder(env: NodeJS.ProcessEnv = process.env): LlmProvider[] {
 
 /** Configured providers, most preferred first (honouring LLM_PROVIDERS). */
 export const llmProviders = (): LlmProvider[] => llmOrder();
+
+/**
+ * Every provider with a key, ignoring LLM_PROVIDERS. For work that names its own model on purpose
+ * rather than following the writing layer's preference — sentiment asks for Gemini specifically, and
+ * pinning writing to Sarvam must not silently take Gemini away from it.
+ */
+export const llmKeyed = (): LlmProvider[] => PROVIDERS.filter((p) => !!process.env[p.env]?.trim()).map((p) => p.id);
 export const llmConfigured = () => llmProviders().length > 0;
 /**
  * Up to `n` distinct configured providers, most preferred first: one per independent reviewer in a
@@ -186,8 +193,8 @@ const callText = (p: LlmProvider, c: Call) => (p === "anthropic" ? callAnthropic
  * Try each provider in order (the configured ones, or the caller's pinned subset of them); the first
  * success wins, otherwise the first error is thrown.
  */
-async function firstSuccess<T>(attempt: (p: LlmProvider) => Promise<T>, only?: LlmProvider[]): Promise<T & { provider: LlmProvider }> {
-  const configured = llmProviders();
+async function firstSuccess<T>(attempt: (p: LlmProvider) => Promise<T>, only?: LlmProvider[], ignorePin = false): Promise<T & { provider: LlmProvider }> {
+  const configured = ignorePin ? llmKeyed() : llmProviders();
   const providers = only?.length ? configured.filter((p) => only.includes(p)) : configured;
   if (!providers.length) throw new AppError(LLM_NOT_CONFIGURED, 400);
   let first: AppError | null = null;
@@ -206,7 +213,7 @@ async function firstSuccess<T>(attempt: (p: LlmProvider) => Promise<T>, only?: L
 // ------------------------------------------------------------------------------------------ text
 
 /** `providers`: try only these (in configured priority order), e.g. one entry of providersFor(n). */
-type TextOpts = { maxTokens?: number; timeoutMs?: number; providers?: LlmProvider[] };
+type TextOpts = { maxTokens?: number; timeoutMs?: number; providers?: LlmProvider[]; ignorePin?: boolean };
 
 /** Plain-text completion; throws an AppError with a user-facing message when no provider answers. */
 export async function completeOrThrow(system: string, prompt: string, opts: TextOpts = {}): Promise<{ text: string; provider: LlmProvider; model: string }> {
@@ -215,7 +222,7 @@ export async function completeOrThrow(system: string, prompt: string, opts: Text
     const r = await callText(p, c);
     if (!r.text) throw new AppError(`${info(p).name} returned an empty answer.`, 502);
     return { text: r.text, model: r.model };
-  }, opts.providers);
+  }, opts.providers, opts.ignorePin);
 }
 
 /** Plain-text completion that never throws: null when no AI key is configured or every provider failed. */
@@ -335,7 +342,7 @@ export async function structured<T extends z.ZodType>(
   schema: T,
   system: string,
   prompt: string,
-  opts: { maxTokens?: number; effort?: LlmEffort; timeoutMs?: number; name?: string; providers?: LlmProvider[] } = {},
+  opts: { maxTokens?: number; effort?: LlmEffort; timeoutMs?: number; name?: string; providers?: LlmProvider[]; ignorePin?: boolean } = {},
 ): Promise<{ data: z.infer<T>; model: string; provider: LlmProvider }> {
   const c: Call = { system, prompt, maxTokens: opts.maxTokens ?? 16000, timeoutMs: opts.timeoutMs ?? 180_000, effort: opts.effort ?? "medium" };
   let json: Call["json"];
@@ -353,5 +360,5 @@ export async function structured<T extends z.ZodType>(
     const parsed = schema.safeParse(parseJson(r.text));
     if (!parsed.success) throw new AppError(`${info(p).name} returned an answer in an unexpected format. Try again.`, 502);
     return { data: parsed.data as z.infer<T>, model: r.model };
-  }, opts.providers);
+  }, opts.providers, opts.ignorePin);
 }
