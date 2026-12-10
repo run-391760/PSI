@@ -247,9 +247,10 @@ export function mapMonidReddit(output: unknown): RawMention[] {
   return listOf(output).flatMap((row) => {
     const d = ((row as J)?.data ?? row) as J; // some providers wrap each row in { data: … }
     const id = str(d.name) || str(d.id) || str(d.post_id) || str(d.postId);
-    if (!id) return [];
+    if (!id || d.isAd === true) return []; // promoted posts are not mentions
     const link = str(d.permalink) || str(d.url) || str(d.link) || str(d.post_url);
-    const subreddit = str(d.subreddit_name_prefixed) || (str(d.subreddit) ? `r/${str(d.subreddit).replace(/^r\//, "")}` : "");
+    const community = str(d.subreddit_name_prefixed) || str(d.communityName) || str(d.subreddit) || str(d.parsedCommunityName);
+    const subreddit = community ? `r/${community.replace(/^r\//, "")}` : "";
     const title = str(d.title);
     const author = str(d.author) || str(d.author_name) || str(d.username);
     return [
@@ -265,7 +266,10 @@ export function mapMonidReddit(output: unknown): RawMention[] {
         language: null,
         country: null,
         publishedAt: iso(d.created_utc ?? d.created ?? d.createdAt ?? d.created_at ?? d.timestamp),
-        engagement: eng({ score: d.score ?? d.ups ?? d.upvotes, comments: d.num_comments ?? d.numComments ?? d.comment_count ?? d.comments }),
+        engagement: eng({
+          score: d.score ?? d.ups ?? d.upVotes ?? d.upvotes,
+          comments: d.num_comments ?? d.numberOfComments ?? d.numComments ?? d.comment_count ?? d.comments,
+        }),
         media: [],
       },
     ];

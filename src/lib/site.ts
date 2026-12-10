@@ -1,6 +1,6 @@
 /** Public site details shown on the About, Privacy Policy and Contact pages and in the footer. */
 export const SITE = {
-  product: "SynapseSEO + CX",
+  product: "Nerve Signal",
   operator: "Parul University",
   team: "Online Reputation Management (ORM) team",
   email: process.env.CONTACT_EMAIL || "orm@paruluniversity.ac.in",

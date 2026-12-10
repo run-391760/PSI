@@ -122,6 +122,21 @@ test("Monid Reddit → mentions, tolerant across provider field names", () => {
   assert.equal(b[0].authorHandle, "u/bob", "a u/ prefix is not doubled");
   assert.deepEqual(b[0].engagement, { score: 5, comments: 2 });
 
+  // VERIFIED shape from a real apify /practicaltools/apify-reddit-api run (10 Dec 2026): note the
+  // camelCase communityName / upVotes / numberOfComments, which differ from Reddit's own naming.
+  const real = c.mapMonidReddit([
+    { id: "t3_1ygsv5i", parsedId: "1ygsv5i", url: "https://www.reddit.com/r/THE_CHARUSAT/comments/1ygsv5i/helpp/", username: "fragileone1210", title: "Helpp", communityName: "r/THE_CHARUSAT", parsedCommunityName: "THE_CHARUSAT", body: "rn I'm studying in parul university", numberOfComments: 3, upVotes: 1, isAd: false, createdAt: "2026-12-09T15:35:16.000Z", dataType: "post" },
+    { id: "t3_ad1", title: "Promoted", communityName: "r/x", isAd: true },
+  ]);
+  assert.equal(real.length, 1, "promoted posts are dropped");
+  assert.equal(real[0].externalId, "t3_1ygsv5i");
+  assert.equal(real[0].title, "r/THE_CHARUSAT: Helpp");
+  assert.equal(real[0].author, "fragileone1210");
+  assert.equal(real[0].authorHandle, "u/fragileone1210");
+  assert.equal(real[0].url, "https://www.reddit.com/r/THE_CHARUSAT/comments/1ygsv5i/helpp/");
+  assert.equal(real[0].publishedAt, "2026-12-09T15:35:16.000Z");
+  assert.deepEqual(real[0].engagement, { score: 1, comments: 3 }, "upVotes/numberOfComments are read");
+
   // { data: { ... } } row wrapper, and rows with no usable id are dropped
   const d = c.mapMonidReddit({ results: [{ data: { post_id: "p1", title: "t" } }, { title: "no id" }] });
   assert.equal(d.length, 1);
