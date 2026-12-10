@@ -227,6 +227,51 @@ export function mapReddit(json: J): RawMention[] {
   });
 }
 
+// ------------------------------------------------------------------ Reddit via Monid (scraper aggregator)
+
+/** The first array inside a Monid `output`, whatever key the underlying provider used. */
+const listOf = (o: unknown): J[] => {
+  if (Array.isArray(o)) return o as J[];
+  const obj = (o ?? {}) as J;
+  for (const k of ["items", "results", "posts", "data", "children", "records"]) if (Array.isArray(obj[k])) return obj[k] as J[];
+  return [];
+};
+
+/**
+ * Monid Reddit endpoints → mentions. Monid fronts several Reddit providers and does not publish a
+ * per-endpoint result schema, so every field is read tolerantly across the naming variants those
+ * providers use; confirm a given endpoint with monidInspect (free) before relying on one. External ids
+ * are normalised to Reddit's own `t3_…` fullname so these de-duplicate against the official connector.
+ */
+export function mapMonidReddit(output: unknown): RawMention[] {
+  return listOf(output).flatMap((row) => {
+    const d = ((row as J)?.data ?? row) as J; // some providers wrap each row in { data: … }
+    const id = str(d.name) || str(d.id) || str(d.post_id) || str(d.postId);
+    if (!id) return [];
+    const link = str(d.permalink) || str(d.url) || str(d.link) || str(d.post_url);
+    const subreddit = str(d.subreddit_name_prefixed) || (str(d.subreddit) ? `r/${str(d.subreddit).replace(/^r\//, "")}` : "");
+    const title = str(d.title);
+    const author = str(d.author) || str(d.author_name) || str(d.username);
+    return [
+      {
+        source: "reddit" as const,
+        externalId: /^t\d_/.test(id) ? id : `t3_${id}`,
+        url: link ? (/^https?:\/\//.test(link) ? link : `https://www.reddit.com${link.startsWith("/") ? "" : "/"}${link}`) : null,
+        author: author || "[deleted]",
+        authorHandle: author ? `u/${author.replace(/^u\//, "")}` : null,
+        authorFollowers: null,
+        title: title ? `${subreddit ? `${subreddit}: ` : ""}${title}` : "",
+        body: str(d.selftext) || str(d.body) || str(d.text) || str(d.description),
+        language: null,
+        country: null,
+        publishedAt: iso(d.created_utc ?? d.created ?? d.createdAt ?? d.created_at ?? d.timestamp),
+        engagement: eng({ score: d.score ?? d.ups ?? d.upvotes, comments: d.num_comments ?? d.numComments ?? d.comment_count ?? d.comments }),
+        media: [],
+      },
+    ];
+  });
+}
+
 // ------------------------------------------------------------------ Instagram (hashtag search)
 
 /**
@@ -517,9 +562,16 @@ export async function fetchSource(source: ListenSource, t: TopicQuery): Promise<
       }
       break;
     case "reddit": {
-      const token = await redditAuth();
-      for (const q of plan.boolean(true))
-        out.push(...mapReddit(await getJson(`https://oauth.reddit.com/search?q=${encodeURIComponent(q)}&sort=new&t=month&limit=50&raw_json=1`, { headers: { Authorization: `Bearer ${token}` } })));
+      // The official API is free and the only route that can also reply, so it wins when configured;
+      // Monid's scraper is the fallback for brands without a Reddit app (listen-only).
+      if (process.env.REDDIT_CLIENT_ID && process.env.REDDIT_CLIENT_SECRET) {
+        const token = await redditAuth();
+        for (const q of plan.boolean(true))
+          out.push(...mapReddit(await getJson(`https://oauth.reddit.com/search?q=${encodeURIComponent(q)}&sort=new&t=month&limit=50&raw_json=1`, { headers: { Authorization: `Bearer ${token}` } })));
+      } else {
+        const { fetchMonidReddit } = await import("./monid-reddit");
+        out.push(...(await fetchMonidReddit(plan.boolean(true))));
+      }
       break;
     }
     case "youtube": {

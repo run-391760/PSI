@@ -11,6 +11,8 @@ export function channelAvailable(kind: ChannelKind): boolean {
   const info = CHANNELS.find((c) => c.kind === kind);
   if (!info) return false;
   if (kind === "google-reviews") return liveEnabled();
+  // Reddit listening works through either the brand's own Reddit app or Monid's scraper fallback.
+  if (kind === "reddit") return info.env.every((e) => !!process.env[e]) || !!process.env.MONID_API_KEY?.trim();
   if (kind === "news") return newsEnabled(); // same switch as SEO Brand Monitoring
   if (["email", "livechat", "webform"].includes(kind)) return true; // configured per channel
   return info.env.every((e) => !!process.env[e]);

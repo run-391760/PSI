@@ -105,6 +105,33 @@ test("Bluesky searchPosts → mentions", () => {
   assert.equal(r[0].authorFollowers, 99);
 });
 
+test("Monid Reddit → mentions, tolerant across provider field names", () => {
+  // snake_case shape (reddit-native naming), wrapped in { items: [...] }
+  const a = c.mapMonidReddit({ items: [{ id: "abc", title: "Acme support ignored me", selftext: "Three weeks", author: "u1", subreddit: "acme", permalink: "/r/acme/comments/abc/x/", created_utc: 1790000000, score: 42, num_comments: 7 }] });
+  assert.equal(a[0].externalId, "t3_abc", "bare ids are normalised to Reddit fullnames so they de-dupe with the official connector");
+  assert.equal(a[0].title, "r/acme: Acme support ignored me");
+  assert.equal(a[0].url, "https://www.reddit.com/r/acme/comments/abc/x/");
+  assert.equal(a[0].authorHandle, "u/u1");
+  assert.equal(a[0].publishedAt, new Date(1790000000 * 1000).toISOString());
+  assert.deepEqual(a[0].engagement, { score: 42, comments: 7 });
+
+  // camelCase shape, bare array, absolute URL, ISO timestamp, already-prefixed fullname
+  const b = c.mapMonidReddit([{ name: "t3_xyz", title: "Parul fees", body: "text", username: "u/bob", subredditNamePrefixed: "r/india", url: "https://www.reddit.com/r/india/comments/xyz/", createdAt: "2026-11-02T10:00:00Z", ups: 5, numComments: 2 }]);
+  assert.equal(b[0].externalId, "t3_xyz", "an existing fullname is left alone");
+  assert.equal(b[0].url, "https://www.reddit.com/r/india/comments/xyz/");
+  assert.equal(b[0].authorHandle, "u/bob", "a u/ prefix is not doubled");
+  assert.deepEqual(b[0].engagement, { score: 5, comments: 2 });
+
+  // { data: { ... } } row wrapper, and rows with no usable id are dropped
+  const d = c.mapMonidReddit({ results: [{ data: { post_id: "p1", title: "t" } }, { title: "no id" }] });
+  assert.equal(d.length, 1);
+  assert.equal(d[0].externalId, "t3_p1");
+  // a comments ARRAY must not be mistaken for a count
+  const e = c.mapMonidReddit([{ id: "k", comments: [{ body: "hi" }] }]);
+  assert.deepEqual(e[0].engagement, {});
+  assert.deepEqual(c.mapMonidReddit(null), [], "no output is not an error");
+});
+
 test("Instagram hashtag recent_media → mentions (no author/comments, counts only)", () => {
   const r = c.mapInstagramHashtag(
     { data: [{ id: "178xyz", caption: "Loving #paruluniversity campus", media_type: "IMAGE", media_url: "https://scontent.cdninstagram.com/x.jpg", permalink: "https://www.instagram.com/p/ABC/", timestamp: "2026-11-02T10:00:00+0000", like_count: 12, comments_count: 3 }] },

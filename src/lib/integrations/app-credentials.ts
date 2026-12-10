@@ -20,6 +20,8 @@ export const CONFIGURABLE = new Set<string>([
   "PERPLEXITY_API_KEY", "PERPLEXITY_MODEL", "PERPLEXITY_PRESET",
   // Pins which provider(s) the writing layer uses, e.g. "sarvam" (AI Visibility is unaffected).
   "LLM_PROVIDERS",
+  // Monid: one prepaid wallet in front of many data providers (read-only). Reddit listening fallback.
+  "MONID_API_KEY", "MONID_REDDIT_PROVIDER", "MONID_REDDIT_ENDPOINT",
   "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD",
   "PAGESPEED_API_KEY",
   // Social channel server keys (configurable in-app so no redeploy is needed to connect them).
