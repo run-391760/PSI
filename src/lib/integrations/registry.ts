@@ -379,7 +379,7 @@ export const CREDENTIALS: Credential[] = [
     storage: "env",
     kind: "key",
     env: [["MONID_API_KEY"]],
-    optional: ["MONID_REDDIT_PROVIDER", "MONID_REDDIT_ENDPOINT", "MONID_REDDIT_MAX_ITEMS", "MONID_REDDIT_TIME", "MONID_REDDIT_SORT"],
+    optional: ["MONID_REDDIT_PROVIDER", "MONID_REDDIT_ENDPOINT", "MONID_REDDIT_MAX_ITEMS", "MONID_REDDIT_BACKFILL_ITEMS", "MONID_REDDIT_TIME", "MONID_REDDIT_SORT"],
     configured: () => monidEnabled(),
     detail: () => (monidEnabled() ? `Reddit listening · ${process.env.MONID_REDDIT_MAX_ITEMS || 25} results per query` : null),
     unsetNote: "Optional. Without it, Reddit listening needs the brand's own Reddit app (REDDIT_CLIENT_ID + REDDIT_CLIENT_SECRET).",

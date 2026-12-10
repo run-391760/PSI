@@ -1,3 +1,4 @@
+import { query } from "@/lib/db";
 import { monidRun } from "@/lib/providers/monid";
 import { mapMonidReddit, type RawMention } from "./connectors";
 
@@ -5,46 +6,63 @@ import { mapMonidReddit, type RawMention } from "./connectors";
  * Reddit listening through Monid — the fallback when the brand has no Reddit app of its own (the
  * official API is free and is the only route that can reply, so it stays preferred).
  *
- * Default endpoint is Apify's `practicaltools/apify-reddit-api`, which itself reads Reddit's official
- * OAuth2 API rather than scraping HTML.
+ * Default endpoint is Apify's `practicaltools/apify-reddit-api`, which reads Reddit's official OAuth2
+ * API rather than scraping HTML.
  *
- * COST: this endpoint bills PER RESULT ($0.002 each), not per call, so `maxItems` is the cost dial —
- * one run costs about `queries x maxItems x $0.002`. Monid advises one query per call for predictable
- * cost, and each run has a 300-second budget, so queries are sent one at a time.
+ * THE FIRST RUN SWEEPS EVERYTHING. Reddit's search returns a different slice of results for each sort
+ * order, so no single pass sees the brand's whole history. Until cx_listening_settings.reddit_backfilled_at
+ * is set, every query is run once per sort order over all time, at a higher item cap; afterwards the
+ * flag is stored and later fetches do one cheap pass over recent posts. That way "collect everything"
+ * costs its ~few dollars once instead of on every scheduled run.
  *
- * LISTEN-ONLY: Monid cannot vote, comment or reply. Replying needs REDDIT_CLIENT_ID/SECRET.
+ * COST: this endpoint bills PER RESULT ($0.002 each), so the item cap is the dial.
+ * LISTEN-ONLY: Monid cannot vote, comment or reply.
  */
 
-/** Overridable: Monid's catalogue changes and cheaper equivalents appear. */
 const PROVIDER = () => process.env.MONID_REDDIT_PROVIDER?.trim() || "apify";
 const ENDPOINT = () => process.env.MONID_REDDIT_ENDPOINT?.trim() || "/practicaltools/apify-reddit-api";
-/** Results per query. Kept low by default because every result is billed. */
-const MAX_ITEMS = () => Math.max(1, Math.min(100, Number(process.env.MONID_REDDIT_MAX_ITEMS || 25)));
+const num = (raw: string | undefined, dflt: number, max: number) => Math.max(1, Math.min(max, Number(raw) || dflt));
+/** Results per query on routine runs, and on the one-off deep sweep. */
+const MAX_ITEMS = () => num(process.env.MONID_REDDIT_MAX_ITEMS, 25, 100);
+const BACKFILL_ITEMS = () => num(process.env.MONID_REDDIT_BACKFILL_ITEMS, 100, 100);
 
 const TIMES = ["all", "day", "hour", "month", "week", "year"] as const;
 const SORTS = ["relevance", "hot", "new", "top", "comments", "controversial", "rising"] as const;
-const pick = <T extends readonly string[]>(allowed: T, raw: string | undefined, fallback: T[number]): T[number] => {
-  const v = raw?.trim().toLowerCase();
-  return (allowed as readonly string[]).includes(v ?? "") ? (v as T[number]) : fallback;
-};
-/**
- * How far back to look and how to rank. Routine listening wants the newest of the last month; a one-off
- * backfill wants MONID_REDDIT_TIME=all with MONID_REDDIT_SORT=top, which brings in the most significant
- * historical threads. Re-fetching is safe — mentions upsert on (project, source, external id).
- */
+const pick = <T extends readonly string[]>(allowed: T, raw: string | undefined, fallback: T[number]): T[number] =>
+  ((allowed as readonly string[]).includes((raw ?? "").trim().toLowerCase()) ? (raw as string).trim().toLowerCase() : fallback) as T[number];
 const TIME = () => pick(TIMES, process.env.MONID_REDDIT_TIME, "month");
 const SORT = () => pick(SORTS, process.env.MONID_REDDIT_SORT, "new");
+/** Sort orders swept on the first run: each returns a different slice of Reddit's index. */
+const BACKFILL_SORTS = ["new", "top", "relevance", "comments"] as const;
 
-export async function fetchMonidReddit(queries: string[], opts: { max?: number } = {}): Promise<RawMention[]> {
-  const out: RawMention[] = [];
-  const maxItems = MAX_ITEMS();
-  const [time, sort] = [TIME(), SORT()];
-  // De-duplicate: every query is a separate billed job, so repeated keywords cost twice for one result set.
+async function backfilled(projectId: string): Promise<boolean> {
+  const [r] = await query<{ at: string | null }>("SELECT reddit_backfilled_at at FROM cx_listening_settings WHERE project_id=$1", [projectId]);
+  return !!r?.at;
+}
+
+export async function fetchMonidReddit(queries: string[], opts: { projectId?: string; max?: number } = {}): Promise<RawMention[]> {
+  // Every query is a separately billed job, so repeated keywords would cost twice for one result set.
   const seen = new Set<string>();
   const unique = queries.map((q) => q.trim()).filter((q) => q && !seen.has(q.toLowerCase()) && seen.add(q.toLowerCase()));
-  for (const query of unique.slice(0, opts.max ?? 6)) {
-    const output = await monidRun(PROVIDER(), ENDPOINT(), { searches: [query], sort, time, maxItems, searchPosts: true, skipComments: true });
-    if (output) out.push(...mapMonidReddit(output));
+  const deep = !!opts.projectId && !(await backfilled(opts.projectId));
+  const sorts = deep ? BACKFILL_SORTS : [SORT()];
+  const time = deep ? "all" : TIME();
+  const maxItems = deep ? BACKFILL_ITEMS() : MAX_ITEMS();
+
+  const out: RawMention[] = [];
+  for (const query_ of unique.slice(0, opts.max ?? (deep ? 12 : 6))) {
+    for (const sort of sorts) {
+      const output = await monidRun(PROVIDER(), ENDPOINT(), { searches: [query_], sort, time, maxItems, searchPosts: true, skipComments: true });
+      if (output) out.push(...mapMonidReddit(output));
+    }
   }
+  // Only claim the sweep is done once it has actually returned something, so a failed or empty first
+  // run is retried rather than silently leaving the brand on cheap incremental fetches forever.
+  if (deep && out.length && opts.projectId)
+    await query(
+      `INSERT INTO cx_listening_settings(project_id, reddit_backfilled_at) VALUES($1, now())
+       ON CONFLICT(project_id) DO UPDATE SET reddit_backfilled_at=now()`,
+      [opts.projectId],
+    );
   return out;
 }

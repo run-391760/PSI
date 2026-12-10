@@ -574,7 +574,7 @@ export async function fetchSource(source: ListenSource, t: TopicQuery): Promise<
           out.push(...mapReddit(await getJson(`https://oauth.reddit.com/search?q=${encodeURIComponent(q)}&sort=new&t=month&limit=50&raw_json=1`, { headers: { Authorization: `Bearer ${token}` } })));
       } else {
         const { fetchMonidReddit } = await import("./monid-reddit");
-        out.push(...(await fetchMonidReddit(plan.boolean(true))));
+        out.push(...(await fetchMonidReddit(plan.boolean(true), { projectId: t.brand?.projectId })));
       }
       break;
     }

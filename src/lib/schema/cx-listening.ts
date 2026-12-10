@@ -90,6 +90,9 @@ ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS er_formula jsonb NOT 
 -- Create an inbox ticket for EVERY new listening mention (not only crisis-spike ones), so hashtag/tag
 -- posts land in All Messages even when non-actionable.
 ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS auto_ticket_every boolean NOT NULL DEFAULT false;
+-- Set once the brand's whole Reddit history has been pulled, so the expensive deep sweep (every sort
+-- order, all time) runs a single time and routine fetches stay cheap.
+ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS reddit_backfilled_at timestamptz;
 ALTER TABLE cx_crisis_events ADD COLUMN IF NOT EXISTS risk jsonb NOT NULL DEFAULT '{}';
 
 -- Instagram Hashtag Search: resolved hashtag->id cache (Graph requires querying media by hashtag id,
