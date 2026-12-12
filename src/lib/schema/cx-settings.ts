@@ -65,6 +65,8 @@ export const cxSettingsSchema = [
     ["color", "text NOT NULL DEFAULT ''"],
     ["active", "boolean NOT NULL DEFAULT true"],
     ["external_id", "text NOT NULL DEFAULT ''"],
+    // The network's own picture for this profile, resolved from its API; empty falls back to initials.
+    ["avatar_url", "text NOT NULL DEFAULT ''"],
     ["posts", "integer NOT NULL DEFAULT 0"],
     ["last_fetched_at", "timestamptz"],
     ["last_error", "text"],

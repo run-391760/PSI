@@ -22,6 +22,8 @@ export type SocialProfile = {
   relation: string;
   color: string;
   active: boolean;
+  /** The network's own picture, when its API gives one; null falls back to initials. */
+  avatar: string | null;
   posts: number;
   lastFetchedAt: string | null;
   lastError: string | null;
@@ -34,8 +36,8 @@ export type SocialProfile = {
 const keys = () => ({ reddit: !!process.env.REDDIT_CLIENT_ID && !!process.env.REDDIT_CLIENT_SECRET, youtubeKey: !!process.env.YOUTUBE_API_KEY });
 
 export async function listSocialProfiles(projectId: string): Promise<SocialProfile[]> {
-  const rows = await query<{ id: string; network: string; handle: string; name: string; url: string; relation: string; color: string; active: boolean; posts: number; last_fetched_at: string | null; last_error: string | null; creator: string | null; created_at: string; external_id: string }>(
-    `SELECT s.id,s.network,s.handle,s.name,s.url,s.relation,s.color,s.active,s.external_id,
+  const rows = await query<{ id: string; network: string; handle: string; name: string; url: string; relation: string; color: string; active: boolean; posts: number; last_fetched_at: string | null; last_error: string | null; creator: string | null; created_at: string; external_id: string; avatar_url: string }>(
+    `SELECT s.id,s.network,s.handle,s.name,s.url,s.relation,s.color,s.active,s.external_id,s.avatar_url,
             (SELECT count(*)::int FROM cx_settings_profile_mentions pm WHERE pm.profile_id=s.id) AS posts,
             s.last_fetched_at,s.last_error,COALESCE(NULLIF(u.name,''),u.email) AS creator,s.created_at
        FROM cx_settings_social_profiles s LEFT JOIN users u ON u.id=s.created_by WHERE s.project_id=$1 ORDER BY s.network, lower(s.name)`,
@@ -45,7 +47,7 @@ export async function listSocialProfiles(projectId: string): Promise<SocialProfi
   return rows.map((r) => {
     const f = profileFetchable(r.network, k, r.external_id || r.handle);
     return {
-      id: r.id, network: r.network, handle: r.handle, name: r.name, url: r.url, relation: r.relation, color: isHexColor(r.color) ? r.color : colorFor(r.id), active: r.active,
+      id: r.id, network: r.network, handle: r.handle, name: r.name, url: r.url, relation: r.relation, color: isHexColor(r.color) ? r.color : colorFor(r.id), active: r.active, avatar: r.avatar_url || null,
       posts: r.posts, lastFetchedAt: iso(r.last_fetched_at), lastError: r.last_error, creator: r.creator, createdAt: iso(r.created_at)!, fetchable: f.ok, needs: f.reason,
     };
   });
@@ -111,7 +113,29 @@ export async function fetchSocialProfile(projectId: string, id: string) {
 }
 
 /** Called by the listening fetch job: every active, fetchable profile of the brand. */
+/**
+ * LinkedIn pages carry no free public feed, so they never reach the fetch loop below and would show as
+ * initials forever. Their logo is resolved separately, and only for profiles that have none: the URL
+ * LinkedIn returns is a time-limited CDN link, so this refreshes it when the stored one is empty and
+ * leaves a working one alone.
+ */
+async function refreshLinkedInAvatars(projectId: string) {
+  const token = process.env.LINKEDIN_ACCESS_TOKEN?.trim();
+  if (!token) return;
+  const rows = await query<{ id: string; external_id: string; handle: string }>(
+    "SELECT id, external_id, handle FROM cx_settings_social_profiles WHERE project_id=$1 AND network='linkedin' AND active AND avatar_url=''",
+    [projectId],
+  );
+  if (!rows.length) return;
+  const { organizationLogo } = await import("@/lib/cx/inbox/linkedin");
+  for (const r of rows) {
+    const url = await organizationLogo(r.external_id || r.handle, token);
+    if (url) await query("UPDATE cx_settings_social_profiles SET avatar_url=$2 WHERE id=$1", [r.id, url]);
+  }
+}
+
 export async function ingestSocialProfiles(projectId: string) {
+  await refreshLinkedInAvatars(projectId).catch(() => {}); // cosmetic: never fails the run
   const list = (await listSocialProfiles(projectId)).filter((p) => p.active && p.fetchable);
   let inserted = 0;
   for (const p of list) {

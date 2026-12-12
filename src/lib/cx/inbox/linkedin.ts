@@ -69,6 +69,30 @@ const media = (c: Obj) => ((c.content ?? []) as Obj[]).map((x) => ({ type: "imag
 const author = (urn: string) => (urn.startsWith("urn:li:organization:") ? "LinkedIn page" : "LinkedIn member");
 
 /** Map one comment element (pure; fixture-tested). Skips the organization's own comments. */
+/**
+ * The organization's own logo, as LinkedIn serves it. Returns null rather than throwing: a missing
+ * picture is a cosmetic gap that falls back to initials, and must never fail a listening run.
+ *
+ * The URL LinkedIn returns is a time-limited CDN link, so it is re-resolved rather than treated as
+ * permanent — KAvatar falls back to initials when a stale one stops loading.
+ */
+export async function organizationLogo(orgUrn: string, token: string): Promise<string | null> {
+  const id = /urn:li:organization:(\d+)/.exec(orgUrn)?.[1];
+  if (!id || !token) return null;
+  try {
+    const { json } = await li(`organizations/${id}?projection=(id,logoV2(original~:playableStreams))`, token);
+    const elements = (json.logoV2?.["original~"]?.elements ?? []) as Obj[];
+    for (const el of elements)
+      for (const ident of (el.identifiers ?? []) as Obj[]) {
+        const url = String(ident.identifier ?? "");
+        if (/^https:\/\//.test(url)) return url;
+      }
+  } catch {
+    // no access to this organization, or LinkedIn declined: initials are a fine answer
+  }
+  return null;
+}
+
 export function mapComment(orgUrn: string, postUrn: string, c: Obj, postLink: string | null): InboundSocial | null {
   const urn = String(c.commentUrn ?? c.$URN ?? "");
   const actor = String(c.actor ?? c.created?.actor ?? "");
