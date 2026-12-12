@@ -9,3 +9,6 @@ playwright-report
 next-env.d.ts
 e2e/.auth
 .kilo
+
+# macOS folder metadata
+.DS_Store

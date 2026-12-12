@@ -262,14 +262,24 @@ function LastFetch({ source, report, connected, stored, inPeriod, period }: { so
         {r.skipped}. Check that a topic listens on this platform.
       </Callout>
     );
+  // Stopped on purpose and continues by itself: a paid backfill spread over several runs, say.
+  const resuming = r.partial ? (
+    <Callout tone="info" title={`${sourceLabel(source)} has more to collect`}>
+      {r.partial}. Nothing is lost and nothing is paid for twice — the next fetch continues from here.
+    </Callout>
+  ) : null;
   if (!r.fetched)
     return (
-      <Callout tone="info" title={`The last fetch of ${sourceLabel(source)} found nothing`}>
-        The connector ran without error and returned no posts. Widen the period or check the keywords below.
-      </Callout>
+      <>
+        {resuming}
+        <Callout tone="info" title={`The last fetch of ${sourceLabel(source)} found nothing`}>
+          The connector ran without error and returned no posts. Widen the period or check the keywords below.
+        </Callout>
+      </>
     );
   return (
     <>
+      {resuming}
       {outOfRange}
       <p className="text-[12.5px] text-text-3">
         Last fetch: {r.fetched} {r.fetched === 1 ? "post" : "posts"} returned, {r.inserted} new.

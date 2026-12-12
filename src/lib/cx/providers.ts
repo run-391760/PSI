@@ -1,6 +1,7 @@
 import { CHANNELS, type ChannelKind } from "./channels";
 import { liveEnabled } from "@/lib/providers/source";
 import { newsEnabled } from "@/lib/providers/news";
+import { xAuthConfigured } from "./x-auth";
 
 /**
  * Which channel APIs are usable on this server (env configured, or free with no key). Facebook, Instagram
@@ -14,6 +15,9 @@ export function channelAvailable(kind: ChannelKind): boolean {
   // Reddit listening works through either the brand's own Reddit app or Monid's scraper fallback.
   if (kind === "reddit") return info.env.every((e) => !!process.env[e]) || !!process.env.MONID_API_KEY?.trim();
   if (kind === "news") return newsEnabled(); // same switch as SEO Brand Monitoring
+  // X shows a Bearer Token once and never again, so an app is equally configured by the Consumer Key
+  // and Secret the portal does keep readable — the token is minted from them on demand (x-auth.ts).
+  if (kind === "x") return xAuthConfigured();
   if (["email", "livechat", "webform"].includes(kind)) return true; // configured per channel
   return info.env.every((e) => !!process.env[e]);
 }

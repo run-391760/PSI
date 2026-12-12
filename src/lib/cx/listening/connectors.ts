@@ -619,8 +619,8 @@ async function blueskyAuth() {
  * the original's text, so counting them would report one post as dozens of mentions.
  *
  * X answers an unentitled key with 403 rather than 401, and its body explains nothing a user can act
- * on, so the tier requirement is spelled out here — it is the single most common reason this source
- * returns nothing after the token has been added.
+ * on, so what to do about each status is spelled out here — an opaque failure is the single most
+ * common reason this source returns nothing after the token has been added.
  */
 async function xSearch(q: string, token: string): Promise<Record<string, any>> {
   const params = new URLSearchParams({
@@ -638,8 +638,8 @@ async function xSearch(q: string, token: string): Promise<Record<string, any>> {
     signal: AbortSignal.timeout(20_000),
     headers: { "User-Agent": UA, Accept: "application/json", Authorization: `Bearer ${token}` },
   });
-  if (res.status === 403) throw new Error("X refused the search: X API v2 recent search needs a Basic tier or higher ($200/month). A Free-tier key can post but cannot read mentions.");
-  if (res.status === 401) throw new Error("X rejected the token. X_BEARER_TOKEN must be the app's Bearer Token, not the API key / consumer key / secret or an OAuth access token.");
+  if (res.status === 403) throw new Error("X refused the search: this app is not entitled to v2 recent search. Free tier has no search at all; Basic, Pro and Pay Per Use do. Check the app's API access plan in the X developer portal.");
+  if (res.status === 401) throw new Error("X rejected the token (401). It must be an app-only Bearer Token, not a Consumer Key, Consumer Secret or user access token.");
   if (res.status === 429) throw new Error("X rate limit reached; the next fetch picks up where this one stopped.");
   if (!res.ok) throw new Error(`X search failed (HTTP ${res.status}): ${(await res.text().catch(() => "")).slice(0, 160).replace(/\s+/g, " ")}`);
   return (await res.json()) as Record<string, any>;
@@ -730,11 +730,21 @@ export async function fetchSource(source: ListenSource, t: TopicQuery): Promise<
       break;
     }
     case "x": {
-      // Recent search covers the last 7 days and needs a Basic-or-higher X API tier; the Free tier has
-      // no search at all, so the bearer token is accepted and then refused per request (see xSearch).
-      const token = process.env.X_BEARER_TOKEN?.trim();
-      if (!token) break;
-      for (const q of plan.boolean(true, 4)) out.push(...mapX(await xSearch(q, token)));
+      // Recent search covers the last 7 days. The token is either the saved one or minted from the
+      // app's consumer credentials, because X only ever shows a Bearer Token once (see x-auth.ts).
+      const { forgetMintedXToken, xBearerToken } = await import("@/lib/cx/x-auth");
+      let token = await xBearerToken();
+      for (const q of plan.boolean(true, 4)) {
+        try {
+          out.push(...mapX(await xSearch(q, token)));
+        } catch (e) {
+          // A minted token that X now rejects was revoked or rotated behind us: mint a fresh one and
+          // try this query once more, rather than failing the whole fetch over a stale credential.
+          if (!(e instanceof Error && e.message.includes("(401)")) || !forgetMintedXToken()) throw e;
+          token = await xBearerToken();
+          out.push(...mapX(await xSearch(q, token)));
+        }
+      }
       break;
     }
     case "instagram": {

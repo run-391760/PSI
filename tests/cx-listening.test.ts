@@ -283,3 +283,129 @@ test("Reddit comments get their parent post as a title", () => {
   const [bare] = c.mapMonidReddit([{ id: "t1_zz", url: "https://www.reddit.com/", body: "hi", dataType: "comment" }]);
   assert.equal(bare.title, "Comment");
 });
+
+test("X API v2 search → mentions (authors and media come from includes)", () => {
+  const json = {
+    data: [
+      {
+        id: "1801", author_id: "u1", text: "Parul University placements were solid this year", created_at: "2026-12-09T08:30:00.000Z", lang: "en",
+        public_metrics: { retweet_count: 4, reply_count: 2, like_count: 31, quote_count: 1, impression_count: 9400 },
+        attachments: { media_keys: ["m1", "m2"] },
+      },
+      { id: "1802", author_id: "ghost", text: "no expansion for this author", created_at: "2026-12-09T09:00:00.000Z", lang: "und", public_metrics: {} },
+    ],
+    includes: {
+      users: [{ id: "u1", name: "Riya", username: "riya_v", verified: true, public_metrics: { followers_count: 820 } }],
+      media: [
+        { media_key: "m1", type: "photo", url: "https://pbs.twimg.com/media/a.jpg", alt_text: "campus" },
+        { media_key: "m2", type: "video", preview_image_url: "https://pbs.twimg.com/p/b.jpg", variants: [{ content_type: "video/mp4", bit_rate: 320000, url: "https://video.twimg.com/lo.mp4" }, { content_type: "video/mp4", bit_rate: 2176000, url: "https://video.twimg.com/hi.mp4" }] },
+      ],
+    },
+  };
+  const [first, second] = c.mapX(json);
+  assert.equal(first.source, "x");
+  assert.equal(first.externalId, "1801");
+  assert.equal(first.url, "https://x.com/riya_v/status/1801");
+  assert.equal(first.author, "Riya");
+  assert.equal(first.authorHandle, "@riya_v");
+  assert.equal(first.authorFollowers, 820);
+  assert.equal(first.authorVerified, true);
+  assert.equal(first.language, "en");
+  assert.deepEqual(first.engagement, { likes: 31, reposts: 4, replies: 2, quotes: 1, views: 9400 });
+  assert.deepEqual(first.media?.[0], { type: "image", url: "https://pbs.twimg.com/media/a.jpg", preview: null, alt: "campus" });
+  assert.equal(first.media?.[1].url, "https://video.twimg.com/hi.mp4", "the highest-bitrate mp4 variant wins");
+  // A post whose author was not expanded still maps; "und" is X saying it does not know, not a language.
+  assert.equal(second.author, "unknown");
+  assert.equal(second.authorHandle, null);
+  assert.equal(second.language, null);
+  assert.deepEqual(second.engagement, {});
+  assert.equal(c.mapX({}).length, 0);
+});
+
+test("X is a listening source with a label and strict matching", () => {
+  assert.ok((s.LISTEN_SOURCES as readonly string[]).includes("x"));
+  assert.equal(s.sourceLabel("x"), "X (Twitter)");
+  assert.equal(s.STRICT_MATCH.x, true);
+});
+
+test("a Reddit fetch that stops short keeps what it already paid for", async () => {
+  const { PartialFetchError } = c;
+  const mentions = c.mapMonidReddit([{ id: "t3_a", title: "Parul University fees", body: "", communityName: "r/india", username: "u", createdAt: "2026-12-09T00:00:00Z" }]);
+  const e = new PartialFetchError("Reddit: wallet is out of credit", mentions);
+  assert.equal(e.mentions.length, 1, "the batch travels with the error instead of being discarded");
+  assert.ok(e instanceof Error);
+});
+
+test("Monid Reddit job plan is deterministic, so a cursor into it survives across runs", async () => {
+  const { planJobs } = await import("../src/lib/cx/listening/monid-reddit");
+  const opts = { deep: true, time: "all", maxItems: 100, sorts: ["new", "top"], subreddits: ["paruluniversity"], maxQueries: 12 };
+  const a1 = planJobs(["parul university", "piet"], opts);
+  const a2 = planJobs(["parul university", "piet"], opts);
+  // 2 queries x 2 sorts x 2 modes (posts, comments) + 1 subreddit x 2 sorts.
+  assert.equal(a1.length, 10);
+  assert.deepEqual(a1, a2, "same inputs, same plan — otherwise resuming would skip or repeat work");
+  assert.equal(a1[0].trusted, false);
+  assert.equal(a1.at(-1)?.trusted, true, "the brand's own subreddit is planned last, so a cap loses it last");
+  assert.equal(a1[0].input.searchPosts, true);
+  assert.equal(a1[1].input.searchComments, true, "posts and comments are separate calls");
+  // A feed cannot be sorted by relevance, so it falls back to hot.
+  assert.equal(planJobs([], { ...opts, sorts: ["relevance"] })[0].input.sort, "hot");
+});
+
+test("pending Monid run ids are kept until they are stale, and the list stays bounded", async () => {
+  const { livePending } = await import("../src/lib/cx/listening/monid-reddit");
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  assert.deepEqual(livePending(null, now), []);
+  assert.deepEqual(livePending([{ id: "r1", at: ago(3_600_000) }], now), [{ id: "r1", at: ago(3_600_000) }]);
+  assert.deepEqual(livePending([{ id: "old", at: ago(48 * 3_600_000) }], now), [], "a run nobody collected in a day is lost, not polled forever");
+  assert.equal(livePending([{ id: "r", at: "" }], now).length, 1, "an unparsable timestamp is kept rather than silently dropped");
+  assert.equal(livePending(Array.from({ length: 80 }, (_, i) => ({ id: `r${i}`, at: ago(0) })), now).length, 40);
+  assert.deepEqual(livePending([{ at: ago(0) }, "", { id: "ok", at: ago(0) }], now), [{ id: "ok", at: ago(0) }]);
+});
+
+test("X auth: a saved bearer token wins, consumer keys also count as configured", async () => {
+  const { xAuthConfigured, forgetMintedXToken, xBearerToken } = await import("../src/lib/cx/x-auth");
+  const saved = { b: process.env.X_BEARER_TOKEN, k: process.env.X_CONSUMER_KEY, s: process.env.X_CONSUMER_SECRET, a: process.env.X_API_KEY, as: process.env.X_API_SECRET };
+  try {
+    for (const n of ["X_BEARER_TOKEN", "X_CONSUMER_KEY", "X_CONSUMER_SECRET", "X_API_KEY", "X_API_SECRET"]) delete process.env[n];
+    assert.equal(xAuthConfigured(), false);
+    // X shows the bearer token once; the consumer pair is what stays readable in the portal, so it
+    // has to be enough on its own or the channel looks unconfigured to its owner.
+    process.env.X_CONSUMER_KEY = "ck";
+    assert.equal(xAuthConfigured(), false, "half a pair is not a credential");
+    process.env.X_CONSUMER_SECRET = "cs";
+    assert.equal(xAuthConfigured(), true);
+    delete process.env.X_CONSUMER_KEY;
+    delete process.env.X_CONSUMER_SECRET;
+    process.env.X_API_KEY = "ck";
+    process.env.X_API_SECRET = "cs";
+    assert.equal(xAuthConfigured(), true, "the portal's older API key / secret wording works too");
+    process.env.X_BEARER_TOKEN = "  saved-token  ";
+    assert.equal(await xBearerToken(), "saved-token", "a saved token is used as-is, never re-minted");
+    assert.equal(forgetMintedXToken(), false, "and is never discarded on our own initiative");
+    assert.equal(process.env.X_BEARER_TOKEN, "  saved-token  ");
+    delete process.env.X_BEARER_TOKEN;
+    delete process.env.X_API_KEY;
+    delete process.env.X_API_SECRET;
+    await assert.rejects(xBearerToken(), /X is not configured/);
+  } finally {
+    for (const [n, v] of [["X_BEARER_TOKEN", saved.b], ["X_CONSUMER_KEY", saved.k], ["X_CONSUMER_SECRET", saved.s], ["X_API_KEY", saved.a], ["X_API_SECRET", saved.as]] as const)
+      if (v === undefined) delete process.env[n]; else process.env[n] = v;
+  }
+});
+
+test("X counts as a configured channel from either credential", async () => {
+  const { channelAvailable } = await import("../src/lib/cx/providers");
+  const saved = { b: process.env.X_BEARER_TOKEN, k: process.env.X_CONSUMER_KEY, s: process.env.X_CONSUMER_SECRET };
+  try {
+    for (const n of ["X_BEARER_TOKEN", "X_CONSUMER_KEY", "X_CONSUMER_SECRET"]) delete process.env[n];
+    assert.equal(channelAvailable("x"), false);
+    process.env.X_CONSUMER_KEY = "ck";
+    process.env.X_CONSUMER_SECRET = "cs";
+    assert.equal(channelAvailable("x"), true);
+  } finally {
+    for (const [n, v] of [["X_BEARER_TOKEN", saved.b], ["X_CONSUMER_KEY", saved.k], ["X_CONSUMER_SECRET", saved.s]] as const)
+      if (v === undefined) delete process.env[n]; else process.env[n] = v;
+  }
+});
