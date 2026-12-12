@@ -37,6 +37,23 @@ export type RawMention = {
 };
 export type MediaItem = { type: "image" | "video"; url: string; preview: string | null; alt: string | null };
 
+/**
+ * A fetch that failed part-way but had already collected something. The mentions travel with the
+ * error so the caller can store them AND report the failure: for a paid source, throwing the batch
+ * away means the brand pays again next run for results it has already bought.
+ */
+export class PartialFetchError extends Error {
+  readonly mentions: RawMention[];
+  /** The run stopped on purpose (budget, time limit, a result still being collected) and continues next fetch. */
+  readonly resumable: boolean;
+  constructor(message: string, mentions: RawMention[], resumable = false) {
+    super(message);
+    this.name = "PartialFetchError";
+    this.mentions = mentions;
+    this.resumable = resumable;
+  }
+}
+
 type J = Record<string, any>;
 const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 const numOrNull = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
@@ -414,6 +431,63 @@ export function mapBluesky(json: J): RawMention[] {
   });
 }
 
+// ------------------------------------------------------------------ X (Twitter)
+
+/** X media attachments (includes.media, joined by `attachments.media_keys`) → media. */
+export function xMedia(keys: unknown, byKey: Map<string, J>): MediaItem[] {
+  return (Array.isArray(keys) ? keys : []).flatMap((k): MediaItem[] => {
+    const m = byKey.get(str(k));
+    if (!m) return [];
+    const preview = httpsUrl(m.preview_image_url);
+    const type = str(m.type);
+    if (type === "photo") {
+      const url = httpsUrl(m.url) ?? preview;
+      return url ? [{ type: "image" as const, url, preview, alt: str(m.alt_text) || null }] : [];
+    }
+    // Videos and GIFs expose variants rather than a single url; the preview frame is always there.
+    const variant = (Array.isArray(m.variants) ? (m.variants as J[]) : []).filter((v) => str(v.content_type) === "video/mp4").sort((a, b) => (numOrNull(b.bit_rate) ?? 0) - (numOrNull(a.bit_rate) ?? 0))[0];
+    const url = httpsUrl(variant?.url) ?? preview;
+    return url && ["video", "animated_gif"].includes(type) ? [{ type: "video" as const, url, preview, alt: str(m.alt_text) || null }] : [];
+  });
+}
+
+/**
+ * X API v2 search/mentions response → mentions. Authors and media arrive in `includes` rather than on
+ * each post, so they are indexed by id first; a post whose author was not expanded still maps, with
+ * the handle unknown.
+ */
+export function mapX(json: J): RawMention[] {
+  const users = new Map<string, J>(((json?.includes?.users ?? []) as J[]).map((u) => [str(u.id), u]));
+  const media = new Map<string, J>(((json?.includes?.media ?? []) as J[]).map((m) => [str(m.media_key), m]));
+  return ((json?.data ?? []) as J[]).flatMap((p) => {
+    const id = str(p.id);
+    if (!id) return [];
+    const u = users.get(str(p.author_id));
+    const handle = str(u?.username);
+    const m = p.public_metrics ?? {};
+    return [
+      {
+        source: "x" as const,
+        externalId: id,
+        url: `https://x.com/${handle || "i"}/status/${id}`,
+        author: str(u?.name) || handle || "unknown",
+        authorHandle: handle ? `@${handle}` : null,
+        authorFollowers: numOrNull(u?.public_metrics?.followers_count),
+        // `verified` is the paid-subscription badge on X, which is what the "verified only" filter means here.
+        authorVerified: u ? !!u.verified : null,
+        title: "",
+        body: str(p.text),
+        // X returns "und" for posts it cannot classify; that is not a language.
+        language: str(p.lang) && str(p.lang) !== "und" ? str(p.lang).slice(0, 2) : null,
+        country: null,
+        publishedAt: iso(p.created_at),
+        engagement: eng({ likes: m.like_count, reposts: m.retweet_count, replies: m.reply_count, quotes: m.quote_count, views: m.impression_count }),
+        media: xMedia(p.attachments?.media_keys, media),
+      },
+    ];
+  });
+}
+
 // ------------------------------------------------------------------ Google reviews (SEO Local, DataForSEO)
 
 /** Stored SEO Local reviews (newest first) → mentions; `placeUrl` links the business on Google Maps. */
@@ -540,6 +614,37 @@ async function blueskyAuth() {
   return bskySession.jwt;
 }
 
+/**
+ * One X API v2 recent-search page (the last 7 days, newest first). Retweets are excluded: they carry
+ * the original's text, so counting them would report one post as dozens of mentions.
+ *
+ * X answers an unentitled key with 403 rather than 401, and its body explains nothing a user can act
+ * on, so the tier requirement is spelled out here — it is the single most common reason this source
+ * returns nothing after the token has been added.
+ */
+async function xSearch(q: string, token: string): Promise<Record<string, any>> {
+  const params = new URLSearchParams({
+    query: `${q} -is:retweet`.slice(0, 512),
+    max_results: "100",
+    "tweet.fields": "created_at,lang,public_metrics,author_id,attachments",
+    expansions: "author_id,attachments.media_keys",
+    "user.fields": "name,username,verified,public_metrics",
+    "media.fields": "type,url,preview_image_url,alt_text,variants",
+  });
+  // Not through `get`, which turns every non-2xx into the same opaque HTTP error: X's status codes are
+  // the whole diagnosis here, so they are read before the body is touched.
+  const res = await fetch(`https://api.x.com/2/tweets/search/recent?${params}`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
+    headers: { "User-Agent": UA, Accept: "application/json", Authorization: `Bearer ${token}` },
+  });
+  if (res.status === 403) throw new Error("X refused the search: X API v2 recent search needs a Basic tier or higher ($200/month). A Free-tier key can post but cannot read mentions.");
+  if (res.status === 401) throw new Error("X rejected the token. X_BEARER_TOKEN must be the app's Bearer Token, not the API key / consumer key / secret or an OAuth access token.");
+  if (res.status === 429) throw new Error("X rate limit reached; the next fetch picks up where this one stopped.");
+  if (!res.ok) throw new Error(`X search failed (HTTP ${res.status}): ${(await res.text().catch(() => "")).slice(0, 160).replace(/\s+/g, " ")}`);
+  return (await res.json()) as Record<string, any>;
+}
+
 const MAX_RULES = 5;
 
 /** Queries per source for a topic: from the full spec when present, else from the legacy keyword rules. */
@@ -598,7 +703,10 @@ export async function fetchSource(source: ListenSource, t: TopicQuery): Promise<
           out.push(...mapReddit(await getJson(`https://oauth.reddit.com/search?q=${encodeURIComponent(q)}&sort=new&t=month&limit=50&raw_json=1`, { headers: { Authorization: `Bearer ${token}` } })));
       } else {
         const { fetchMonidReddit } = await import("./monid-reddit");
-        out.push(...(await fetchMonidReddit(plan.boolean(true), { projectId: t.brand?.projectId })));
+        const r = await fetchMonidReddit(plan.boolean(true), { projectId: t.brand?.projectId });
+        out.push(...r.mentions);
+        // Monid bills per result, so a run that stopped short still hands back what it bought.
+        if (r.error) throw new PartialFetchError(`Reddit: ${r.error}`, out, r.resumable);
       }
       break;
     }
@@ -619,6 +727,14 @@ export async function fetchSource(source: ListenSource, t: TopicQuery): Promise<
     case "bluesky": {
       const jwt = await blueskyAuth();
       for (const q of plan.plain(2).slice(0, 6)) out.push(...mapBluesky(await getJson(`https://bsky.social/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(q)}&sort=latest&limit=50`, { headers: { Authorization: `Bearer ${jwt}` } })));
+      break;
+    }
+    case "x": {
+      // Recent search covers the last 7 days and needs a Basic-or-higher X API tier; the Free tier has
+      // no search at all, so the bearer token is accepted and then refused per request (see xSearch).
+      const token = process.env.X_BEARER_TOKEN?.trim();
+      if (!token) break;
+      for (const q of plan.boolean(true, 4)) out.push(...mapX(await xSearch(q, token)));
       break;
     }
     case "instagram": {

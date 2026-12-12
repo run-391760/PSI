@@ -93,6 +93,17 @@ ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS auto_ticket_every boo
 -- Set once the brand's whole Reddit history has been pulled, so the expensive deep sweep (every sort
 -- order, all time) runs a single time and routine fetches stay cheap.
 ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS reddit_backfilled_at timestamptz;
+-- Reddit fetch state kept apart from the run-wide last_fetch_at, which advances even when a source
+-- failed. The incremental window is computed from reddit_fetched_at, so a failed or partial Reddit
+-- fetch leaves the watermark where it was and the next run asks for the gap again instead of
+-- silently skipping over mentions nobody ever collected.
+ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS reddit_fetched_at timestamptz;
+-- How many jobs of the one-off deep sweep have completed. The sweep costs real money per result and
+-- is far too long for one run, so it resumes here rather than restarting (and re-paying) each time.
+ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS reddit_cursor integer NOT NULL DEFAULT 0;
+-- Monid run ids that were started and billed but had not finished when the run gave up waiting.
+-- They are collected for free at the start of the next fetch: [{ id, at }].
+ALTER TABLE cx_listening_settings ADD COLUMN IF NOT EXISTS reddit_pending jsonb NOT NULL DEFAULT '[]';
 ALTER TABLE cx_crisis_events ADD COLUMN IF NOT EXISTS risk jsonb NOT NULL DEFAULT '{}';
 
 -- Instagram Hashtag Search: resolved hashtag->id cache (Graph requires querying media by hashtag id,

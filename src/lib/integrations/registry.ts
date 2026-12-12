@@ -317,8 +317,14 @@ export const CREDENTIALS: Credential[] = [
     storage: "env",
     kind: "key",
     env: [["LINKEDIN_ACCESS_TOKEN"]],
-    optional: ["LINKEDIN_AUTHOR_URN", "LINKEDIN_API_VERSION"],
+    optional: ["LINKEDIN_AUTHOR_URN", "LINKEDIN_API_VERSION", "LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET", "LINKEDIN_REFRESH_TOKEN"],
     configured: () => isSet("LINKEDIN_ACCESS_TOKEN"),
+    detail: () =>
+      isSet("LINKEDIN_ACCESS_TOKEN")
+        ? isSet("LINKEDIN_CLIENT_ID") && isSet("LINKEDIN_CLIENT_SECRET") && isSet("LINKEDIN_REFRESH_TOKEN")
+          ? "Renews itself when the access token expires"
+          : "Access token expires after 2 months — add the refresh trio to renew it automatically"
+        : null,
     unsetNote: "Brands save their LinkedIn token in Omni-Channel Setup or Publishing",
     powers: [
       cx("Inbox: LinkedIn comments and mentions", "/cx/inbox"),

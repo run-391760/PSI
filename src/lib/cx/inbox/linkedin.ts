@@ -27,13 +27,28 @@ export function parseLinkedInThread(key: string | null | undefined): LinkedInThr
 /** `urn:li:comment:(urn:li:activity:123,456)` → "456". */
 export const commentIdOf = (urn: string) => /,(\d+)\)$/.exec(urn)?.[1] ?? null;
 
-async function li(path: string, token: string, init?: { method?: string; body?: unknown }): Promise<{ json: Obj; id: string | null }> {
-  const r = await fetch(`${API}/${path}`, {
+async function send(path: string, token: string, init?: { method?: string; body?: unknown }) {
+  return fetch(`${API}/${path}`, {
     method: init?.method ?? "GET",
     headers: { authorization: `Bearer ${token}`, "LinkedIn-Version": version(), "X-Restli-Protocol-Version": "2.0.0", ...(init?.body ? { "content-type": "application/json" } : {}) },
     body: init?.body ? JSON.stringify(init.body) : undefined,
     signal: AbortSignal.timeout(20_000),
   });
+}
+
+/**
+ * A LinkedIn access token expires after two months. When one is refused and a refresh token is
+ * configured, the token is renewed and the call retried once, so the channel keeps working instead of
+ * going quiet until somebody notices. The retry only applies to the server-wide token: a channel that
+ * carries its own was pasted deliberately and is not ours to replace.
+ */
+async function li(path: string, token: string, init?: { method?: string; body?: unknown }): Promise<{ json: Obj; id: string | null }> {
+  let r = await send(path, token, init);
+  if (r.status === 401 && token === process.env.LINKEDIN_ACCESS_TOKEN?.trim()) {
+    const { refreshLinkedInToken } = await import("./linkedin-refresh");
+    const fresh = await refreshLinkedInToken();
+    if (fresh) r = await send(path, fresh, init);
+  }
   const text = await r.text();
   const json = (text ? JSON.parse(text) : {}) as Obj;
   if (!r.ok) throw new Error(json.message ?? `LinkedIn API ${r.status}`);

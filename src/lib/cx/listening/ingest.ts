@@ -3,7 +3,7 @@ import { query } from "@/lib/db";
 import { analyzeText } from "@/lib/cx/ai";
 import { aiSentiments } from "@/lib/cx/sentiment-ai";
 import type { Project } from "@/lib/projects";
-import { fetchSource, type RawMention } from "./connectors";
+import { PartialFetchError, fetchSource, type RawMention } from "./connectors";
 import { dbIndicStore, endIndicRun, enrichIndic, runBudget, startIndicRun, type IndicBudget } from "./indic";
 import { listTopics, markTopicFetched, sourceStatuses, topicSpec, type FetchReport, type Topic } from "./data";
 import { LISTEN_SOURCES, STRICT_MATCH, isExcluded, type ListenSource } from "./sources";
@@ -114,11 +114,12 @@ async function ingestRun(project: Project, progress: (done: number, total: numbe
   const { getExtraSettings, ticketNewMentions } = await import("./crisis2");
   const autoTicketEvery = (await getExtraSettings(project.id)).autoTicketEvery;
   const newMentionIds: string[] = [];
-  const bump = (s: string, patch: { fetched?: number; inserted?: number; error?: string; skipped?: string }) => {
+  const bump = (s: string, patch: { fetched?: number; inserted?: number; error?: string; partial?: string; skipped?: string }) => {
     const r = (report.sources[s] ??= { fetched: 0, inserted: 0 });
     r.fetched += patch.fetched ?? 0;
     r.inserted += patch.inserted ?? 0;
     if (patch.error) r.error = r.error ? `${r.error}; ${patch.error}` : patch.error;
+    if (patch.partial) r.partial = r.partial ? `${r.partial}; ${patch.partial}` : patch.partial;
     if (patch.skipped && !r.error) r.skipped = patch.skipped;
   };
   let done = 0;
@@ -146,7 +147,22 @@ async function ingestRun(project: Project, progress: (done: number, total: numbe
       report.inserted += inserted;
       if (autoTicketEvery) newMentionIds.push(...ids);
     } catch (e) {
-      bump(source, { error: `${topic.name}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) });
+      // A source that failed part-way still hands back what it fetched (paid sources bill per result,
+      // so discarding the batch means buying it again). Store those, then report the failure.
+      if (e instanceof PartialFetchError && e.mentions.length) {
+        try {
+          const rows = prepareMentions(e.mentions, topic, source);
+          const { inserted, ids } = await storeMentions(project.id, topic.id, source, rows, { indic });
+          bump(source, { fetched: rows.length, inserted });
+          report.inserted += inserted;
+          if (autoTicketEvery) newMentionIds.push(...ids);
+        } catch (store) {
+          console.warn(`[listening] ${source}: partial results could not be stored: ${store instanceof Error ? store.message : String(store)}`);
+        }
+      }
+      const note = `${topic.name}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
+      // Work that stops on purpose and continues next run is progress, not a failure.
+      bump(source, e instanceof PartialFetchError && e.resumable ? { partial: note } : { error: note });
     }
   }
   for (const t of topics) await markTopicFetched(t.id);

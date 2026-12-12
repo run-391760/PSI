@@ -159,7 +159,12 @@ export async function setTopicActive(projectId: string, id: string, active: bool
 
 // ------------------------------------------------------------------ settings
 
-export type FetchReport = { at: string; sources: Record<string, { fetched: number; inserted: number; error?: string; skipped?: string }>; inserted: number };
+/**
+ * `partial` is work that stopped on purpose and resumes by itself — a paid sweep that hit its
+ * per-run budget, say. It is not an `error`: showing a brand "the fetch failed" every run of a
+ * backfill that is going fine teaches them to ignore the banner that matters.
+ */
+export type FetchReport = { at: string; sources: Record<string, { fetched: number; inserted: number; error?: string; partial?: string; skipped?: string }>; inserted: number };
 export type ListeningSettings = SpikeSettings & {
   escalationOwner: string;
   notify: boolean;

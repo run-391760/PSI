@@ -6,7 +6,7 @@
  *   acme AND (refund OR delay)  every AND part must match; a part matches when any OR alternative does
  * Excluded words drop a mention when any of them appears.
  */
-export const LISTEN_SOURCES = ["news", "hackernews", "mastodon", "appstore", "reddit", "youtube", "bluesky", "instagram", "google-reviews"] as const;
+export const LISTEN_SOURCES = ["news", "hackernews", "mastodon", "appstore", "reddit", "youtube", "bluesky", "x", "instagram", "google-reviews"] as const;
 export type ListenSource = (typeof LISTEN_SOURCES)[number];
 
 export const SOURCE_LABELS: Record<ListenSource, string> = {
@@ -17,6 +17,7 @@ export const SOURCE_LABELS: Record<ListenSource, string> = {
   reddit: "Reddit",
   youtube: "YouTube",
   bluesky: "Bluesky",
+  x: "X (Twitter)",
   instagram: "Instagram hashtags",
   "google-reviews": "Google reviews",
 };
@@ -132,6 +133,8 @@ export const STRICT_MATCH: Record<ListenSource, boolean> = {
   mastodon: true,
   reddit: true,
   bluesky: true,
+  // Recent search matches the post text, so the keyword really is in what comes back.
+  x: true,
   // Hashtag search already matched the tag; the raw keyword phrase may not appear verbatim in the caption.
   instagram: false,
   // Reviews of the brand's own business rarely name it; only excluded words apply.
