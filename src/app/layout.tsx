@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "SynapseSEO", template: "%s · SynapseSEO" },
-  description: "All-in-one SEO and competitive intelligence platform: keyword research, rank tracking, site audits, backlinks and AI visibility.",
+  title: { default: "Nerve Signal", template: "%s · Nerve Signal" },
+  description: "Customer experience, SEO and competitive intelligence in one workspace.",
   icons: { icon: "/icon.svg" },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0f1422" };

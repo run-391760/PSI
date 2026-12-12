@@ -99,7 +99,7 @@ export function DraftEditor({ draft, bundle, others, verified }: { draft: Draft;
           </Field>
         </div>
       </Card>
-      <div className="min-w-0 xl:sticky xl:top-28 xl:self-start">
+      <div className="min-w-0 xl:sticky xl:top-6 xl:self-start">
         {/* The agent-verified score describes the saved draft: show it until the first edit, then the live engine score. */}
         <ScoreCard report={report} draftId={draft.id} baseline={draft.baselineScore} compact verified={JSON.stringify(f) === initial.current ? verified : null} />
         <p className="mt-2 px-1 text-[11.5px] text-text-3">Scores update as you type{bundle.research ? "" : "; run SERP research to score topical coverage"}.</p>

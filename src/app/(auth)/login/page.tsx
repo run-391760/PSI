@@ -16,7 +16,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <>
       <h1 className="text-[22px] font-semibold tracking-tight">Welcome back</h1>
-      <p className="mt-1 mb-6 text-[13.5px] text-text-2">Sign in to your SEO workspace.</p>
+      <p className="mt-1 mb-6 text-[13.5px] text-text-2">Sign in to your Nerve Signal workspace.</p>
       {timeout === "1" && !err && (
         <div className="mb-4">
           <Callout tone="info">You were signed out after 30 minutes of inactivity. Please sign in again.</Callout>

@@ -29,7 +29,7 @@ export function TrendChart({
   showLegend,
   markers,
   className,
-  appearance = "default",
+  appearance = "soft",
 }: {
   data: Record<string, unknown>[];
   xKey: string;

@@ -326,15 +326,14 @@ export function AccountMenu({ user, logoutAction, variant, extra }: { user: { na
  */
 export function Topbar({ user, unread, onMenu, logoutAction }: { user: { name: string; email: string }; unread: number; onMenu: () => void; logoutAction: () => Promise<void> }) {
   return (
-    <header className="no-print sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
-      <div className="flex h-12 items-center gap-1.5 px-2 sm:gap-2 sm:px-3">
+    <header className="seo-topbar no-print sticky top-0 z-30 border-b border-border bg-surface">
+      <div className="flex h-[72px] items-center gap-1.5 px-4 sm:gap-2 sm:px-6">
         <button type="button" onClick={onMenu} className={cn(iconBtn(), "lg:hidden")} aria-label="Open navigation" aria-haspopup="dialog">
           <MenuIcon className="h-5 w-5" />
         </button>
         <WorkspaceSwitch />
         <GlobalSearch className="min-w-0" />
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <FocusToggle />
           <DisplayMenu />
           <ThemeToggle className="hidden sm:block" />
           <AlertsBell unread={unread} />

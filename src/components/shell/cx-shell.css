@@ -6,8 +6,8 @@
   font-display: swap;
 }
 
-/* CX owns its palette and proportions. SEO continues to use the application defaults. */
-.cx-shell {
+/* Shared palette and typography; workspace-specific layout rules follow. */
+.cx-shell, .seo-shell, .auth-shell {
   color-scheme: light;
   font-family: "Manrope CX", "Segoe UI", sans-serif;
   --cx-header-height: 72px;
@@ -170,27 +170,27 @@
 .cx-shell .cx-network-icon { line-height: 1; vertical-align: middle; }
 
 /* Metrics read as separate cards rather than one dense strip. Values and links remain intact. */
-.cx-shell [data-ui="metric-strip"] {
+:is(.cx-shell, .seo-shell) [data-ui="metric-strip"] {
   gap: 14px; border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
-.cx-shell [data-ui="metric-strip"] > [data-ui="metric"] {
+:is(.cx-shell, .seo-shell) [data-ui="metric-strip"] > [data-ui="metric"] {
   position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: 13px;
   padding: 18px 18px 16px; background: var(--surface); box-shadow: 0 2px 5px rgb(24 28 36 / 2%);
   --tile-accent: #46a582;
 }
-.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]::before {
+:is(.cx-shell, .seo-shell) [data-ui="metric-strip"] > [data-ui="metric"]::before {
   content: ""; position: absolute; width: 3px; height: 15px; border-radius: 3px;
   top: 19px; left: 0; background: var(--tile-accent);
 }
-.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+2) { --tile-accent: #a990d0; }
-.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+3) { --tile-accent: #dfaa62; }
-.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+4) { --tile-accent: #77a5ca; }
-.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+5) { --tile-accent: #cf93aa; }
-.cx-shell [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+6) { --tile-accent: #8eaf75; }
-.cx-shell [data-ui="metric"] > div:first-child { font-size: 12.5px; }
-.cx-shell [data-ui="metric"] > div:nth-child(2) { margin-top: 9px; }
-.cx-shell [data-ui="metric"] > div:nth-child(2) > span:first-child,
-.cx-shell [data-ui="metric"] > div:nth-child(2) > a > span { font-size: 24px; color: var(--text); font-weight: 750; }
+:is(.cx-shell, .seo-shell) [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+2) { --tile-accent: #a990d0; }
+:is(.cx-shell, .seo-shell) [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+3) { --tile-accent: #dfaa62; }
+:is(.cx-shell, .seo-shell) [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+4) { --tile-accent: #77a5ca; }
+:is(.cx-shell, .seo-shell) [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+5) { --tile-accent: #cf93aa; }
+:is(.cx-shell, .seo-shell) [data-ui="metric-strip"] > [data-ui="metric"]:nth-child(6n+6) { --tile-accent: #8eaf75; }
+:is(.cx-shell, .seo-shell) [data-ui="metric"] > div:first-child { font-size: 12.5px; }
+:is(.cx-shell, .seo-shell) [data-ui="metric"] > div:nth-child(2) { margin-top: 9px; }
+:is(.cx-shell, .seo-shell) [data-ui="metric"] > div:nth-child(2) > span:first-child,
+:is(.cx-shell, .seo-shell) [data-ui="metric"] > div:nth-child(2) > a > span { font-size: 24px; color: var(--text); font-weight: 750; }
 
 /* Conversation cards and the filter surface have a distinct, spacious hierarchy. */
 .cx-shell .cx-inbox-toolbar { gap: 12px; }
@@ -208,7 +208,7 @@
 .cx-shell .cx-inbox > div:first-child [data-ui="metric-strip"] { margin-bottom: 5px; }
 
 /* Dark mode uses neutral charcoal surfaces. */
-.cx-shell[data-theme="dark"] {
+.cx-shell[data-theme="dark"], :root[data-theme="dark"] .seo-shell {
   color-scheme: dark;
   --bg: #17181c;
   --surface: #202126;

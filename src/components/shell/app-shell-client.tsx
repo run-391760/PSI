@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { colorThemeStyle } from "@/lib/cx/ui/color-theme";
 import { isFocusShortcut, type UiPrefs } from "@/lib/cx/ui/prefs-logic";
 import { isCxPath } from "./cx-nav";
@@ -38,18 +38,21 @@ function useFocusShortcuts() {
   return prefs;
 }
 
-/** SEO workspace: dark full-height sidebar + light topbar. */
+/** SEO tools with the shared workspace palette and white navigation. */
 function SeoFrame({ user, unread, logoutAction, available, allowedTools, children }: FrameProps) {
   const prefs = useFocusShortcuts();
   const { accent } = useUiPrefs();
+  const pathname = usePathname();
+  const contentRef = useRef<HTMLElement>(null);
+  useEffect(() => { contentRef.current?.scrollTo({ top: 0 }); }, [pathname]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const close = useCallback(() => setMobileOpen(false), []);
   return (
     <div style={colorThemeStyle(accent)} className="group/shell platform-shell seo-shell flex min-h-screen" data-shell="seo" data-focus={prefs.focus ? "on" : "off"} data-density={prefs.density}>
       <Sidebar mobileOpen={mobileOpen} onClose={close} available={available} allowedTools={allowedTools} />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="seo-workspace flex min-h-0 min-w-0 flex-1 flex-col">
         <Topbar user={user} unread={unread} onMenu={() => setMobileOpen(true)} logoutAction={logoutAction} />
-        <main className="min-w-0 flex-1">{children}</main>
+        <main ref={contentRef} className="seo-content min-h-0 min-w-0 flex-1">{children}</main>
       </div>
     </div>
   );

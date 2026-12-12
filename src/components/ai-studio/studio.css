@@ -1,0 +1,20 @@
+.seo-shell .ai-studio-editor {
+  height: clamp(340px, 44dvh, 580px);
+  min-height: 300px;
+  padding: 20px;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.8;
+  resize: vertical;
+  background: var(--surface);
+}
+.ai-studio-editor-actions { display: flex; align-items: flex-end; gap: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+.ai-studio-editor-actions > :first-child { flex: 1; min-width: 0; }
+.seo-shell .ai-studio-editor-actions > button { min-height: 40px; padding-inline: 22px; flex-shrink: 0; }
+.seo-shell .ai-studio-editor-actions input { min-height: 40px; }
+.seo-shell .ai-studio-editor-card [data-ui="card-header"] [data-ui="button"] { min-height: 36px; }
+@media (max-width: 639px) {
+  .seo-shell .ai-studio-editor { min-height: 340px; padding: 14px; }
+  .ai-studio-editor-actions { align-items: stretch; flex-direction: column; gap: 16px; }
+  .seo-shell .ai-studio-editor-card [data-ui="card-header"] { flex-wrap: wrap; }
+}

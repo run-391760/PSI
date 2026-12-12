@@ -47,7 +47,7 @@ export function AuthForm({ mode, next, inviteRequired, google, initialError }: {
       <p className="text-center text-[13px] text-text-2">
         {mode === "login" ? (
           <>
-            New to SynapseSEO?{" "}
+            New to Nerve Signal?{" "}
             <Link href="/register" className="font-medium text-link hover:underline">
               Create an account
             </Link>

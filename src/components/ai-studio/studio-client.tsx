@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Check, FileText, Plus, ScanText, ShieldCheck, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, FileText, History, Plus, ScanText, ShieldCheck, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { analyzeAction, approveAction, deleteDocAction, humanizeAction } from "@/app/(app)/ai-detector/actions";
@@ -16,6 +16,7 @@ import { Callout } from "@/components/ui/feedback";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import "./studio.css";
 
 const DETECT_TONE: Record<DetectLabel, Tone> = { human: "good", ai: "critical", mixed: "warning", unsure: "neutral", too_short: "neutral", not_checked: "neutral" };
 const FLAG_TONE: Record<FlagSeverity, Tone> = { critical: "critical", warn: "warning", info: "info", good: "good" };
@@ -64,49 +65,26 @@ export function StudioClient({ docs, doc, aiOn }: { docs: AiDocSummary[]; doc: A
   };
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
-      <aside className="space-y-2">
-        <Button variant="secondary" size="sm" className="w-full" onClick={newDoc}><Plus className="h-4 w-4" />New check</Button>
-        <div className="rounded-lg border border-border bg-surface">
-          {docs.length === 0 ? (
-            <p className="px-3 py-4 text-[12.5px] text-text-3">No saved checks yet.</p>
-          ) : (
-            <ul className="divide-y divide-border">
-              {docs.map((d) => (
-                <li key={d.id} className={cn("group flex items-center gap-2 px-3 py-2", d.id === doc?.id && "bg-surface-3")}>
-                  <button onClick={() => router.push(`/ai-detector?doc=${d.id}`)} className="min-w-0 flex-1 text-left">
-                    <span className="flex items-center gap-1.5 truncate text-[13px] font-medium text-text">
-                      <FileText className="h-3.5 w-3.5 shrink-0 text-text-3" />
-                      <span className="truncate">{d.title || "Untitled"}</span>
-                    </span>
-                    <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-text-3">
-                      {d.status === "approved" && <Badge tone="good">Approved</Badge>}
-                      {labelShort(d.label as DetectLabel) ?? "Not analysed"} · {timeAgo(d.updatedAt)}
-                    </span>
-                  </button>
-                  <button onClick={() => remove(d.id)} aria-label="Delete" className="shrink-0 text-text-3 opacity-0 hover:text-critical-ink group-hover:opacity-100"><Trash2 className="h-3.5 w-3.5" /></button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </aside>
-
+    <div className="ai-studio-board space-y-5">
       <div className="min-w-0 space-y-4">
         {error && <Callout tone="critical">{error}</Callout>}
 
-        <Card>
-          <CardHeader title="Content" description="Paste or write the draft, then run the check." />
-          <CardBody className="space-y-3">
-            <Field label="Title (optional)" htmlFor="ai-title"><Input id="ai-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. BBA admissions page" /></Field>
-            <Field label="Content" htmlFor="ai-text">
-              <Textarea id="ai-text" value={text} onChange={(e) => setText(e.target.value)} rows={12} placeholder="Paste the article or section here…" className="font-mono text-[12.5px]" />
+        <Card className="ai-studio-editor-card">
+          <CardHeader title="Check your content" description="Paste your draft below to check its writing style, originality and SEO readiness."
+            actions={<Button variant="secondary" size="sm" onClick={newDoc}><Plus className="h-[18px] w-[18px]" />New check</Button>} />
+          <CardBody className="space-y-4">
+            <Field label="Content to check" htmlFor="ai-text">
+              <Textarea id="ai-text" value={text} onChange={(e) => setText(e.target.value)} rows={18} placeholder="Paste or write your content here…" className="ai-studio-editor" />
             </Field>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-text-3">
+              <span aria-live="polite">{text.trim() ? text.trim().split(/\s+/u).length.toLocaleString() : 0} words<span className="mx-2" aria-hidden>·</span>{text.length.toLocaleString()} characters</span>
+              {doc && edited && <span>Edited since last check — re-run to update.</span>}
+            </div>
+            <div className="ai-studio-editor-actions">
+              <Field label="Title (optional)" htmlFor="ai-title"><Input id="ai-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Give this check a name" /></Field>
               <Button variant="primary" onClick={analyze} loading={busy === "analyze"} disabled={pending || !text.trim()}>
-                <ScanText className="h-4 w-4" />{doc && !edited ? "Re-run check" : "Check content"}
+                <ScanText className="h-[18px] w-[18px]" />{doc && !edited ? "Re-run check" : "Check content"}
               </Button>
-              {doc && edited && <span className="text-[12px] text-text-3">Edited since last check — re-run to update.</span>}
             </div>
           </CardBody>
         </Card>
@@ -131,6 +109,38 @@ export function StudioClient({ docs, doc, aiOn }: { docs: AiDocSummary[]; doc: A
           </Card>
         )}
       </div>
+      <aside aria-label="Saved checks">
+        <details className="group/history rounded-2xl border border-border bg-surface">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-4 text-[14px] font-semibold text-text [&::-webkit-details-marker]:hidden">
+            <History className="h-[18px] w-[18px] text-text-3" />Saved checks
+            <span className="rounded-full bg-surface-3 px-2 py-0.5 text-[12px] text-text-2">{docs.length}</span>
+            <ChevronDown className="ml-auto h-[18px] w-[18px] text-text-3 transition-transform group-open/history:rotate-180" />
+          </summary>
+          <div className="max-h-[360px] overflow-y-auto border-t border-border">
+            {docs.length === 0 ? (
+              <p className="px-3 py-4 text-[12.5px] text-text-3">No saved checks yet.</p>
+            ) : (
+              <ul className="grid gap-2 p-3 md:grid-cols-2 xl:grid-cols-3">
+                {docs.map((d) => (
+                  <li key={d.id} data-selected={d.id === doc?.id || undefined} className={cn("group flex items-center gap-2 rounded-xl border border-border px-3 py-3", d.id === doc?.id && "bg-surface-3")}>
+                    <button onClick={() => router.push(`/ai-detector?doc=${d.id}`)} className="min-w-0 flex-1 text-left">
+                      <span className="flex items-center gap-1.5 truncate text-[13px] font-medium text-text">
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-text-3" />
+                        <span className="truncate">{d.title || "Untitled"}</span>
+                      </span>
+                      <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-text-3">
+                        {d.status === "approved" && <Badge tone="good">Approved</Badge>}
+                        {labelShort(d.label as DetectLabel) ?? "Not analysed"} · {timeAgo(d.updatedAt)}
+                      </span>
+                    </button>
+                    <button onClick={() => remove(d.id)} aria-label="Delete" className="shrink-0 text-text-3 hover:text-critical-ink sm:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"><Trash2 className="h-3.5 w-3.5" /></button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </details>
+      </aside>
     </div>
   );
 }

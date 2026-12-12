@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Logo } from "@/components/shell/logo";
+import { Wordmark } from "@/components/shell/wordmark";
 import { SiteFooter } from "@/components/site/footer";
 import { buttonClass } from "@/components/ui/button";
 import { currentUser } from "@/lib/auth";
@@ -11,11 +11,8 @@ export default async function PublicLayout({ children }: { children: React.React
     <div className="flex min-h-screen flex-col bg-bg">
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex h-14 max-w-4xl items-center justify-between gap-4 px-5">
-          <Link href={user ? "/dashboard" : "/login"} className="flex items-center gap-2" aria-label="SynapseSEO home">
-            <Logo size={26} />
-            <span className="text-[16px] font-semibold tracking-tight">
-              Synapse<span className="text-brand">SEO</span>
-            </span>
+          <Link href={user ? "/dashboard" : "/login"} className="flex items-center gap-2" aria-label="Nerve Signal home">
+            <Wordmark />
           </Link>
           <Link href={user ? "/dashboard" : "/login"} className={buttonClass(user ? "secondary" : "primary", "md")}>
             {user ? "Open dashboard" : "Sign in"}
