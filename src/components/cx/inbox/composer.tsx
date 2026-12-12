@@ -18,7 +18,7 @@ import { dateTimeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { usePrefs } from "./prefs";
 import { AttachButton, PendingFiles, useUploads } from "./ticket-dialogs";
-import { channelLabel } from "./ui";
+import { ChannelIcon, channelLabel } from "./ui";
 
 const SENDS = new Set(["email", "livechat", "webform"]);
 type Speech = { lang: string; continuous: boolean; interimResults: boolean; start: () => void; stop: () => void; onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error?: string }) => void) | null };
@@ -195,6 +195,20 @@ export function Composer(p: ComposerProps) {
           <CornerDownRight className="h-3.5 w-3.5 shrink-0" /><span className="min-w-0 flex-1 truncate">Replying to {p.replyTo.author_name || "the customer"}’s {isEmail ? "email" : "comment"} of {dateTimeLabel(p.replyTo.created_at)}: “{p.replyTo.body.slice(0, 80)}”</span>
           <button onClick={p.onClearReplyTo} className="rounded p-0.5 hover:bg-surface-3" aria-label="Cancel reply-to"><X className="h-3.5 w-3.5" /></button>
         </div>
+      )}
+      {/*
+        Which identity the reply goes out as. A brand runs several pages on one platform -- two LinkedIn
+        organizations here, plus Facebook and Instagram -- and the ticket header names the page only in
+        passing. An agent about to answer as the wrong university page has no other warning.
+      */}
+      {mode === "reply" && canSend && (
+        <p className="mb-2 flex flex-wrap items-center gap-1.5 text-[12px] text-text-3">
+          <ChannelIcon kind={t.channel_kind} className="h-3.5 w-3.5" />
+          <span>
+            Replying as <span className="font-medium text-text-2">{t.channel_name || channelLabel(t.channel_kind)}</span>
+            {privateReply ? " · privately to the commenter" : publicReply ? " · publicly on the post" : ""}
+          </span>
+        </p>
       )}
       {mode === "reply" && !canSend && <p className="mb-2 text-[12px] text-text-3">{channelLabel(t.channel_kind)} has no reply integration: your reply is saved on this ticket only (marked “stored”). Respond on the original post{(detail.mentions ?? []).some((m) => m.url) ? " via View mention" : ""}.</p>}
       {mode === "reply" && t.channel_kind === "webform" && <p className="mb-2 text-[12px] text-text-3">Web form replies go by email to {t.contact_email ?? "the customer"} through your email channel.</p>}
