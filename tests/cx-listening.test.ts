@@ -409,3 +409,15 @@ test("X counts as a configured channel from either credential", async () => {
       if (v === undefined) delete process.env[n]; else process.env[n] = v;
   }
 });
+
+test("topics can be fetched more often than hourly", async () => {
+  const tq = await import("../src/lib/cx/listening/topic-query");
+  const ids = tq.FETCH_FREQUENCIES.map((f) => f.id);
+  assert.ok(ids.includes("15min") && ids.includes("30min"), "sub-hourly options exist");
+  const now = new Date("2026-12-12T12:00:00Z");
+  const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString();
+  // isDue allows a five-minute margin so a run started slightly early still counts.
+  assert.equal(tq.isDue("15min", ago(11), now), true, "11 minutes is within the margin of a 15-minute cycle");
+  assert.equal(tq.isDue("15min", ago(5), now), false, "five minutes is too soon");
+  assert.equal(tq.isDue("hourly", ago(20), now), false, "an hourly topic is untouched by the new options");
+});

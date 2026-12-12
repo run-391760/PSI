@@ -24,4 +24,5 @@ export type JobContext = {
 };
 /** A handler runs one job to completion and returns its JSON result (stored in jobs.result). */
 export type JobHandler = (job: JobRow, ctx: JobContext) => Promise<unknown>;
-export type Cadence = "hourly" | "daily" | "weekly";
+/** `quarter` is every 15 minutes: the shortest useful cycle for listening and inbox polling. */
+export type Cadence = "quarter" | "hourly" | "daily" | "weekly";

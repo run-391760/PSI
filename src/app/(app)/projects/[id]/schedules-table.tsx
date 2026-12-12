@@ -13,7 +13,7 @@ import { Callout, EmptyState } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
 import { updateScheduleAction } from "../actions";
 
-export type ScheduleItem = { kind: string; cadence: "hourly" | "daily" | "weekly"; enabled: boolean; last_run_at: string | null; next_run_at: string };
+export type ScheduleItem = { kind: string; cadence: "quarter" | "hourly" | "daily" | "weekly"; enabled: boolean; last_run_at: string | null; next_run_at: string };
 
 export function Switch({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
   return (
@@ -101,6 +101,7 @@ export function SchedulesTable({ projectId, schedules }: { projectId: string; sc
                       className="h-7 w-28 text-[12.5px]"
                       aria-label={`Frequency of ${k.tool}`}
                     >
+                      <option value="quarter">Every 15 minutes</option>
                       <option value="hourly">Hourly</option>
                       <option value="daily">Daily</option>
                       <option value="weekly">Weekly</option>

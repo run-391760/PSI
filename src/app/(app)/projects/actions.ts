@@ -53,7 +53,7 @@ export async function deleteProjectAction(id: string): Promise<ActionResult<null
 
 // ------------------------------------------------------------------ project dashboard (platform module)
 
-const cadences = ["hourly", "daily", "weekly"] as const;
+const cadences = ["quarter", "hourly", "daily", "weekly"] as const;
 
 /** Enable/disable a tool schedule, change its cadence, or queue it to run on the next worker tick. */
 export async function updateScheduleAction(

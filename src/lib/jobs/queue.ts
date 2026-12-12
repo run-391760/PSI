@@ -51,7 +51,7 @@ export async function cancelJob(ownerId: string, id: string) {
   await query("UPDATE jobs SET status='cancelled', finished_at=now() WHERE id=$1 AND owner_id=$2 AND status IN ('queued','running')", [id, ownerId]);
 }
 
-const INTERVALS: Record<Cadence, string> = { hourly: "1 hour", daily: "1 day", weekly: "7 days" };
+const INTERVALS: Record<Cadence, string> = { quarter: "15 minutes", hourly: "1 hour", daily: "1 day", weekly: "7 days" };
 /** Create or update a recurring schedule for a project tool. The worker enqueues it when due. */
 export async function setSchedule(projectId: string, kind: string, opts: { cadence?: Cadence; enabled?: boolean; payload?: Record<string, unknown>; startNow?: boolean }) {
   const cadence = opts.cadence ?? "daily";

@@ -25,6 +25,8 @@ export type TopicSpec = {
 export const EMPTY_SPEC: TopicSpec = { contains: [], andContains: [], excluded: [], excludeAuthors: [], excludeSites: [], countries: [], languages: [], minFollowers: 0, verifiedOnly: false };
 
 export const FETCH_FREQUENCIES = [
+  { id: "15min", label: "Every 15 minutes", hours: 0.25 },
+  { id: "30min", label: "Every 30 minutes", hours: 0.5 },
   { id: "hourly", label: "Every hour", hours: 1 },
   { id: "3h", label: "Every 3 hours", hours: 3 },
   { id: "6h", label: "Every 6 hours", hours: 6 },

@@ -60,12 +60,15 @@ async function tick() {
 
 async function scheduleTick() {
   const due = await query<{ project_id: string; kind: string; cadence: Cadence; payload: Record<string, unknown>; owner_id: string }>(
-    `UPDATE schedules s SET last_run_at=now(), next_run_at=now() + (CASE s.cadence WHEN 'hourly' THEN interval '${INTERVALS.hourly}' WHEN 'weekly' THEN interval '${INTERVALS.weekly}' ELSE interval '${INTERVALS.daily}' END)
+    `UPDATE schedules s SET last_run_at=now(), next_run_at=now() + (CASE s.cadence WHEN 'quarter' THEN interval '${INTERVALS.quarter}' WHEN 'hourly' THEN interval '${INTERVALS.hourly}' WHEN 'weekly' THEN interval '${INTERVALS.weekly}' ELSE interval '${INTERVALS.daily}' END)
      FROM projects p WHERE p.id=s.project_id AND s.enabled AND s.next_run_at<=now()
      RETURNING s.project_id, s.kind, s.cadence, s.payload, p.owner_id`,
   );
   for (const s of due) {
-    const bucket = new Date().toISOString().slice(0, s.cadence === "hourly" ? 13 : 10);
+    // The dedupe key must be finer than the cadence, or two runs inside one hour collide and the
+    // second is silently dropped: minutes for quarter-hourly, the hour for hourly, the day otherwise.
+    const iso = new Date().toISOString();
+    const bucket = s.cadence === "quarter" ? `${iso.slice(0, 14)}${String(Math.floor(new Date().getUTCMinutes() / 15) * 15).padStart(2, "0")}` : iso.slice(0, s.cadence === "hourly" ? 13 : 10);
     await enqueue({ kind: s.kind, ownerId: s.owner_id, projectId: s.project_id, payload: { ...s.payload, scheduled: true }, dedupeKey: `sched:${s.kind}:${s.project_id}:${bucket}` });
   }
 }
