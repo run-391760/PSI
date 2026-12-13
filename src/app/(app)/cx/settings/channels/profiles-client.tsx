@@ -18,6 +18,7 @@ import { useRun } from "../_admin/ui";
 import { channelStatusAction, deleteChannelAction, profileColorAction, syncEmailAction } from "./actions";
 import { ChannelDialog, ProfileDetails, WebhookEndpoints, type EditKind, type Env } from "./channels-client";
 import { syncConnectorAction } from "./connector-actions";
+import { syncLinkedInAction } from "@/app/(app)/cx/inbox/actions";
 import { ConnectorDialog, type ConnectorDef } from "./connectors-client";
 
 export type ApiInfo = { kind: string; name: string; api: string; cost: string; costNote: string; env: string[]; setup: string; configured: boolean };
@@ -73,6 +74,8 @@ export function ProfilesClient({ brand, origin, env, profiles, connectors, apiIn
   }
   function reconnect(p: Profile) {
     if (p.kind === "email") return run(`r-${p.id}`, syncEmailAction(brand, p.id), (d) => `${p.name}: ${d.imported} new tickets, ${d.threaded} replies threaded.`);
+    // LinkedIn has no webhooks: Reconnect checks it now and reports what came in, or LinkedIn's reason.
+    if (p.kind === "linkedin") return run(`r-${p.id}`, syncLinkedInAction(brand), (n: number) => `LinkedIn checked: ${n} new comment${n === 1 ? "" : "s"} or mention${n === 1 ? "" : "s"}.`).then(() => router.refresh());
     if (connectors.some((c) => c.kind === p.kind)) return run(`r-${p.id}`, syncConnectorAction(brand, p.id), (d: { created: number; threaded: number }) => `${p.name}: ${d.created} new tickets, ${d.threaded} replies threaded.`);
     if (p.status === "error" || p.last_error) return run(`r-${p.id}`, channelStatusAction(brand, p.id, "active"), () => `${p.name} reactivated. Re-enter the access token if replies keep failing.`).then(() => edit(p));
     edit(p);
@@ -133,6 +136,12 @@ export function ProfilesClient({ brand, origin, env, profiles, connectors, apiIn
                               )}
                             </GearMenu>
                           </div>
+                          {p.last_error && (
+                            <p className="mt-2 rounded-md bg-critical-soft px-2.5 py-1.5 text-[12px] leading-snug break-words text-critical-ink" role="status">{p.last_error}</p>
+                          )}
+                          {p.kind === "linkedin" && typeof p.config?.liCheckedAt === "string" && (
+                            <p className="mt-1.5 text-[11.5px] text-text-3">Last checked <KDate iso={p.config.liCheckedAt} /></p>
+                          )}
                           <dl className="grid grid-cols-[1fr_1.3fr_auto] gap-x-3 pt-2.5 text-[12.5px]">
                             <dt className="font-semibold text-text">Created by</dt>
                             <dt className="font-semibold text-text">Created On</dt>

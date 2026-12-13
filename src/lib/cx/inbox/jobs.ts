@@ -74,7 +74,9 @@ export const jobs: Record<string, JobHandler> = {
       });
     }
     const [open] = await query<{ n: number }>(
-      "SELECT ((SELECT count(*) FROM cx_tickets WHERE project_id=$1 AND status NOT IN ('solved','closed')) + (SELECT count(*) FROM cx_ops_tasks WHERE project_id=$1 AND due_at IS NOT NULL AND status NOT IN ('done','cancelled') AND overdue_notified_at IS NULL))::int AS n",
+      // Keep the 5-minute chain while there is work to watch: open tickets, due tasks, or LinkedIn / Instagram
+      // profiles (polled here, since they have no webhook for comments, mentions or tags). Otherwise hourly.
+      "SELECT ((SELECT count(*) FROM cx_tickets WHERE project_id=$1 AND status NOT IN ('solved','closed')) + (SELECT count(*) FROM cx_ops_tasks WHERE project_id=$1 AND due_at IS NOT NULL AND status NOT IN ('done','cancelled') AND overdue_notified_at IS NULL) + (SELECT count(*) FROM cx_channels WHERE project_id=$1 AND kind IN ('linkedin','instagram') AND status<>'paused'))::int AS n",
       [job.project_id],
     );
     if (open?.n && p && !(job.payload as { ticketId?: string }).ticketId) {

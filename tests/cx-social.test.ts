@@ -55,3 +55,15 @@ test("LinkedIn thread keys, comment ids and comment mapping", () => {
   assert.equal(reply?.thread?.key, `lic|${post}|${top}`);
   assert.equal(li.mapComment(org, post, { commentUrn: top, actor: org, message: { text: "ours" } }, null), null);
 });
+
+test("LinkedIn refusals say what to fix and keep LinkedIn's own message", () => {
+  const e403 = li.linkedInError(403, "Not enough permissions to access: partnerApiPostsExternal.FINDER-author");
+  assert.match(e403, /403/);
+  assert.match(e403, /super admin of this page/);
+  assert.match(e403, /r_organization_social/);
+  assert.match(e403, /LinkedIn said: "Not enough permissions/);
+  assert.match(li.linkedInError(401, ""), /expired or revoked.*OAuth Token Tools/);
+  assert.match(li.linkedInError(404, ""), /Organization URN/);
+  assert.match(li.linkedInError(426, "Requested version 202509 is not active"), /LINKEDIN_API_VERSION/);
+  assert.equal(li.linkedInError(500, ""), "LinkedIn API error 500.");
+});

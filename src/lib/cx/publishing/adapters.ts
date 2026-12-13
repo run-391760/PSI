@@ -6,6 +6,7 @@
 import { metaGraphUrl } from "@/lib/cx/channels";
 import type { PubChannel } from "./core";
 import type { OptionValue } from "./options";
+import { linkedInVersion } from "@/lib/cx/linkedin-version";
 
 /** `appOnly`: an app-level server key (X_BEARER_TOKEN, YOUTUBE_API_KEY) that reads public insights but cannot publish. */
 export type Creds = { externalId: string; token: string; appOnly?: boolean };
@@ -18,7 +19,8 @@ export type PublishOutput = { externalId: string; url: string | null; warnings: 
 export type HttpRequest = { method: "GET" | "POST" | "DELETE"; url: string; headers?: Record<string, string>; body?: Record<string, unknown> };
 
 const GRAPH = metaGraphUrl;
-const LI_VERSION = () => process.env.LINKEDIN_API_VERSION || "202509";
+// LinkedIn retires API versions monthly: a recent one by date, or the one the inbox found LinkedIn accepts.
+const LI_VERSION = () => linkedInVersion();
 const X_API = "https://api.x.com/2";
 
 class ApiError extends Error {}
