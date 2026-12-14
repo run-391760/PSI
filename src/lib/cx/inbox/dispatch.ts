@@ -11,6 +11,7 @@ import { insertMessage, iso, logEvent, setOverlay, type Status } from "./store";
 import { replySubject } from "./threading";
 import { notifyMentions, signatureParts } from "./workspace";
 import { parseMetaThread } from "./webhooks";
+import { buildCommentMentions } from "./linkedin-text";
 
 /**
  * Agent replies and internal notes. Replies are delivered through the ticket's channel where this
@@ -20,7 +21,8 @@ import { parseMetaThread } from "./webhooks";
  * email in the thread (reply-on-reply). Notes notify @mentioned agents.
  */
 export type Delivery = { delivery: "sent" | "stored" | "failed"; note: string | null };
-export type ReplyInput = { body: string; note?: boolean; status?: Status | CrmStatus | null; attachmentIds?: string[]; replyToId?: string | null; signature?: boolean; /** Facebook/Instagram comment threads: DM the commenter instead of replying in public. */ privateReply?: boolean };
+export type ReplyInput = { body: string; note?: boolean; status?: Status | CrmStatus | null; attachmentIds?: string[]; replyToId?: string | null; signature?: boolean; /** Facebook/Instagram comment threads: DM the commenter instead of replying in public. */ privateReply?: boolean;
+  /** LinkedIn: people tagged in the reply ("@Name" in the text), shown as mentions on LinkedIn. */ mentions?: { name: string; urn: string }[] };
 
 export async function postReply(projectId: string, ticketId: string, user: { id: string; name: string }, input: ReplyInput): Promise<Delivery> {
   const body = input.body.trim();
@@ -61,7 +63,7 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
   let result: Delivery = { delivery: "stored", note: null };
   let externalId: string | null = null;
   try {
-    const r = await deliver(projectId, t, body, { files, replyTo, signatureUser: input.signature === false ? null : user.id, privateReply: !!input.privateReply });
+    const r = await deliver(projectId, t, body, { files, replyTo, signatureUser: input.signature === false ? null : user.id, privateReply: !!input.privateReply, mentions: input.mentions });
     result = r.result;
     externalId = r.externalId;
   } catch (e) {
@@ -69,8 +71,15 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
   }
   const nextStatus = stored?.status ?? (t.status === "new" ? "open" : t.status === "solved" || t.status === "closed" ? "open" : t.status);
   await transaction(async (q) => {
-    const mid = await insertMessage(q, ticketId, { direction: "out", authorName: user.name, authorUserId: user.id, body, attachments, externalId, delivery: result.delivery, deliveryError: result.note });
+    // A LinkedIn reply is kept as LinkedIn shows it: tagged names without "@", highlighted.
+    const tagged = t.channel_kind === "linkedin" && input.mentions?.length ? buildCommentMentions(body, input.mentions) : null;
+    const mid = await insertMessage(q, ticketId, { direction: "out", authorName: user.name, authorUserId: user.id, body: tagged?.text ?? body, attachments, externalId, delivery: result.delivery, deliveryError: result.note });
     if (replyTo) await q("INSERT INTO cx_inbox_message_meta(message_id,reply_to) VALUES($1,$2)", [mid, replyTo.id]);
+    if (tagged?.attributes.length) {
+      const people = input.mentions!;
+      const spans = tagged.attributes.map((a, i) => ({ kind: "mention", start: a.start, length: a.length, urn: String((a.value as any).person?.person ?? (a.value as any).organization?.organization ?? people[i]?.urn ?? ""), name: tagged.text.slice(a.start, a.start + a.length) }));
+      await q("INSERT INTO cx_inbox_message_meta(message_id,rich) VALUES($1,$2::jsonb) ON CONFLICT(message_id) DO UPDATE SET rich=$2::jsonb", [mid, JSON.stringify(spans)]);
+    }
     const counts = result.delivery !== "failed";
     await q(
       `UPDATE cx_tickets SET updated_at=now(), status=$2, first_response_at=CASE WHEN $3 THEN COALESCE(first_response_at, now()) ELSE first_response_at END,
@@ -89,7 +98,7 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
 }
 
 type T = { id: string; number: number; subject: string; channel_kind: string; channel_id: string | null; external_thread_id?: string | null; contact_email: string | null; contact_phone: string | null; handles: Record<string, string> | null };
-type Extra = { files?: FileRow[]; replyTo?: { external_id: string | null; author_name: string; created_at: string; body: string } | null; signatureUser?: string | null; privateReply?: boolean };
+type Extra = { files?: FileRow[]; replyTo?: { external_id: string | null; author_name: string; created_at: string; body: string } | null; signatureUser?: string | null; privateReply?: boolean; mentions?: { name: string; urn: string }[] };
 
 /** Which Meta messaging mode a DM reply may use, given hours since the customer's last message (pure). */
 export function messagingTag(ageHours: number | null, humanAgent: boolean): "response" | "human_agent" | "closed" {
@@ -186,7 +195,9 @@ async function deliver(projectId: string, t: T, body: string, extra: Extra = {})
   }
   if (kind === "linkedin") {
     const { sendLinkedInReply } = await import("./linkedin");
-    const externalId = await sendLinkedInReply(projectId, t.channel_id, t.external_thread_id ?? null, plain);
+    // Tagged people: "@Name" becomes "Name" plus a LinkedIn mention attribute at its position.
+    const { text, attributes } = buildCommentMentions(plain, extra.mentions ?? []);
+    const externalId = await sendLinkedInReply(projectId, t.channel_id, t.external_thread_id ?? null, text, attributes);
     if (externalId === null) return { result: { delivery: "stored", note: "Replying on LinkedIn needs an access token on the channel (or LinkedIn connected in Publishing). The reply was stored only." }, externalId: null };
     return { result: { delivery: "sent", note: null }, externalId };
   }

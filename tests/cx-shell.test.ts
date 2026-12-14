@@ -67,7 +67,7 @@ test("pickActive: longest prefix, query params, defaults, aliases; hamburger-onl
 
 test("secondary panels: spec routes, admin pages highlight Admin, report query items", () => {
   const settings = n.CX_SETTINGS_PANEL.groups.flatMap((g) => g.items);
-  assert.deepEqual(settings.map((i) => i.label), ["Group Details", "Omni-Channel Setup", "Topics", "Users", "Quality", "Surveys", "Clusters", "More Social Profiles", "Integrated Apps", "All Apps", "Admin"]);
+  assert.deepEqual(settings.map((i) => i.label), ["Group Details", "Omni-Channel Setup", "Topics", "Users", "Quality", "Surveys", "Clusters", "More Social Profiles", "LinkedIn People", "Integrated Apps", "All Apps", "Admin"]);
   assert.equal(n.pickActive("/cx/settings/quality/review/r1", q(), settings), "/cx/settings/quality");
   assert.equal(n.pickActive("/cx/settings/surveys/s1", q(), settings), "/cx/settings/surveys");
   assert.equal(n.pickActive("/cx/settings/team", q(), settings), "/cx/settings/admin");

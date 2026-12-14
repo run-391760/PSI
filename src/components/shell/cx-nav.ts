@@ -214,6 +214,7 @@ export const CX_SETTINGS_PANEL: SectionPanelData = {
         { href: "/cx/settings/surveys", label: "Surveys" },
         { href: "/cx/settings/clusters", label: "Clusters", match: ["/cx/settings/profile-groups"] },
         { href: "/cx/settings/social-profiles", label: "More Social Profiles" },
+        { href: "/cx/settings/linkedin-people", label: "LinkedIn People" },
         { href: "/cx/settings/integrations", label: "Integrated Apps" },
         { href: "/cx/settings/apps", label: "All Apps" },
         {

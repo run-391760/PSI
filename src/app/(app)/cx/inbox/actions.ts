@@ -156,3 +156,32 @@ export const saveSettingsAction = async (brand: string, patch: Partial<InboxSett
 export const aiRewriteAction = async (brand: string, kind: "grammar" | "translate", text: string, lang?: string) => run(brand, () => aiRewrite(kind, text, lang), { revalidate: false });
 export const translateMessageAction = async (brand: string, messageId: string, lang: string) => run(brand, () => translateMessage(brand, messageId, lang), { write: false, revalidate: false });
 export const summarizeAction = async (brand: string, ticketId: string) => run(brand, () => summarizeTicket(brand, ticketId), { write: false, revalidate: false });
+
+// ---------------------------------------------------------------- LinkedIn people (tagging in replies)
+
+/** People to tag in a LinkedIn reply, by name, notes or tags. */
+export async function searchLinkedInPeopleAction(brand: string, q: string): Promise<ActionResult<{ urn: string; name: string; notes: string; tags: string[] }[]>> {
+  return run(brand, async () => {
+    const { listPeople } = await import("@/lib/cx/inbox/linkedin-people");
+    return (await listPeople(brand, q.slice(0, 60), 8)).filter((p) => p.name).map(({ urn, name, notes, tags }) => ({ urn, name, notes, tags }));
+  }, { write: false, revalidate: false });
+}
+
+/** AI: a warm comment for a LinkedIn post that tags relevant PU people from the directory. */
+export async function suggestLinkedInTagsAction(brand: string, ticketId: string): Promise<ActionResult<{ comment: string; mentions: { name: string; urn: string }[]; reasons: { urn: string; why: string }[] }>> {
+  return run(brand, async () => {
+    if (!aiConfigured()) throw new AppError("Connect an AI key (Gemini or Sarvam) to suggest people to tag.");
+    const { suggestLinkedInTags } = await import("@/lib/cx/inbox/linkedin-suggest");
+    return suggestLinkedInTags(brand, ticketId);
+  }, { write: false, revalidate: false });
+}
+
+/** The team's notes, tags and (when LinkedIn never gave one) name for a LinkedIn person. */
+export async function saveLinkedInPersonAction(brand: string, urn: string, input: { name?: string; notes?: string; tags?: string[] | string }): Promise<ActionResult<null>> {
+  return run(brand, async () => {
+    const { savePerson } = await import("@/lib/cx/inbox/linkedin-people");
+    await savePerson(brand, urn, input);
+    revalidatePath("/cx/settings/linkedin-people");
+    return null;
+  });
+}

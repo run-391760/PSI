@@ -153,6 +153,22 @@ CREATE TABLE IF NOT EXISTS cx_inbox_message_meta (
 );
 ALTER TABLE cx_inbox_message_meta ADD COLUMN IF NOT EXISTS moderation text;
 ALTER TABLE cx_inbox_message_meta ADD COLUMN IF NOT EXISTS edited_at timestamptz;
+-- LinkedIn mention / hashtag spans of a message's text, so it shows the way LinkedIn does.
+ALTER TABLE cx_inbox_message_meta ADD COLUMN IF NOT EXISTS rich jsonb;
+
+-- People seen in LinkedIn content about the brand (tagged in posts, or authors of posts/comments), so authors
+-- show a name and replies can tag them. Names come from the content itself; notes and tags are the team's own.
+CREATE TABLE IF NOT EXISTS cx_linkedin_people (
+  project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  urn text NOT NULL,
+  name text NOT NULL DEFAULT '',
+  notes text NOT NULL DEFAULT '',
+  tags jsonb NOT NULL DEFAULT '[]',
+  seen integer NOT NULL DEFAULT 0,
+  first_seen_at timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, urn)
+);
 
 CREATE TABLE IF NOT EXISTS cx_inbox_translations (
   message_id text NOT NULL REFERENCES cx_messages(id) ON DELETE CASCADE,

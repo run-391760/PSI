@@ -1,10 +1,10 @@
 "use client";
 
-import { BookOpen, Braces, CornerDownRight, Languages, Link2, Lock, MessageSquareText, Mic, MicOff, Send, Sparkles, SpellCheck, StickyNote, X } from "lucide-react";
+import { AtSign, BookOpen, Braces, CornerDownRight, Languages, Link2, Lock, MessageSquareText, Mic, MicOff, Send, Sparkles, SpellCheck, StickyNote, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { aiRewriteAction, cannedUsedAction, replyAction } from "@/app/(app)/cx/inbox/actions";
+import { aiRewriteAction, cannedUsedAction, replyAction, searchLinkedInPeopleAction, suggestLinkedInTagsAction } from "@/app/(app)/cx/inbox/actions";
 import { groundedReplyAction } from "@/app/(app)/cx/ask/actions";
 import type { KbHit } from "@/lib/cx/insights/kb";
 import { Button } from "@/components/ui/button";
@@ -77,6 +77,32 @@ export function Composer(p: ComposerProps) {
   // Private replies (DM to the commenter) exist for Facebook/Instagram comments only.
   const privateOk = /^(fbc|igc):/.test(threadKey) || /^igm:[^:]+:.+/.test(threadKey);
   const [privateReply, setPrivateReply] = useState(false);
+  // LinkedIn public replies: tag people from the brand's LinkedIn people ("@" picker or AI suggestion).
+  const linkedinTagging = t.channel_kind === "linkedin" && /^(lic|lip)\|/.test(threadKey);
+  const [tagged, setTagged] = useState<{ name: string; urn: string }[]>([]);
+  const [liQuery, setLiQuery] = useState<{ q: string; start: number } | null>(null);
+  const [liPeople, setLiPeople] = useState<{ urn: string; name: string; notes: string; tags: string[] }[]>([]);
+  useEffect(() => {
+    if (!liQuery) return setLiPeople([]);
+    const h = setTimeout(async () => { const r = await searchLinkedInPeopleAction(brand.id, liQuery.q); if (r.ok) setLiPeople(r.data); }, 180);
+    return () => clearTimeout(h);
+  }, [liQuery, brand.id]);
+  const pickPerson = (person: { urn: string; name: string }) => {
+    if (!liQuery) return;
+    const end = liQuery.start + 1 + liQuery.q.length;
+    setText(`${text.slice(0, liQuery.start)}@${person.name} ${text.slice(end)}`);
+    setTagged((x) => (x.some((y) => y.urn === person.urn) ? x : [...x, person]));
+    setLiQuery(null);
+    requestAnimationFrame(() => taRef.current?.focus());
+  };
+  const suggestTags = async () => {
+    setBusy("tags"); setError(null); setNotice(null);
+    const r = await suggestLinkedInTagsAction(brand.id, t.id);
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    setText(r.data.comment); setTagged(r.data.mentions); setMode("reply");
+    if (!r.data.mentions.length) setNotice("No one in LinkedIn People fits this post closely, so the draft tags nobody.");
+  };
   const [speechOk, setSpeechOk] = useState(false);
   useEffect(() => { const w = window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }; setSpeechOk(!!(w.SpeechRecognition || w.webkitSpeechRecognition)); }, []);
   useEffect(() => { if (p.replyTo) setMode("reply"); }, [p.replyTo]);
@@ -105,12 +131,14 @@ export function Composer(p: ComposerProps) {
     if ((!text.trim() && !uploads.files.length) || busy || p.disabled || uploads.busy) return;
     if (needStatus) return setError("Choose the status to send with this reply.");
     setBusy("send"); setError(null); setNotice(null);
-    const r = await replyAction(brand.id, t.id, { body: text, note: mode === "note", status: mode === "reply" ? status || null : null, attachmentIds: uploads.ids, replyToId: mode === "reply" ? p.replyTo?.id ?? null : null, signature: isEmail && p.hasSignature ? signature : false, privateReply: mode === "reply" && privateOk && privateReply });
+    // Only people still written as "@Name" in the final text are tagged.
+    const mentions = linkedinTagging && mode === "reply" ? tagged.filter((x) => text.includes(`@${x.name}`)) : [];
+    const r = await replyAction(brand.id, t.id, { mentions, body: text, note: mode === "note", status: mode === "reply" ? status || null : null, attachmentIds: uploads.ids, replyToId: mode === "reply" ? p.replyTo?.id ?? null : null, signature: isEmail && p.hasSignature ? signature : false, privateReply: mode === "reply" && privateOk && privateReply });
     setBusy(null);
     if (!r.ok) return setError(r.error);
     if (r.data.delivery === "failed") setError(`Not delivered: ${r.data.note}`);
     else if (r.data.note) setNotice(r.data.note);
-    setText(""); setStatus(""); setPrivateReply(false); uploads.clear(); p.onClearReplyTo();
+    setText(""); setStatus(""); setPrivateReply(false); setTagged([]); uploads.clear(); p.onClearReplyTo();
     router.refresh();
   };
   const ai = async (kind: "grammar" | "translate" | "suggest", lang?: string) => {
@@ -171,6 +199,11 @@ export function Composer(p: ComposerProps) {
               </div>
             )}
           </Menu>
+          {linkedinTagging && mode === "reply" && p.ai && (
+            <button type="button" onClick={suggestTags} disabled={!!busy} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3 disabled:opacity-60" title="Draft a comment that appreciates the post and tags relevant PU people from LinkedIn People">
+              <AtSign className="h-3.5 w-3.5" />{busy === "tags" ? "Suggesting…" : "Suggest people to tag"}
+            </button>
+          )}
           <CannedPicker canned={p.canned} brand={brand.id} onPick={(c) => { setText((x) => (x ? `${x}\n\n` : "") + fillTemplate(c.body, vars)); cannedUsedAction(brand.id, c.id); }} />
           <button type="button" onClick={async () => { setBusy("kb"); const g = await groundedReplyAction(brand.id, t.id); setBusy(null); if (g.ok) setSources(g.data.sources); else setError(g.error); }} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3" title="Knowledge base articles related to this ticket"><BookOpen className="h-3.5 w-3.5" /><span className="hidden md:inline">{busy === "kb" ? "Searching…" : "KB"}</span></button>
           {speechOk && <button type="button" onClick={dictate} className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] hover:bg-surface-3", listening ? "bg-critical-soft text-critical-ink" : "text-text-2")} title={listening ? "Stop dictation" : "Dictate (speech to text)"}>{listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}<span className="hidden md:inline">{listening ? "Stop" : "Dictate"}</span></button>}
@@ -190,6 +223,17 @@ export function Composer(p: ComposerProps) {
           )}
         </div>
       </div>
+      {linkedinTagging && mode === "reply" && tagged.some((x) => text.includes(`@${x.name}`)) && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[12px] text-text-3">
+          <span>Tagging on LinkedIn:</span>
+          {tagged.filter((x) => text.includes(`@${x.name}`)).map((x) => (
+            <span key={x.urn} className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 font-medium text-link">
+              {x.name}
+              <button type="button" onClick={() => { setText((v) => v.replace(`@${x.name}`, x.name)); setTagged((v) => v.filter((y) => y.urn !== x.urn)); }} aria-label={`Don't tag ${x.name}`} className="rounded-full hover:bg-surface-3"><X className="h-3 w-3" /></button>
+            </span>
+          ))}
+        </div>
+      )}
       {p.replyTo && mode === "reply" && (
         <div className="mb-2 flex items-center gap-1.5 rounded-md bg-surface-2 px-2.5 py-1.5 text-[12px] text-text-2">
           <CornerDownRight className="h-3.5 w-3.5 shrink-0" /><span className="min-w-0 flex-1 truncate">Replying to {p.replyTo.author_name || "the customer"}’s {isEmail ? "email" : "comment"} of {dateTimeLabel(p.replyTo.created_at)}: “{p.replyTo.body.slice(0, 80)}”</span>
@@ -223,6 +267,9 @@ export function Composer(p: ComposerProps) {
             const pos = e.target.selectionStart ?? e.target.value.length;
             const m = mode === "note" ? /(^|\s)@([\w.-]{0,30})$/.exec(e.target.value.slice(0, pos)) : null;
             setMention(m ? { q: m[2], start: pos - m[2].length - 1 } : null);
+            // LinkedIn names have spaces: "@Riya Sh" keeps searching until a name is picked.
+            const li = linkedinTagging && mode === "reply" ? /(^|\s)@([\p{L}][\p{L} .'-]{0,38})?$/u.exec(e.target.value.slice(0, pos)) : null;
+            setLiQuery(li ? { q: li[2] ?? "", start: pos - (li[2] ?? "").length - 1 } : null);
           }}
           onPaste={(e) => {
             const files = [...e.clipboardData.files];
@@ -230,7 +277,8 @@ export function Composer(p: ComposerProps) {
           }}
           onKeyDown={(e) => {
             if (mention && mentionList.length && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); pickMention(mentionList[0]); return; }
-            if (e.key === "Escape") setMention(null);
+            if (liQuery && liPeople.length && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); pickPerson(liPeople[0]); return; }
+            if (e.key === "Escape") { setMention(null); setLiQuery(null); }
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
             if (e.metaKey || e.ctrlKey || (prefs.enterToSend && !e.shiftKey)) { e.preventDefault(); send(); }
           }}
@@ -239,6 +287,18 @@ export function Composer(p: ComposerProps) {
           className={cn("text-[13.5px]", mode === "note" && "bg-warning-soft/40")}
           aria-label={mode === "note" ? "Internal note" : "Reply"}
         />
+        {liQuery && liPeople.length > 0 && (
+          <ul className="absolute bottom-full left-2 z-20 mb-1 w-80 rounded-md border border-border bg-surface p-1 shadow-card" role="listbox" aria-label="Tag a person on LinkedIn">
+            {liPeople.map((x) => (
+              <li key={x.urn}>
+                <button type="button" onMouseDown={(e) => { e.preventDefault(); pickPerson(x); }} className="block w-full rounded px-2 py-1 text-left hover:bg-surface-3">
+                  <span className="block text-[12.5px] font-medium text-text">{x.name}</span>
+                  {(x.notes || x.tags.length > 0) && <span className="block truncate text-[11.5px] text-text-3">{[x.tags.join(", "), x.notes].filter(Boolean).join(" · ")}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {mention && mentionList.length > 0 && (
           <ul className="absolute bottom-full left-2 z-20 mb-1 w-64 rounded-md border border-border bg-surface p-1 shadow-card" role="listbox" aria-label="Mention a teammate">
             {mentionList.map((a) => (

@@ -9,6 +9,8 @@ export type InboundSocial = {
   attachments: { type: string; url?: string; id?: string }[];
   /** Public conversations (comments, mentions, tags): one ticket per thread instead of one per sender. */
   thread?: { key: string; label: string; link?: string | null; /** Instagram media id: its permalink is looked up when stored. */ mediaId?: string | null };
+  /** LinkedIn mention / hashtag spans of `text` (stored with the message so it shows the way LinkedIn does). */
+  rich?: import("./linkedin-text").LinkedInSpan[];
 };
 
 /**

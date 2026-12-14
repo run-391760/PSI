@@ -66,6 +66,17 @@ async function instagramPermalink(ch: { project_id: string; config: Obj | null; 
   }
 }
 
+/** Keep a message's LinkedIn mention / hashtag spans next to it (found by its external id). */
+async function saveRich(projectId: string, m: InboundSocial) {
+  if (!m.rich?.length || !m.messageId) return;
+  await query(
+    `INSERT INTO cx_inbox_message_meta(message_id, rich)
+       SELECT mm.id, $3::jsonb FROM cx_messages mm JOIN cx_tickets t ON t.id=mm.ticket_id WHERE t.project_id=$1 AND mm.external_id=$2
+     ON CONFLICT(message_id) DO UPDATE SET rich=$3::jsonb`,
+    [projectId, m.messageId, JSON.stringify(m.rich)],
+  );
+}
+
 export async function storeSocial(items: InboundSocial[]) {
   let stored = 0;
   for (const m of items) {
@@ -79,6 +90,7 @@ export async function storeSocial(items: InboundSocial[]) {
       // Instagram comment events carry only the media id: look up the post's link so staff can open it.
       if (m.platform === "instagram" && !m.thread.link && m.thread.mediaId) m.thread.link = await instagramPermalink(ch, m.thread.mediaId);
       await storeThreaded(ch, { ...m, thread: m.thread });
+      await saveRich(ch.project_id, m);
       stored++;
       continue;
     }
@@ -94,6 +106,7 @@ export async function storeSocial(items: InboundSocial[]) {
         contact: { name: m.senderName || null, phone: m.platform === "whatsapp" ? `+${m.senderId}` : null, handle: { kind: m.platform, id: m.senderId } },
         subject: m.text.split("\n")[0].slice(0, 90), body: m.text, attachments, externalId: m.messageId, authorName: m.senderName || m.senderId, createdAt: m.timestamp,
       });
+    await saveRich(ch.project_id, m);
     stored++;
   }
   return stored;

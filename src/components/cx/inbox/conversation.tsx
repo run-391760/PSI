@@ -15,6 +15,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { Dialog, Menu } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
+import { mentionHref, type LinkedInSpan } from "@/lib/cx/inbox/linkedin-text";
 import { crmLabel, linkSegments, sentReplyActions, SETTABLE_STATUSES, type CrmStatus } from "@/lib/cx/inbox/model";
 import type { Attachment, MessageRow, TicketDetail } from "@/lib/cx/inbox/store";
 import { publicLink } from "@/lib/cx/inbox/links";
@@ -468,8 +469,31 @@ export function Conversation(props: Props) {
 
 // ---------------------------------------------------------------- messages
 
-function Body({ text }: { text: string }) {
+function Links({ text }: { text: string }) {
   return <>{linkSegments(text).map((s, i) => (s.href ? <a key={i} href={s.href} target="_blank" rel="noreferrer noopener" className="text-link underline">{s.text}</a> : <span key={i}>{s.text}</span>))}</>;
+}
+
+/**
+ * Message text with LinkedIn's highlights: tagged people and organizations in bold link colour (pages open on
+ * LinkedIn), hashtags linking to LinkedIn's hashtag feed — the way LinkedIn itself shows them.
+ */
+function Body({ text, rich }: { text: string; rich?: LinkedInSpan[] | null }) {
+  const spans = (rich ?? []).filter((s) => s.start >= 0 && s.start + s.length <= text.length).sort((a, b) => a.start - b.start);
+  if (!spans.length) return <Links text={text} />;
+  const out: React.ReactNode[] = [];
+  let at = 0;
+  spans.forEach((s, i) => {
+    if (s.start < at) return;
+    if (s.start > at) out.push(<Links key={`t${i}`} text={text.slice(at, s.start)} />);
+    const label = text.slice(s.start, s.start + s.length);
+    const href = s.kind === "hashtag" ? `https://www.linkedin.com/feed/hashtag/${encodeURIComponent(s.tag.toLowerCase())}/` : mentionHref(s.urn);
+    out.push(href
+      ? <a key={`s${i}`} href={href} target="_blank" rel="noreferrer noopener" className="font-semibold text-link hover:underline">{label}</a>
+      : <span key={`s${i}`} className="font-semibold text-link" title={s.kind === "mention" ? s.urn : undefined}>{label}</span>);
+    at = s.start + s.length;
+  });
+  if (at < text.length) out.push(<Links key="end" text={text.slice(at)} />);
+  return <>{out}</>;
 }
 
 type ManageReply = { edit: boolean; delete: boolean; net: string; run: (action: "edit" | "delete", text?: string) => Promise<boolean> };
@@ -536,7 +560,7 @@ function Message({ m, sourceUrl, align, brand, ai, lang, collapsible, defaultOpe
             </div>
           </div>
         ) : (
-          <div className={cn("text-[13.5px] break-words whitespace-pre-wrap text-text [overflow-wrap:anywhere]", m.moderation === "deleted" && m.direction === "out" && "text-text-3 line-through")}>{m.body ? <Body text={m.body} /> : <span className="text-text-3 italic">(no text)</span>}</div>
+          <div className={cn("text-[13.5px] break-words whitespace-pre-wrap text-text [overflow-wrap:anywhere]", m.moderation === "deleted" && m.direction === "out" && "text-text-3 line-through")}>{m.body ? <Body text={m.body} rich={m.rich} /> : <span className="text-text-3 italic">(no text)</span>}</div>
         )}
         {tr && <div className="mt-1.5 border-t border-border pt-1.5 text-[13px] whitespace-pre-wrap text-text-2"><span className="text-[11px] text-text-3 uppercase">{lang}</span><br />{tr}</div>}
         {mentionNames.length > 0 && <div className="mt-1 text-[11.5px] text-text-3">Notified: {mentionNames.join(", ")}</div>}

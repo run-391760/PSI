@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { AppError } from "@/lib/domain";
+import { commentSpans, hasLittleMarkup, parseLittleText, type LinkedInRich } from "./linkedin-text";
 import { isLinkedInVersionError, linkedInVersion, linkedInVersionCandidates, rememberLinkedInVersion } from "@/lib/cx/linkedin-version";
 import { pickInboxToken } from "@/lib/cx/providers";
 import { decryptSecret } from "@/lib/secrets";
@@ -98,6 +99,12 @@ export async function tokenFor(ch: LiChannel) {
 }
 
 const text = (c: Obj) => String(c.message?.text ?? c.commentary ?? "").trim() || "[no text]";
+/** Clean text and mention / hashtag spans: posts use little text, comments plain text plus attributes. */
+export function richOf(c: Obj): LinkedInRich {
+  const raw = text(c);
+  if (c.commentary != null || hasLittleMarkup(raw)) return parseLittleText(raw);
+  return { text: raw, spans: commentSpans(raw, c.message?.attributes) };
+}
 const media = (c: Obj) => ((c.content ?? []) as Obj[]).map((x) => ({ type: "image", url: x.url ?? x.entity?.image ?? undefined })).filter((x) => x.url);
 const author = (urn: string) => (urn.startsWith("urn:li:organization:") ? "LinkedIn page" : "LinkedIn member");
 
@@ -131,8 +138,9 @@ export function mapComment(orgUrn: string, postUrn: string, c: Obj, postLink: st
   const actor = String(c.actor ?? c.created?.actor ?? "");
   if (!urn || actor === orgUrn) return null;
   const root = String(c.parentComment ?? urn);
+  const r = richOf(c);
   return {
-    platform: "linkedin", accountId: orgUrn, senderId: actor, senderName: author(actor), messageId: urn, text: text(c),
+    platform: "linkedin", accountId: orgUrn, senderId: actor, senderName: author(actor), messageId: urn, text: r.text, rich: r.spans,
     timestamp: new Date(Number(c.created?.time) || Date.now()).toISOString(), attachments: media(c),
     thread: { key: `lic|${postUrn}|${root}`, label: "Comment on your LinkedIn post", link: postLink },
   };
@@ -174,6 +182,8 @@ export async function pollLinkedIn(projectId: string, force = false) {
   const { storeSocial } = await import("./social");
   const chans = await query<LiChannel>("SELECT id,project_id,config,secret_enc FROM cx_channels WHERE project_id=$1 AND kind='linkedin' AND status<>'paused'", [projectId]);
   let stored = 0;
+  // Messages saved before LinkedIn text was parsed, and names learned since (cheap when nothing is left).
+  if (chans.length) await import("./linkedin-people").then((p) => p.fixLinkedInBacklog(projectId)).catch((e) => console.error("[cx] linkedin backlog", e));
   for (const ch of chans) {
     const last = ch.config.liCheckedAt ? Date.parse(ch.config.liCheckedAt) : 0;
     if (!force && Date.now() - last < 5 * 60_000) continue;
@@ -249,7 +259,7 @@ export async function pollLinkedIn(projectId: string, force = false) {
           }
         }
         items.push(p
-          ? { platform: "linkedin", accountId: orgUrn, senderId: String(p.author ?? ""), senderName: author(String(p.author ?? "")), messageId: postUrn, text: text(p),
+          ? { platform: "linkedin", accountId: orgUrn, senderId: String(p.author ?? ""), senderName: author(String(p.author ?? "")), messageId: postUrn, ...(({ text, spans }) => ({ text, rich: spans }))(richOf(p)),
               timestamp: new Date(Number(p.publishedAt ?? p.createdAt ?? n.lastModifiedAt) || Date.now()).toISOString(), attachments: [],
               thread: { key: `lip|${postUrn}`, label, link: postLink(postUrn) } }
           : { platform: "linkedin", accountId: orgUrn, senderId: "", senderName: "LinkedIn member", messageId: postUrn, text: "[A LinkedIn post mentioned your page. Open it on LinkedIn to read it.]",
@@ -259,6 +269,11 @@ export async function pollLinkedIn(projectId: string, force = false) {
       fail("mentions", e);
     }
     items.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    // Everyone tagged in this content joins the brand's LinkedIn people; authors get their name when known.
+    const { learnPeople, namesFor } = await import("./linkedin-people");
+    await learnPeople(projectId, items.flatMap((i) => i.rich ?? []), items.map((i) => i.senderId)).catch((e) => console.error("[cx] linkedin people", e));
+    const names = await namesFor(projectId, items.map((i) => i.senderId)).catch(() => new Map<string, string>());
+    for (const i of items) if (names.get(i.senderId)) i.senderName = names.get(i.senderId)!;
     stored += await storeSocial(items);
     await setChannelResult(ch.id, errors.length ? `LinkedIn ${errors.join("; ")}`.slice(0, 600) : null, { liCheckedAt: new Date().toISOString(), ...(errors.length ? {} : { liSyncedAt: startedAt }) });
   }
@@ -266,7 +281,7 @@ export async function pollLinkedIn(projectId: string, force = false) {
 }
 
 /** Reply as the organization: under the root comment of a comment thread, or as a comment on a mention post. */
-export async function sendLinkedInReply(projectId: string, channelId: string | null, threadKey: string | null, body: string) {
+export async function sendLinkedInReply(projectId: string, channelId: string | null, threadKey: string | null, body: string, attributes: { start: number; length: number; value: Record<string, unknown> }[] = []) {
   const thread = parseLinkedInThread(threadKey);
   if (!thread) throw new AppError("This LinkedIn ticket has no post to reply to.");
   const [ch] = channelId ? await query<LiChannel>("SELECT id,project_id,config,secret_enc FROM cx_channels WHERE id=$1 AND project_id=$2", [channelId, projectId]) : [];
@@ -276,7 +291,7 @@ export async function sendLinkedInReply(projectId: string, channelId: string | n
   const target = thread.kind === "lic" ? thread.commentUrn : thread.postUrn;
   const r = await li(`socialActions/${encodeURIComponent(target)}/comments`, token, {
     method: "POST",
-    body: { actor, object: thread.postUrn, message: { text: body }, ...(thread.kind === "lic" ? { parentComment: thread.commentUrn } : {}) },
+    body: { actor, object: thread.postUrn, message: { text: body, ...(attributes.length ? { attributes } : {}) }, ...(thread.kind === "lic" ? { parentComment: thread.commentUrn } : {}) },
   });
   return String(r.json.commentUrn ?? r.id ?? "") || null;
 }
