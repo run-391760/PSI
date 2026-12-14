@@ -588,7 +588,7 @@ async function get(url: string, init: RequestInit = {}): Promise<Response> {
 const getJson = async (url: string, init?: RequestInit) => (await get(url, init)).json() as Promise<J>;
 
 let redditToken: { token: string; exp: number } | null = null;
-async function redditAuth() {
+export async function redditAuth() {
   if (redditToken && redditToken.exp > Date.now() + 60_000) return redditToken.token;
   const basic = Buffer.from(`${process.env.REDDIT_CLIENT_ID}:${process.env.REDDIT_CLIENT_SECRET}`).toString("base64");
   const d = await getJson("https://www.reddit.com/api/v1/access_token", {

@@ -48,7 +48,10 @@ export function SocialClient({ brand, profiles, keys, canEdit }: { brand: string
                       return (
                         <article key={p.id} className="min-w-0 rounded-md border border-border bg-surface p-3 shadow-card">
                           <div className="flex items-start gap-3 border-b border-border pb-3">
-                            <KAvatar name={p.name} src={p.avatar} />
+                            <span className="relative shrink-0" title={p.network}>
+                              <KAvatar name={p.name} src={p.avatar} className="h-10 w-10" />
+                              <NetworkIcon kind={p.network} className="absolute -right-1.5 -bottom-1.5 h-[18px] w-[18px] rounded-full p-[3px] ring-2 ring-[var(--surface)]" />
+                            </span>
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-[13.5px] font-semibold text-text" title={p.name}>{p.name}</div>
                               <a href={p.url} target="_blank" rel="noreferrer" className="inline-flex max-w-full items-center gap-1 truncate text-[12.5px] text-link hover:underline">{p.handle}<ExternalLink className="h-3 w-3 shrink-0" /></a>

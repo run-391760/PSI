@@ -90,7 +90,7 @@ export function linkedInError(status: number, message: string) {
 
 type LiChannel = { id: string; project_id: string; config: Obj; secret_enc: string | null };
 /** The channel's own token, else the brand's Publishing LinkedIn connection for the same organization, else LINKEDIN_ACCESS_TOKEN. */
-async function tokenFor(ch: LiChannel) {
+export async function tokenFor(ch: LiChannel) {
   const own = channelSecret(ch);
   const orgUrn = String(ch.config.accountId ?? "");
   const [acc] = !own && orgUrn ? await query<{ external_id: string; token_enc: string | null }>("SELECT external_id, token_enc FROM cx_pub_accounts WHERE project_id=$1 AND kind='linkedin' AND external_id=$2", [ch.project_id, orgUrn]) : [];

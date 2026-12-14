@@ -68,6 +68,9 @@ export async function saveSocialProfile(projectId: string, actor: { id: string; 
   if (input.id) {
     const r = await query("UPDATE cx_settings_social_profiles SET network=$3,handle=$4,url=$5,name=$6,relation=$7,color=$8,external_id=CASE WHEN handle=$4 THEN external_id ELSE '' END WHERE id=$1 AND project_id=$2 RETURNING id", [input.id, projectId, input.network, h.handle, h.url, name, relation, color]);
     if (!r.length) throw new AppError("Profile not found.", 404);
+    // An edited handle may be a different account: look its photo up again now.
+    await query("UPDATE cx_settings_social_profiles SET avatar_at=NULL WHERE id=$1", [input.id]).catch(() => {});
+    await import("@/lib/cx/avatars").then((a) => a.refreshSocialProfileAvatars(projectId, input.id)).catch(() => {});
     return input.id;
   }
   const [{ n }] = await query<{ n: number }>("SELECT count(*)::int n FROM cx_settings_social_profiles WHERE project_id=$1", [projectId]);
@@ -75,6 +78,8 @@ export async function saveSocialProfile(projectId: string, actor: { id: string; 
   const id = randomUUID();
   await query("INSERT INTO cx_settings_social_profiles(id,project_id,network,handle,url,name,relation,color,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)", [id, projectId, input.network, h.handle, h.url, name, relation, color, actor.id]);
   await audit(projectId, actor, "profile.track", `${net.name}: ${h.handle}`);
+  // The profile's photo right away (cosmetic: never fails the save).
+  await import("@/lib/cx/avatars").then((a) => a.refreshSocialProfileAvatars(projectId, id)).catch(() => {});
   return id;
 }
 
@@ -113,29 +118,9 @@ export async function fetchSocialProfile(projectId: string, id: string) {
 }
 
 /** Called by the listening fetch job: every active, fetchable profile of the brand. */
-/**
- * LinkedIn pages carry no free public feed, so they never reach the fetch loop below and would show as
- * initials forever. Their logo is resolved separately, and only for profiles that have none: the URL
- * LinkedIn returns is a time-limited CDN link, so this refreshes it when the stored one is empty and
- * leaves a working one alone.
- */
-async function refreshLinkedInAvatars(projectId: string) {
-  const token = process.env.LINKEDIN_ACCESS_TOKEN?.trim();
-  if (!token) return;
-  const rows = await query<{ id: string; external_id: string; handle: string }>(
-    "SELECT id, external_id, handle FROM cx_settings_social_profiles WHERE project_id=$1 AND network='linkedin' AND active AND avatar_url=''",
-    [projectId],
-  );
-  if (!rows.length) return;
-  const { organizationLogo } = await import("@/lib/cx/inbox/linkedin");
-  for (const r of rows) {
-    const url = await organizationLogo(r.external_id || r.handle, token);
-    if (url) await query("UPDATE cx_settings_social_profiles SET avatar_url=$2 WHERE id=$1", [r.id, url]);
-  }
-}
-
 export async function ingestSocialProfiles(projectId: string) {
-  await refreshLinkedInAvatars(projectId).catch(() => {}); // cosmetic: never fails the run
+  // Profile photos for every network (cosmetic: never fails the run).
+  await import("@/lib/cx/avatars").then((a) => a.refreshSocialProfileAvatars(projectId)).catch(() => {});
   const list = (await listSocialProfiles(projectId)).filter((p) => p.active && p.fetchable);
   let inserted = 0;
   for (const p of list) {

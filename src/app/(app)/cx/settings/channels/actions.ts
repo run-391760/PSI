@@ -103,15 +103,12 @@ export async function saveChannelAction(brand: string, kind: "livechat" | "webfo
       const { setChannelResult } = await import("@/lib/cx/inbox/channels");
       await subscribePage(String(clean.accountId), secret).then(() => setChannelResult(id!, null), (e) => setChannelResult(id!, `Webhook subscription: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300)));
     }
-    if (kind === "instagram" && secret) {
-      // Cache the Instagram profile photo for the card (IG has no public-by-id picture URL). Best-effort.
-      try {
-        const { graph } = await import("@/lib/cx/inbox/social");
-        const r = await graph(`${String(clean.accountId)}?fields=profile_picture_url`, secret);
-        if (typeof r.profile_picture_url === "string" && r.profile_picture_url) await updateChannel(brand, id, { config: { avatar: r.profile_picture_url } });
-      } catch {
-        /* leave the initials avatar */
-      }
+    if (kind === "instagram" || kind === "linkedin" || kind === "whatsapp") {
+      // The profile's own photo for its card right away (Instagram photo, LinkedIn page logo, WhatsApp business
+      // photo); the inbox chain keeps it fresh. Cosmetic: never fails the save.
+      const { query } = await import("@/lib/db");
+      await query("UPDATE cx_channels SET config = config - 'avatarAt' WHERE id=$1", [id]).catch(() => {});
+      await import("@/lib/cx/avatars").then((a) => a.refreshChannelAvatars(brand, id!)).catch(() => {});
     }
     done();
     return { ok: true, data: id };

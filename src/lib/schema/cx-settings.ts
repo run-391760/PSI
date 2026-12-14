@@ -67,6 +67,8 @@ export const cxSettingsSchema = [
     ["external_id", "text NOT NULL DEFAULT ''"],
     // The network's own picture for this profile, resolved from its API; empty falls back to initials.
     ["avatar_url", "text NOT NULL DEFAULT ''"],
+    // When the photo was last looked up (CDN links expire, so it is refreshed every few days).
+    ["avatar_at", "timestamptz"],
     ["posts", "integer NOT NULL DEFAULT 0"],
     ["last_fetched_at", "timestamptz"],
     ["last_error", "text"],
