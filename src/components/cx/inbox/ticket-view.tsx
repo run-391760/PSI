@@ -71,7 +71,7 @@ function showHandle(kind: string, v: string) {
 function ContactPanel({ detail, brand }: { detail: TicketDetail; brand: string }) {
   const t = detail.ticket as TicketDetail["ticket"] & { contact_phone?: string | null; contact_handles?: Record<string, string>; contact_tags?: string[]; contact_attributes?: Record<string, string> };
   // Visitor / session ids (live chat, web form) are not handles worth showing.
-  const handles = Object.entries(t.contact_handles ?? {}).filter(([, v]) => v && v.length <= 40 && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(v));
+  const handles = Object.entries(t.contact_handles ?? {}).filter(([, v]) => v && v.length <= 40 && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(v) && !/^urn:/i.test(v));
   const attrs = Object.entries(t.contact_attributes ?? {}).filter(([, v]) => v != null && String(v).trim()).slice(0, 12);
   const events = (detail.events ?? []).slice(-30).reverse();
   return (

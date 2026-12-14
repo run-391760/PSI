@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { AppError } from "@/lib/domain";
 import { hasLittleMarkup, parseLittleText, type LinkedInSpan } from "./linkedin-text";
 
 /**
@@ -7,7 +8,13 @@ import { hasLittleMarkup, parseLittleText, type LinkedInSpan } from "./linkedin-
  * LinkedIn's Profile API (approval-gated, and its data may not be stored). The team adds notes and tags
  * (e.g. "Won SIH 2025", "LeetCode 2400") so replies can tag the right people.
  */
-export type LinkedInPerson = { urn: string; name: string; notes: string; tags: string[]; seen: number; last_seen_at: string; kind: "person" | "organization" };
+export type LinkedInPerson = {
+  urn: string; name: string; notes: string; tags: string[]; seen: number; last_seen_at: string; kind: "person" | "organization";
+  /** Set by the team: LinkedIn gives apps no member photos or profile links (Profile API is partner-only). */
+  photo_url: string; profile_url: string;
+};
+/** What the composer needs to show and tag a person (hover card: photo, notes, where they were seen). */
+export type TagPerson = Pick<LinkedInPerson, "urn" | "name" | "notes" | "tags" | "photo_url" | "profile_url"> & { context: string[] };
 
 const kindOf = (urn: string): LinkedInPerson["kind"] => (/^urn:li:(organization|company):/.test(urn) ? "organization" : "person");
 
@@ -80,12 +87,65 @@ export async function fixLinkedInBacklog(projectId: string, limit = 200) {
 export async function listPeople(projectId: string, q = "", limit = 200): Promise<LinkedInPerson[]> {
   const term = q.trim().toLowerCase();
   const rows = await query<Omit<LinkedInPerson, "kind">>(
-    `SELECT urn, name, notes, tags, seen, last_seen_at FROM cx_linkedin_people
+    `SELECT urn, name, notes, tags, seen, last_seen_at, photo_url, profile_url FROM cx_linkedin_people
       WHERE project_id=$1 AND ($2='' OR lower(name) LIKE $3 OR lower(notes) LIKE $3 OR lower(tags::text) LIKE $3)
       ORDER BY (name='') , (notes='' AND tags='[]'::jsonb), seen DESC, last_seen_at DESC LIMIT $4`,
     [projectId, term, `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%`, limit],
   );
   return rows.map((r) => ({ ...r, tags: Array.isArray(r.tags) ? r.tags : [], last_seen_at: new Date(r.last_seen_at).toISOString(), kind: kindOf(r.urn) }));
+}
+
+/**
+ * Each person's LinkedIn context from posts and comments already in the inbox: text they wrote, and posts that
+ * tagged them (newest first, `perPerson` excerpts of up to 220 characters). This is the only LinkedIn content
+ * the platform reads about members; profiles themselves are not fetched or scraped (LinkedIn's terms forbid it).
+ */
+export async function peopleContext(projectId: string, urns: string[], perPerson = 2): Promise<Map<string, string[]>> {
+  const want = new Set(urns.filter(Boolean));
+  const out = new Map<string, string[]>();
+  if (!want.size) return out;
+  const rows = await query<{ body: string; rich: LinkedInSpan[] | null; author: string | null }>(
+    `SELECT m.body, mm.rich, c.handles->>'linkedin' AS author FROM cx_messages m
+       JOIN cx_tickets t ON t.id=m.ticket_id LEFT JOIN cx_contacts c ON c.id=t.contact_id
+       LEFT JOIN cx_inbox_message_meta mm ON mm.message_id=m.id
+      WHERE t.project_id=$1 AND t.channel_kind='linkedin' AND m.direction='in' AND m.created_at > now() - interval '365 days'
+      ORDER BY m.created_at DESC LIMIT 3000`,
+    [projectId],
+  );
+  const add = (urn: string, body: string, how: string) => {
+    if (!want.has(urn)) return;
+    const list = out.get(urn) ?? [];
+    if (list.length >= perPerson) return;
+    const text = body.replace(/\s+/g, " ").trim();
+    const ex = `${how}: “${text.length > 220 ? `${text.slice(0, 219)}…` : text}”`;
+    if (!list.includes(ex)) out.set(urn, [...list, ex]);
+  };
+  for (const r of rows) {
+    if (r.author) add(r.author, r.body, "Wrote");
+    for (const s of Array.isArray(r.rich) ? r.rich : []) if (s.kind === "mention" && s.urn !== r.author) add(s.urn, r.body, "Tagged in");
+  }
+  return out;
+}
+
+/** People to tag, with their context, for the composer's "@" search. */
+export async function tagPeople(projectId: string, q: string, limit = 8): Promise<TagPerson[]> {
+  const list = (await listPeople(projectId, q, limit)).filter((p) => p.name);
+  const ctx = await peopleContext(projectId, list.map((p) => p.urn), 1);
+  return list.map((p) => toTagPerson(p, ctx.get(p.urn) ?? []));
+}
+export const toTagPerson = (p: LinkedInPerson, context: string[]): TagPerson => ({ urn: p.urn, name: p.name, notes: p.notes, tags: p.tags, photo_url: p.photo_url, profile_url: p.profile_url, context });
+
+/** A team-entered link: an https LinkedIn profile, or an https image. Empty when blank; throws when not valid. Pure. */
+export function cleanLink(v: unknown, kind: "profile" | "photo"): string {
+  const s = String(v ?? "").trim();
+  if (!s) return "";
+  if (kind === "profile") {
+    const m = /^(?:https?:\/\/)?(?:[\w-]+\.)?linkedin\.com\/(in|company|school)\/([^/?#\s]+)\/?/i.exec(s);
+    if (!m) throw new AppError("Profile link must be a LinkedIn profile, like https://www.linkedin.com/in/name/");
+    return `https://www.linkedin.com/${m[1].toLowerCase()}/${m[2]}/`;
+  }
+  if (!/^https:\/\/\S+$/.test(s) || s.length > 2000) throw new AppError("Photo must be an https image link.");
+  return s;
 }
 
 /** Clean tags: trimmed, de-duplicated, at most 12 of 40 characters. Pure; fixture-tested. */
@@ -100,12 +160,13 @@ export function cleanTags(tags: unknown): string[] {
 }
 
 /** The team's own details on a person: a name (when LinkedIn content never gave one), notes and tags. */
-export async function savePerson(projectId: string, urn: string, input: { name?: string; notes?: string; tags?: unknown }) {
-  if (!/^urn:li:(person|organization|company):[\w-]+$/.test(urn)) throw new Error("Not a LinkedIn member or organization.");
+export async function savePerson(projectId: string, urn: string, input: { name?: string; notes?: string; tags?: unknown; photo_url?: string; profile_url?: string }) {
+  if (!/^urn:li:(person|organization|company):[\w-]+$/.test(urn)) throw new AppError("Not a LinkedIn member or organization.");
+  const photo = cleanLink(input.photo_url, "photo"), profile = cleanLink(input.profile_url, "profile");
   await query(
-    `INSERT INTO cx_linkedin_people(project_id, urn, name, notes, tags) VALUES($1,$2,$3,$4,$5::jsonb)
-     ON CONFLICT(project_id, urn) DO UPDATE SET name=CASE WHEN $3<>'' THEN $3 ELSE cx_linkedin_people.name END, notes=$4, tags=$5::jsonb`,
-    [projectId, urn, (input.name ?? "").trim().slice(0, 120), (input.notes ?? "").trim().slice(0, 1000), JSON.stringify(cleanTags(input.tags))],
+    `INSERT INTO cx_linkedin_people(project_id, urn, name, notes, tags, photo_url, profile_url) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7)
+     ON CONFLICT(project_id, urn) DO UPDATE SET name=CASE WHEN $3<>'' THEN $3 ELSE cx_linkedin_people.name END, notes=$4, tags=$5::jsonb, photo_url=$6, profile_url=$7`,
+    [projectId, urn, (input.name ?? "").trim().slice(0, 120), (input.notes ?? "").trim().slice(0, 1000), JSON.stringify(cleanTags(input.tags)), photo, profile],
   );
   // A name given by the team also fixes that person's existing tickets and contact.
   await fixLinkedInBacklog(projectId, 0).catch(() => {});

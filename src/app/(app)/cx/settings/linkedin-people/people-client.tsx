@@ -4,27 +4,27 @@ import { Pencil, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { saveLinkedInPersonAction } from "@/app/(app)/cx/inbox/actions";
-import { NetworkIcon } from "@/components/cx/network-icon";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/feedback";
 import { Field, Input, Textarea } from "@/components/ui/input";
 import type { LinkedInPerson } from "@/lib/cx/inbox/linkedin-people";
 import { mentionHref } from "@/lib/cx/inbox/linkedin-text";
-import { KAvatar, KDate } from "../_admin/k-ui";
+import { PersonAvatar } from "@/components/cx/inbox/person-card";
+import { KDate } from "../_admin/k-ui";
 
-export function PeopleClient({ brand, canEdit, q, people }: { brand: string; canEdit: boolean; q: string; people: LinkedInPerson[] }) {
+export function PeopleClient({ brand, canEdit, q, people, context }: { brand: string; canEdit: boolean; q: string; people: LinkedInPerson[]; context: Record<string, string[]> }) {
   const router = useRouter();
   const [query, setQuery] = useState(q);
   const [edit, setEdit] = useState<LinkedInPerson | null>(null);
-  const [form, setForm] = useState({ name: "", notes: "", tags: "" });
+  const [form, setForm] = useState({ name: "", notes: "", tags: "", photo_url: "", profile_url: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const open = (p: LinkedInPerson) => { setEdit(p); setForm({ name: p.name, notes: p.notes, tags: p.tags.join(", ") }); setError(null); };
+  const open = (p: LinkedInPerson) => { setEdit(p); setForm({ name: p.name, notes: p.notes, tags: p.tags.join(", "), photo_url: p.photo_url, profile_url: p.profile_url }); setError(null); };
   const save = async () => {
     if (!edit) return;
     setBusy(true);
-    const r = await saveLinkedInPersonAction(brand, edit.urn, { name: form.name, notes: form.notes, tags: form.tags });
+    const r = await saveLinkedInPersonAction(brand, edit.urn, form);
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setEdit(null);
@@ -52,18 +52,16 @@ export function PeopleClient({ brand, canEdit, q, people }: { brand: string; can
             return (
               <article key={p.urn} className="min-w-0 rounded-md border border-border bg-surface p-3 shadow-card">
                 <div className="flex items-start gap-3">
-                  <span className="relative shrink-0">
-                    <KAvatar name={p.name || "?"} className="h-10 w-10" />
-                    <NetworkIcon kind="linkedin" className="absolute -right-1.5 -bottom-1.5 h-[18px] w-[18px] rounded-full p-[3px] ring-2 ring-[var(--surface)]" />
-                  </span>
+                  <PersonAvatar p={p} size={40} badge />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[13.5px] font-semibold text-text" title={p.name}>
-                      {href ? <a href={href} target="_blank" rel="noreferrer" className="hover:underline">{p.name || "Unnamed"}</a> : p.name || <span className="text-text-3">Name not known yet</span>}
+                      {(p.profile_url || href) ? <a href={p.profile_url || href!} target="_blank" rel="noreferrer" className="hover:underline">{p.name || "Unnamed"}</a> : p.name || <span className="text-text-3">Name not known yet</span>}
                     </div>
                     <div className="text-[11.5px] text-text-3">{p.kind === "organization" ? "Page" : "Member"} · seen {p.seen}× · last <KDate iso={p.last_seen_at} time={false} /></div>
                   </div>
                   {canEdit && <button type="button" onClick={() => open(p)} className="rounded p-1 text-text-3 hover:bg-surface-3 hover:text-text" aria-label={`Edit ${p.name || "person"}`}><Pencil className="h-3.5 w-3.5" /></button>}
                 </div>
+                {context[p.urn]?.[0] && <p className="mt-2 line-clamp-2 text-[11.5px] leading-snug text-text-3">{context[p.urn][0]}</p>}
                 {(p.tags.length > 0 || p.notes) && (
                   <div className="mt-2 space-y-1.5 border-t border-border pt-2">
                     {p.tags.length > 0 && <div className="flex flex-wrap gap-1">{p.tags.map((t) => <span key={t} className="rounded-full bg-brand-soft px-2 py-0.5 text-[11.5px] font-medium text-link">{t}</span>)}</div>}
@@ -84,6 +82,15 @@ export function PeopleClient({ brand, canEdit, q, people }: { brand: string; can
             </Field>
             <Field label="Tags" htmlFor="lp-tags" hint="Comma separated, e.g. Hackathon winner, LeetCode, AWS, Placement 2026">
               <Input id="lp-tags" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} />
+            </Field>
+            <Field label="LinkedIn profile link" htmlFor="lp-profile" hint="Their public profile, e.g. https://www.linkedin.com/in/name/. Lets the team check they are tagging the right person.">
+              <Input id="lp-profile" value={form.profile_url} onChange={(e) => setForm({ ...form, profile_url: e.target.value })} placeholder="https://www.linkedin.com/in/…" />
+            </Field>
+            <Field label="Photo link" htmlFor="lp-photo" hint="Optional https image link. LinkedIn does not give apps member photos; on their profile, right-click the photo → Copy image address. LinkedIn photo links expire after some months.">
+              <div className="flex items-center gap-2">
+                <PersonAvatar key={form.photo_url} p={{ urn: edit.urn, name: form.name || edit.name, photo_url: form.photo_url }} size={36} />
+                <Input id="lp-photo" value={form.photo_url} onChange={(e) => setForm({ ...form, photo_url: e.target.value })} placeholder="https://…" />
+              </div>
             </Field>
             <Field label="Notes" htmlFor="lp-notes" hint="What they have done that could help other students, e.g. “Won SIH 2025 with a health-tech app; mentors juniors”.">
               <Textarea id="lp-notes" rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />

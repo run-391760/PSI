@@ -34,7 +34,7 @@ export function ContactsTable({ brand, rows, tags, filters }: { brand: string; r
           <Avatar name={r.name || r.email || "?"} className="h-7 w-7 text-[11px]" />
           <span className="min-w-0">
             <span className="block truncate font-medium text-link hover:underline">{r.name || "Unnamed"}</span>
-            <span className="block truncate text-[12px] text-text-3">{r.email ?? r.phone ?? Object.values(r.handles)[0] ?? ""}</span>
+            <span className="block truncate text-[12px] text-text-3">{r.email ?? r.phone ?? Object.values(r.handles).find((v) => !/^urn:/i.test(String(v))) ?? ""}</span>
           </span>
         </Link>
       ),

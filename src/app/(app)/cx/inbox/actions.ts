@@ -160,15 +160,15 @@ export const summarizeAction = async (brand: string, ticketId: string) => run(br
 // ---------------------------------------------------------------- LinkedIn people (tagging in replies)
 
 /** People to tag in a LinkedIn reply, by name, notes or tags. */
-export async function searchLinkedInPeopleAction(brand: string, q: string): Promise<ActionResult<{ urn: string; name: string; notes: string; tags: string[] }[]>> {
+export async function searchLinkedInPeopleAction(brand: string, q: string): Promise<ActionResult<import("@/lib/cx/inbox/linkedin-people").TagPerson[]>> {
   return run(brand, async () => {
-    const { listPeople } = await import("@/lib/cx/inbox/linkedin-people");
-    return (await listPeople(brand, q.slice(0, 60), 8)).filter((p) => p.name).map(({ urn, name, notes, tags }) => ({ urn, name, notes, tags }));
+    const { tagPeople } = await import("@/lib/cx/inbox/linkedin-people");
+    return tagPeople(brand, q.slice(0, 60), 8);
   }, { write: false, revalidate: false });
 }
 
 /** AI: a warm comment for a LinkedIn post that tags relevant PU people from the directory. */
-export async function suggestLinkedInTagsAction(brand: string, ticketId: string): Promise<ActionResult<{ comment: string; mentions: { name: string; urn: string }[]; reasons: { urn: string; why: string }[] }>> {
+export async function suggestLinkedInTagsAction(brand: string, ticketId: string): Promise<ActionResult<{ comment: string; mentions: import("@/lib/cx/inbox/linkedin-people").TagPerson[]; reasons: { urn: string; why: string }[] }>> {
   return run(brand, async () => {
     if (!aiConfigured()) throw new AppError("Connect an AI key (Gemini or Sarvam) to suggest people to tag.");
     const { suggestLinkedInTags } = await import("@/lib/cx/inbox/linkedin-suggest");
@@ -177,7 +177,7 @@ export async function suggestLinkedInTagsAction(brand: string, ticketId: string)
 }
 
 /** The team's notes, tags and (when LinkedIn never gave one) name for a LinkedIn person. */
-export async function saveLinkedInPersonAction(brand: string, urn: string, input: { name?: string; notes?: string; tags?: string[] | string }): Promise<ActionResult<null>> {
+export async function saveLinkedInPersonAction(brand: string, urn: string, input: { name?: string; notes?: string; tags?: string[] | string; photo_url?: string; profile_url?: string }): Promise<ActionResult<null>> {
   return run(brand, async () => {
     const { savePerson } = await import("@/lib/cx/inbox/linkedin-people");
     await savePerson(brand, urn, input);

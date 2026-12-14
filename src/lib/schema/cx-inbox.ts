@@ -169,6 +169,8 @@ CREATE TABLE IF NOT EXISTS cx_linkedin_people (
   last_seen_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (project_id, urn)
 );
+ALTER TABLE cx_linkedin_people ADD COLUMN IF NOT EXISTS photo_url text NOT NULL DEFAULT '';
+ALTER TABLE cx_linkedin_people ADD COLUMN IF NOT EXISTS profile_url text NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS cx_inbox_translations (
   message_id text NOT NULL REFERENCES cx_messages(id) ON DELETE CASCADE,

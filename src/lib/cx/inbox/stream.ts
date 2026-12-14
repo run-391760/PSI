@@ -204,6 +204,8 @@ export const isRealtime = (mediaType: string) => REALTIME.has(mediaType);
 
 const handleOf = (h: string | null | undefined, email?: string | null) => {
   const s = (h ?? "").trim();
+  // LinkedIn member ids (urn:li:person:…) are internal ids, not handles people recognise.
+  if (/^urn:/i.test(s)) return email ?? null;
   if (s) return s.startsWith("@") || /^www\./i.test(s) ? s : s.length < 32 && !/\s/.test(s) && !/^\d{6,}$/.test(s) ? `@${s}` : null;
   return email ?? null;
 };
