@@ -67,3 +67,13 @@ test("LinkedIn refusals say what to fix and keep LinkedIn's own message", () => 
   assert.match(li.linkedInError(426, "Requested version 202509 is not active"), /LINKEDIN_API_VERSION/);
   assert.equal(li.linkedInError(500, ""), "LinkedIn API error 500.");
 });
+
+test("LinkedIn URN path forms: fully encoded first, then LinkedIn's partly encoded and raw forms", () => {
+  assert.deepEqual(li.urnPathForms("urn:li:comment:(urn:li:activity:123,456)"), [
+    "urn%3Ali%3Acomment%3A%28urn%3Ali%3Aactivity%3A123%2C456%29",
+    "urn%3Ali%3Acomment%3A(urn%3Ali%3Aactivity%3A123%2C456)",
+    "urn:li:comment:(urn:li:activity:123,456)",
+  ]);
+  // A plain post URN has no brackets: the encoded and fully encoded forms are the same, so it is tried once.
+  assert.deepEqual(li.urnPathForms("urn:li:share:789"), ["urn%3Ali%3Ashare%3A789", "urn:li:share:789"]);
+});
