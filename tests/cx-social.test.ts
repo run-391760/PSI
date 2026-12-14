@@ -77,3 +77,10 @@ test("LinkedIn URN path forms: fully encoded first, then LinkedIn's partly encod
   // A plain post URN has no brackets: the encoded and fully encoded forms are the same, so it is tried once.
   assert.deepEqual(li.urnPathForms("urn:li:share:789"), ["urn%3Ali%3Ashare%3A789", "urn:li:share:789"]);
 });
+
+test("LinkedIn page mentions use the share URN (generatedActivity), not the activity URN the Posts API rejects", () => {
+  assert.equal(li.mentionPostUrn({ action: "SHARE_MENTION", generatedActivity: "urn:li:share:6441333333905633322", sourcePost: "urn:li:activity:7538331177619976192" }), "urn:li:share:6441333333905633322");
+  assert.equal(li.mentionPostUrn({ sourcePost: "urn:li:ugcPost:12", generatedActivity: "urn:li:activity:34" }), "urn:li:ugcPost:12");
+  assert.equal(li.mentionPostUrn({ sourcePost: "urn:li:activity:7538331177619976192" }), "urn:li:activity:7538331177619976192", "activity only: kept, so the mention is still recorded with its link");
+  assert.equal(li.mentionPostUrn({}), null);
+});

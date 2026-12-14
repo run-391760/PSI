@@ -158,6 +158,15 @@ async function commentsOf(urn: string, token: string): Promise<Obj[]> {
   }
   throw last;
 }
+/**
+ * The post a SHARE_MENTION notification is about, as a URN the Posts and Comments APIs accept. LinkedIn puts
+ * the share / ugcPost URN in generatedActivity and an activity URN in sourcePost; the latter is the
+ * fallback (it still makes a working feed link). Pure; fixture-tested.
+ */
+export function mentionPostUrn(n: Obj): string | null {
+  const urns = [n.generatedActivity, n.sourcePost].map((u) => (u == null ? "" : String(u))).filter(Boolean);
+  return urns.find((u) => /^urn:li:(share|ugcPost):/.test(u)) ?? urns[0] ?? null;
+}
 const postLink = (urn: string) => `https://www.linkedin.com/feed/update/${urn}/`;
 
 /** Poll comments (last 25 posts) and mentions of every LinkedIn inbox channel of a brand; throttled to 5 minutes. */
@@ -224,18 +233,27 @@ export async function pollLinkedIn(projectId: string, force = false) {
       // notifications for 60 days; the date filter is applied here rather than with timeRange.
       const notes = ((await li(`organizationalEntityNotifications?q=criteria&organizationalEntity=${encodeURIComponent(orgUrn)}&actions=List(SHARE_MENTION)`, token)).json.elements ?? []) as Obj[];
       for (const n of notes) {
-        const postUrn = String(n.sourcePost ?? n.generatedActivity ?? "");
-        if (!postUrn || n.action !== "SHARE_MENTION" || !(Number(n.lastModifiedAt) > since)) continue;
-        try {
-          const p = (await li(`posts/${encodeURIComponent(postUrn)}`, token)).json;
-          items.push({
-            platform: "linkedin", accountId: orgUrn, senderId: String(p.author ?? ""), senderName: author(String(p.author ?? "")), messageId: postUrn, text: text(p),
-            timestamp: new Date(Number(p.publishedAt ?? p.createdAt ?? n.lastModifiedAt) || Date.now()).toISOString(), attachments: [],
-            thread: { key: `lip|${postUrn}`, label: "Mentioned your page in a LinkedIn post", link: postLink(postUrn) },
-          });
-        } catch (e) {
-          fail("mention post", e);
+        if (n.action !== "SHARE_MENTION" || !(Number(n.lastModifiedAt) > since)) continue;
+        const postUrn = mentionPostUrn(n);
+        if (!postUrn) continue;
+        const at = new Date(Number(n.lastModifiedAt) || Date.now()).toISOString();
+        const label = "Mentioned your page in a LinkedIn post";
+        // The Posts API reads share / ugcPost URNs only. Without one, or if LinkedIn won't return the post
+        // (for example a member's post it does not expose), the mention is still recorded with its link.
+        let p: Obj | null = null;
+        if (/^urn:li:(share|ugcPost):/.test(postUrn)) {
+          try {
+            p = (await li(`posts/${encodeURIComponent(postUrn)}`, token)).json;
+          } catch {
+            p = null;
+          }
         }
+        items.push(p
+          ? { platform: "linkedin", accountId: orgUrn, senderId: String(p.author ?? ""), senderName: author(String(p.author ?? "")), messageId: postUrn, text: text(p),
+              timestamp: new Date(Number(p.publishedAt ?? p.createdAt ?? n.lastModifiedAt) || Date.now()).toISOString(), attachments: [],
+              thread: { key: `lip|${postUrn}`, label, link: postLink(postUrn) } }
+          : { platform: "linkedin", accountId: orgUrn, senderId: "", senderName: "LinkedIn member", messageId: postUrn, text: "[A LinkedIn post mentioned your page. Open it on LinkedIn to read it.]",
+              timestamp: at, attachments: [], thread: { key: `lip|${postUrn}`, label, link: postLink(postUrn) } });
       }
     } catch (e) {
       fail("mentions", e);
