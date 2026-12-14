@@ -8,6 +8,9 @@ import { listPeople, peopleContext, toTagPerson, type LinkedInPerson, type TagPe
  * "Suggest people to tag" for a LinkedIn post or comment: picks up to three of the brand's LinkedIn people whose
  * experience relates to what the author shared, and drafts a short public comment that appreciates the effort
  * and introduces them as people who have been there: networking within the same college, never a sales pitch.
+ * It works for any faculty and niche (law moot courts, nursing clinicals, pharmacy research, design portfolios,
+ * sports, startups, competitive exams, coding…): the post's field and related terms are read first, so people are
+ * matched on meaning and department, not only on words the post happens to use.
  *
  * Grounding: the team's notes and tags on each person (e.g. "Won SIH 2025", "LeetCode 2400"), what each person
  * wrote or was tagged in on LinkedIn posts already in the inbox, and the brand's knowledge base (published
@@ -20,13 +23,18 @@ export const MAX_WORDS = 35;
 /** Words as a reader counts them ("@Riya Shah" is two). Pure. */
 export const wordCount = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
-type Rankable = Pick<LinkedInPerson, "urn" | "name" | "notes" | "tags"> & { context?: string[] };
-/** People whose notes, tags or LinkedIn context share words with the post, best first (pure; fixture-tested). */
-export function rankCandidates<P extends Rankable>(post: string, people: P[], limit = 40): P[] {
-  const postWords = new Set(words(post));
-  const lower = post.toLowerCase();
+type Rankable = Pick<LinkedInPerson, "urn" | "name" | "notes" | "tags"> & { department?: string; context?: string[] };
+/**
+ * People whose notes, tags, department or LinkedIn context relate to the post, best first (pure; fixture-tested).
+ * `topic` is what the post is about beyond its own words: its field / department and related terms.
+ */
+export function rankCandidates<P extends Rankable>(post: string, people: P[], limit = 40, topic: { field?: string; terms?: string[] } = {}): P[] {
+  const extra = [topic.field ?? "", ...(topic.terms ?? [])].join(" ");
+  const postWords = new Set(words(`${post} ${extra}`));
+  const lower = `${post} ${extra}`.toLowerCase();
+  const fieldWords = new Set(words(topic.field ?? ""));
   return people
-    .filter((p) => p.name && (p.notes || p.tags.length || p.context?.length))
+    .filter((p) => p.name && (p.notes || p.tags.length || p.department || p.context?.length))
     .map((p) => {
       const own = new Set(words(`${p.notes} ${p.tags.join(" ")}`));
       const seen = new Set(words((p.context ?? []).join(" ")));
@@ -34,6 +42,9 @@ export function rankCandidates<P extends Rankable>(post: string, people: P[], li
       for (const w of own) if (postWords.has(w)) score += 2; // the team's own notes weigh most
       for (const w of seen) if (postWords.has(w) && !own.has(w)) score += 0.5;
       for (const t of p.tags) if (lower.includes(t.toLowerCase())) score += 3;
+      const dept = words(p.department ?? "");
+      if (dept.some((w) => fieldWords.has(w))) score += 3; // same faculty / department as the post
+      else if (dept.some((w) => postWords.has(w))) score += 1.5;
       return { p, score };
     })
     .sort((a, b) => b.score - a.score)
@@ -46,14 +57,19 @@ const SCHEMA = z.object({
   comment: z.string(),
 });
 
+const TOPIC = z.object({ field: z.string(), terms: z.array(z.string()).max(15) });
+const TOPIC_SYSTEM = `Read a LinkedIn post by a university student or alumnus. Return:
+- field: the academic field, faculty or department it belongs to (e.g. "Law", "Nursing", "Pharmacy", "Computer Science", "Design", "Management", "Mechanical Engineering", "Agriculture", "Performing Arts", "Sports"), or "General".
+- terms: up to 15 short related keywords a mentor's profile might contain, including synonyms and the niche (e.g. for a moot court win: moot court, litigation, advocacy, mooting, legal research, law).`;
+
 const SYSTEM = `You write public LinkedIn comments for Parul University's official page, replying to a post or comment by a student or alumnus.
-Goal: warmly appreciate the author's effort, and, only when it genuinely fits, introduce up to three other Parul University people from the candidate list whose experience relates to what the author shared (for example someone who already won a hackathon, or has a strong LeetCode record), so students can learn from each other.
+Goal: warmly appreciate the author's effort, and, only when it genuinely fits, introduce up to three other Parul University people from the candidate list whose experience relates to what the author shared, so students can learn from each other. This works for every faculty and niche: a hackathon winner for a hackathon post, a national moot court finalist for a law student's moot, a nurse who topped clinicals for a nursing student, a pharmacy researcher with a published paper, a designer whose portfolio got them placed, a state-level athlete, a founder from the incubation centre, someone who cleared GATE, UPSC or CA.
 Rules:
 - LENGTH: 25 to ${MAX_WORDS} words in total, never more. One or two short sentences. No hashtags.
 - Appreciation first, specific to what the author did. Natural, human tone, like a proud mentor, not a brand.
-- Mention a chosen person by writing "@" followed by their exact name as given, with a few words on how their experience could help (e.g. "@Riya Shah, who won SIH 2025, would love to hear about it").
+- Mention a chosen person by writing "@" followed by their exact name as given, with a few words on how their experience could help (e.g. "@Riya Shah, who argued at the national moot finals, would enjoy hearing about it").
 - Never tell the author to network or contact anyone; celebrate both and note the shared ground.
-- Choose only from the candidates, and only when their notes or LinkedIn activity clearly relate to the post. If none fit, mention nobody.
+- Choose only from the candidates, and only when their notes, department or LinkedIn activity clearly relate to the post; prefer people from the same field. If none fit, mention nobody.
 - Use university facts only from the knowledge base excerpts, and only when relevant. No promises, no admissions or fee claims, nothing the author did not say.`;
 
 export async function suggestLinkedInTags(projectId: string, ticketId: string): Promise<{ comment: string; mentions: TagPerson[]; reasons: { urn: string; why: string }[] }> {
@@ -68,17 +84,19 @@ export async function suggestLinkedInTags(projectId: string, ticketId: string): 
   const post = (t.body ?? "").replace(/\n\n[^\n]{3,80}:\s+https?:\/\/\S+\s*$/, "").slice(0, 3000);
   const people = (await listPeople(projectId, "", 2000)).filter((p) => p.kind === "person" && p.name && p.urn !== t.contact_urn);
   const context = await peopleContext(projectId, people.map((p) => p.urn), 2);
-  const candidates = rankCandidates(post, people.map((p) => toTagPerson(p, context.get(p.urn) ?? [])), 25);
+  const opts = { effort: "low" as const, maxTokens: 800, timeoutMs: 60_000, name: "linkedin_tags" };
+  // The post's field and related terms, so people match on meaning across every department and niche.
+  const topic = await structured(TOPIC, TOPIC_SYSTEM, post.slice(0, 2000), { ...opts, maxTokens: 300, name: "linkedin_topic" }).then((r) => r.data).catch(() => ({ field: "", terms: [] as string[] }));
+  const candidates = rankCandidates(post, people.map((p) => toTagPerson(p, context.get(p.urn) ?? [])), 30, topic);
   if (!candidates.length)
-    throw new AppError("No one to suggest yet. In Settings → LinkedIn People, add notes or tags to people (for example \"Won SIH 2025\" or \"LeetCode 2400\") so they can be suggested.");
+    throw new AppError("No one to suggest yet. In Settings → LinkedIn People, add a department, notes or tags to people (for example \"Faculty of Law · National moot finalist\" or \"Won SIH 2025\") so they can be suggested.");
   const { searchKb, articleTexts } = await import("@/lib/cx/insights/kb");
-  const hits = await searchKb(projectId, post.slice(0, 500), 3).catch(() => []);
+  const hits = await searchKb(projectId, `${topic.field} ${topic.terms.join(" ")} ${post.slice(0, 400)}`, 3).catch(() => []);
   const kb = (await articleTexts(projectId, hits.map((h) => h.id), 700).catch(() => [])).map((a) => `- ${a.title}: ${a.body.replace(/\s+/g, " ")}`).join("\n");
   const list = candidates
-    .map((p, i) => `${i + 1}. ${p.name} | ${p.urn} | ${[p.notes, p.tags.join(", ")].filter(Boolean).join(" | ") || "no notes"}${p.context.length ? ` | On LinkedIn: ${p.context.join(" / ")}` : ""}`)
+    .map((p, i) => `${i + 1}. ${p.name} | ${p.urn} | ${p.department || "department not set"} | ${[p.notes, p.tags.join(", ")].filter(Boolean).join(" | ") || "no notes"}${p.context.length ? ` | On LinkedIn: ${p.context.join(" / ")}` : ""}`)
     .join("\n");
-  const prompt = `Author: ${t.author}\nTheir LinkedIn text:\n"""${post}"""\n\nCandidates (name | id | team notes | LinkedIn activity):\n${list}${kb ? `\n\nKnowledge base excerpts (Parul University facts):\n${kb}` : ""}`;
-  const opts = { effort: "low" as const, maxTokens: 800, timeoutMs: 60_000, name: "linkedin_tags" };
+  const prompt = `Author: ${t.author}\nTheir LinkedIn text:\n"""${post}"""\n\nPost field: ${topic.field || "unknown"}\n\nCandidates (name | id | department | team notes | LinkedIn activity):\n${list}${kb ? `\n\nKnowledge base excerpts (Parul University facts):\n${kb}` : ""}`;
   let { data } = await structured(SCHEMA, SYSTEM, prompt, opts);
   // Hold the length: one rewrite when the model ran long.
   if (wordCount(data.comment) > MAX_WORDS)

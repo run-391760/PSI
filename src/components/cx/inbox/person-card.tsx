@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
  * hover card with what the team knows and where the person appeared on LinkedIn, so the agent can confirm the
  * right person is being tagged before sending.
  */
-export type PersonLike = { urn: string; name: string; notes?: string; tags?: string[]; photo_url?: string; profile_url?: string; context?: string[] };
+export type PersonLike = { urn: string; name: string; department?: string; notes?: string; tags?: string[]; photo_url?: string; profile_url?: string; context?: string[] };
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
 
@@ -42,6 +42,7 @@ export function PersonDetails({ p }: { p: PersonLike }) {
             <a href={p.profile_url} target="_blank" rel="noreferrer" className="shrink-0 text-link hover:underline" aria-label={`Open ${p.name} on LinkedIn`}><ExternalLink className="h-3.5 w-3.5" /></a>
           )}
         </div>
+        {p.department && <div className="text-[11.5px] font-medium text-text-2">{p.department}</div>}
         {!!p.tags?.length && <div className="flex flex-wrap gap-1">{p.tags.map((t) => <span key={t} className="rounded-full bg-brand-soft px-1.5 py-px text-[11px] font-medium text-link">{t}</span>)}</div>}
         {p.notes && <p className="text-[12px] leading-snug text-text-2">{p.notes}</p>}
         {p.context?.map((c) => <p key={c} className="line-clamp-2 text-[11.5px] leading-snug text-text-3">{c}</p>)}

@@ -299,7 +299,7 @@ export function Composer(p: ComposerProps) {
                   <PersonAvatar p={x} size={32} badge />
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12.5px] font-medium text-text">{x.name}</span>
-                    {(x.notes || !!x.tags?.length) && <span className="block truncate text-[11.5px] text-text-2">{[x.tags?.join(", "), x.notes].filter(Boolean).join(" · ")}</span>}
+                    {(x.department || x.notes || !!x.tags?.length) && <span className="block truncate text-[11.5px] text-text-2">{[x.department, x.tags?.join(", "), x.notes].filter(Boolean).join(" · ")}</span>}
                     {x.context?.[0] && <span className="block truncate text-[11px] text-text-3">{x.context[0]}</span>}
                   </span>
                 </button>

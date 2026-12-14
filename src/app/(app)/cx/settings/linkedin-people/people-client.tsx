@@ -13,14 +13,14 @@ import { mentionHref } from "@/lib/cx/inbox/linkedin-text";
 import { PersonAvatar } from "@/components/cx/inbox/person-card";
 import { KDate } from "../_admin/k-ui";
 
-export function PeopleClient({ brand, canEdit, q, people, context }: { brand: string; canEdit: boolean; q: string; people: LinkedInPerson[]; context: Record<string, string[]> }) {
+export function PeopleClient({ brand, canEdit, q, people, context, departments }: { brand: string; canEdit: boolean; q: string; people: LinkedInPerson[]; context: Record<string, string[]>; departments: string[] }) {
   const router = useRouter();
   const [query, setQuery] = useState(q);
   const [edit, setEdit] = useState<LinkedInPerson | null>(null);
-  const [form, setForm] = useState({ name: "", notes: "", tags: "", photo_url: "", profile_url: "" });
+  const [form, setForm] = useState({ name: "", department: "", notes: "", tags: "", photo_url: "", profile_url: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const open = (p: LinkedInPerson) => { setEdit(p); setForm({ name: p.name, notes: p.notes, tags: p.tags.join(", "), photo_url: p.photo_url, profile_url: p.profile_url }); setError(null); };
+  const open = (p: LinkedInPerson) => { setEdit(p); setForm({ name: p.name, department: p.department, notes: p.notes, tags: p.tags.join(", "), photo_url: p.photo_url, profile_url: p.profile_url }); setError(null); };
   const save = async () => {
     if (!edit) return;
     setBusy(true);
@@ -33,11 +33,12 @@ export function PeopleClient({ brand, canEdit, q, people, context }: { brand: st
   return (
     <div className="space-y-4">
       <p className="max-w-3xl text-[13px] leading-relaxed text-text-2">
-        Everyone tagged in LinkedIn posts about the university, plus the authors of posts and comments. Add what a person is known for (for example
-        “Won SIH 2025” or “LeetCode 2400”): in a LinkedIn reply, <b>Suggest people to tag</b> picks people whose notes fit the post, and typing <b>@</b> searches this list.
+        Everyone tagged in LinkedIn posts about the university, plus the authors of posts and comments. Add each person’s department and what they are
+        known for, in any field: “Faculty of Law · national moot court finalist”, “Nursing · topped clinical rotations”, “Won SIH 2025”, “Cleared GATE, AIR 312”.
+        In a LinkedIn reply, <b>Suggest people to tag</b> picks people whose department and notes fit the post, and typing <b>@</b> searches this list.
       </p>
       <form onSubmit={(e) => { e.preventDefault(); router.push(`/cx/settings/linkedin-people?brand=${brand}${query.trim() ? `&q=${encodeURIComponent(query.trim())}` : ""}`); }} className="flex max-w-md gap-2">
-        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search names, notes or tags (e.g. hackathon)" aria-label="Search LinkedIn people" />
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search names, departments, notes or tags" aria-label="Search LinkedIn people" />
         <Button type="submit" variant="secondary"><Search className="h-4 w-4" />Search</Button>
       </form>
       {people.length === 0 ? (
@@ -57,6 +58,7 @@ export function PeopleClient({ brand, canEdit, q, people, context }: { brand: st
                     <div className="truncate text-[13.5px] font-semibold text-text" title={p.name}>
                       {(p.profile_url || href) ? <a href={p.profile_url || href!} target="_blank" rel="noreferrer" className="hover:underline">{p.name || "Unnamed"}</a> : p.name || <span className="text-text-3">Name not known yet</span>}
                     </div>
+                    {p.department && <div className="truncate text-[12px] font-medium text-text-2">{p.department}</div>}
                     <div className="text-[11.5px] text-text-3">{p.kind === "organization" ? "Page" : "Member"} · seen {p.seen}× · last <KDate iso={p.last_seen_at} time={false} /></div>
                   </div>
                   {canEdit && <button type="button" onClick={() => open(p)} className="rounded p-1 text-text-3 hover:bg-surface-3 hover:text-text" aria-label={`Edit ${p.name || "person"}`}><Pencil className="h-3.5 w-3.5" /></button>}
@@ -80,7 +82,11 @@ export function PeopleClient({ brand, canEdit, q, people, context }: { brand: st
             <Field label="Name" htmlFor="lp-name" hint={edit.name ? "As LinkedIn content named them; change only if it is wrong." : "LinkedIn content has not named this person yet. Add their name as it appears on LinkedIn."}>
               <Input id="lp-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </Field>
-            <Field label="Tags" htmlFor="lp-tags" hint="Comma separated, e.g. Hackathon winner, LeetCode, AWS, Placement 2026">
+            <Field label="Department / faculty" htmlFor="lp-dept" hint="Faculty, department or programme, e.g. Faculty of Law, Nursing, Pharmacy, B.Des, MBA, Computer Science.">
+              <Input id="lp-dept" list="lp-depts" value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} />
+              <datalist id="lp-depts">{departments.map((d) => <option key={d} value={d} />)}</datalist>
+            </Field>
+            <Field label="Tags" htmlFor="lp-tags" hint="Comma separated achievements or niches, e.g. Moot court, Research paper, State athlete, Startup founder, GATE, Hackathon winner">
               <Input id="lp-tags" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} />
             </Field>
             <Field label="LinkedIn profile link" htmlFor="lp-profile" hint="Their public profile, e.g. https://www.linkedin.com/in/name/. Lets the team check they are tagging the right person.">
@@ -92,7 +98,7 @@ export function PeopleClient({ brand, canEdit, q, people, context }: { brand: st
                 <Input id="lp-photo" value={form.photo_url} onChange={(e) => setForm({ ...form, photo_url: e.target.value })} placeholder="https://…" />
               </div>
             </Field>
-            <Field label="Notes" htmlFor="lp-notes" hint="What they have done that could help other students, e.g. “Won SIH 2025 with a health-tech app; mentors juniors”.">
+            <Field label="Notes" htmlFor="lp-notes" hint="What they have done that could help other students, e.g. “Published 2 papers on drug delivery; guides juniors on research” or “Won SIH 2025 with a health-tech app”.">
               <Textarea id="lp-notes" rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </Field>
           </div>

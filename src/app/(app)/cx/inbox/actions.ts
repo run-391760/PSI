@@ -177,7 +177,7 @@ export async function suggestLinkedInTagsAction(brand: string, ticketId: string)
 }
 
 /** The team's notes, tags and (when LinkedIn never gave one) name for a LinkedIn person. */
-export async function saveLinkedInPersonAction(brand: string, urn: string, input: { name?: string; notes?: string; tags?: string[] | string; photo_url?: string; profile_url?: string }): Promise<ActionResult<null>> {
+export async function saveLinkedInPersonAction(brand: string, urn: string, input: { name?: string; notes?: string; tags?: string[] | string; photo_url?: string; profile_url?: string; department?: string }): Promise<ActionResult<null>> {
   return run(brand, async () => {
     const { savePerson } = await import("@/lib/cx/inbox/linkedin-people");
     await savePerson(brand, urn, input);

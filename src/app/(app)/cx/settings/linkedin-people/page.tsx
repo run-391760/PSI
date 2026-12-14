@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Page } from "@/components/shell/page";
 import { Badge } from "@/components/ui/badge";
-import { listPeople, peopleContext } from "@/lib/cx/inbox/linkedin-people";
+import { departments, listPeople, peopleContext } from "@/lib/cx/inbox/linkedin-people";
 import { settingsPage, SettingsHeader } from "../_admin/settings-page";
 import { PeopleClient } from "./people-client";
 
@@ -18,7 +18,7 @@ export default async function LinkedInPeoplePage({ searchParams }: { searchParam
   const q = typeof sp.q === "string" ? sp.q : "";
   const people = await listPeople(ctx.brand.id, q, 500);
   const context = Object.fromEntries(await peopleContext(ctx.brand.id, people.map((p) => p.urn), 1));
-  const withNotes = people.filter((p) => p.notes || p.tags.length).length;
+  const withNotes = people.filter((p) => p.notes || p.tags.length || p.department).length;
   return (
     <Page>
       <SettingsHeader
@@ -27,7 +27,7 @@ export default async function LinkedInPeoplePage({ searchParams }: { searchParam
         description="People and pages tagged in LinkedIn posts about the university, and authors of posts and comments. Add what someone is known for (for example “Won SIH 2025” or “LeetCode 2400”): “Suggest people to tag” in a LinkedIn reply picks from these notes, and typing @ in a reply searches them."
         meta={<><Badge tone="info">{people.length} people</Badge>{withNotes > 0 && <Badge tone="good">{withNotes} with notes</Badge>}</>}
       />
-      <PeopleClient brand={ctx.brand.id} canEdit={ctx.canEdit} q={q} people={people} context={context} />
+      <PeopleClient brand={ctx.brand.id} canEdit={ctx.canEdit} q={q} people={people} context={context} departments={await departments(ctx.brand.id)} />
     </Page>
   );
 }

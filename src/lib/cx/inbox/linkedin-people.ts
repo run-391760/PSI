@@ -12,9 +12,11 @@ export type LinkedInPerson = {
   urn: string; name: string; notes: string; tags: string[]; seen: number; last_seen_at: string; kind: "person" | "organization";
   /** Set by the team: LinkedIn gives apps no member photos or profile links (Profile API is partner-only). */
   photo_url: string; profile_url: string;
+  /** Faculty, department or programme, e.g. "Faculty of Law", "Nursing", "B.Des". */
+  department: string;
 };
 /** What the composer needs to show and tag a person (hover card: photo, notes, where they were seen). */
-export type TagPerson = Pick<LinkedInPerson, "urn" | "name" | "notes" | "tags" | "photo_url" | "profile_url"> & { context: string[] };
+export type TagPerson = Pick<LinkedInPerson, "urn" | "name" | "notes" | "tags" | "photo_url" | "profile_url" | "department"> & { context: string[] };
 
 const kindOf = (urn: string): LinkedInPerson["kind"] => (/^urn:li:(organization|company):/.test(urn) ? "organization" : "person");
 
@@ -87,9 +89,9 @@ export async function fixLinkedInBacklog(projectId: string, limit = 200) {
 export async function listPeople(projectId: string, q = "", limit = 200): Promise<LinkedInPerson[]> {
   const term = q.trim().toLowerCase();
   const rows = await query<Omit<LinkedInPerson, "kind">>(
-    `SELECT urn, name, notes, tags, seen, last_seen_at, photo_url, profile_url FROM cx_linkedin_people
-      WHERE project_id=$1 AND ($2='' OR lower(name) LIKE $3 OR lower(notes) LIKE $3 OR lower(tags::text) LIKE $3)
-      ORDER BY (name='') , (notes='' AND tags='[]'::jsonb), seen DESC, last_seen_at DESC LIMIT $4`,
+    `SELECT urn, name, notes, tags, seen, last_seen_at, photo_url, profile_url, department FROM cx_linkedin_people
+      WHERE project_id=$1 AND ($2='' OR lower(name) LIKE $3 OR lower(notes) LIKE $3 OR lower(tags::text) LIKE $3 OR lower(department) LIKE $3)
+      ORDER BY (name='') , (notes='' AND tags='[]'::jsonb AND department=''), seen DESC, last_seen_at DESC LIMIT $4`,
     [projectId, term, `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%`, limit],
   );
   return rows.map((r) => ({ ...r, tags: Array.isArray(r.tags) ? r.tags : [], last_seen_at: new Date(r.last_seen_at).toISOString(), kind: kindOf(r.urn) }));
@@ -133,7 +135,7 @@ export async function tagPeople(projectId: string, q: string, limit = 8): Promis
   const ctx = await peopleContext(projectId, list.map((p) => p.urn), 1);
   return list.map((p) => toTagPerson(p, ctx.get(p.urn) ?? []));
 }
-export const toTagPerson = (p: LinkedInPerson, context: string[]): TagPerson => ({ urn: p.urn, name: p.name, notes: p.notes, tags: p.tags, photo_url: p.photo_url, profile_url: p.profile_url, context });
+export const toTagPerson = (p: LinkedInPerson, context: string[]): TagPerson => ({ urn: p.urn, name: p.name, notes: p.notes, tags: p.tags, photo_url: p.photo_url, profile_url: p.profile_url, department: p.department, context });
 
 /** A team-entered link: an https LinkedIn profile, or an https image. Empty when blank; throws when not valid. Pure. */
 export function cleanLink(v: unknown, kind: "profile" | "photo"): string {
@@ -148,6 +150,12 @@ export function cleanLink(v: unknown, kind: "profile" | "photo"): string {
   return s;
 }
 
+/** Departments already used for this brand's people (suggestions in the editor). */
+export async function departments(projectId: string) {
+  const rows = await query<{ department: string }>("SELECT DISTINCT department FROM cx_linkedin_people WHERE project_id=$1 AND department<>'' ORDER BY department LIMIT 200", [projectId]);
+  return rows.map((r) => r.department);
+}
+
 /** Clean tags: trimmed, de-duplicated, at most 12 of 40 characters. Pure; fixture-tested. */
 export function cleanTags(tags: unknown): string[] {
   const list = Array.isArray(tags) ? tags : typeof tags === "string" ? tags.split(",") : [];
@@ -160,13 +168,13 @@ export function cleanTags(tags: unknown): string[] {
 }
 
 /** The team's own details on a person: a name (when LinkedIn content never gave one), notes and tags. */
-export async function savePerson(projectId: string, urn: string, input: { name?: string; notes?: string; tags?: unknown; photo_url?: string; profile_url?: string }) {
+export async function savePerson(projectId: string, urn: string, input: { name?: string; notes?: string; tags?: unknown; photo_url?: string; profile_url?: string; department?: string }) {
   if (!/^urn:li:(person|organization|company):[\w-]+$/.test(urn)) throw new AppError("Not a LinkedIn member or organization.");
   const photo = cleanLink(input.photo_url, "photo"), profile = cleanLink(input.profile_url, "profile");
   await query(
-    `INSERT INTO cx_linkedin_people(project_id, urn, name, notes, tags, photo_url, profile_url) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7)
-     ON CONFLICT(project_id, urn) DO UPDATE SET name=CASE WHEN $3<>'' THEN $3 ELSE cx_linkedin_people.name END, notes=$4, tags=$5::jsonb, photo_url=$6, profile_url=$7`,
-    [projectId, urn, (input.name ?? "").trim().slice(0, 120), (input.notes ?? "").trim().slice(0, 1000), JSON.stringify(cleanTags(input.tags)), photo, profile],
+    `INSERT INTO cx_linkedin_people(project_id, urn, name, notes, tags, photo_url, profile_url, department) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7,$8)
+     ON CONFLICT(project_id, urn) DO UPDATE SET name=CASE WHEN $3<>'' THEN $3 ELSE cx_linkedin_people.name END, notes=$4, tags=$5::jsonb, photo_url=$6, profile_url=$7, department=$8`,
+    [projectId, urn, (input.name ?? "").trim().slice(0, 120), (input.notes ?? "").trim().slice(0, 1000), JSON.stringify(cleanTags(input.tags)), photo, profile, (input.department ?? "").trim().replace(/\s+/g, " ").slice(0, 80)],
   );
   // A name given by the team also fixes that person's existing tickets and contact.
   await fixLinkedInBacklog(projectId, 0).catch(() => {});

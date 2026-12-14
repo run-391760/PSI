@@ -202,7 +202,8 @@
 .cx-shell .cx-conversation-layout section[aria-label="Tickets"] > div:first-child { background: var(--surface); }
 .cx-shell .cx-conversation-layout section[aria-label="Tickets"] ul > li { padding-block: 15px; }
 .cx-shell .cx-inbox [role="dialog"][aria-label="Filter"] > div { padding: 20px; }
-.cx-shell .cx-inbox [data-focus-hide].sticky { top: calc(var(--cx-header-height) + 20px); }
+/* The filter panel sticks under the header and is exactly as tall as the space left, so its list scrolls to the end. */
+.cx-shell [data-focus-hide].sticky { top: calc(var(--cx-header-height) + 20px); height: calc(100dvh - var(--cx-header-height) - 40px); }
 .cx-shell .cx-inbox [data-focus-hide].sticky > div { border-radius: 15px; }
 .cx-shell [data-ui="page"] > .grid { gap: 20px; }
 .cx-shell .cx-inbox > div:first-child [data-ui="metric-strip"] { margin-bottom: 5px; }

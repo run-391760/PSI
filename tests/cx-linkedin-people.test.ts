@@ -47,3 +47,17 @@ test("wordCount: drafts are held to the word cap", () => {
   assert.equal(MAX_WORDS, 35);
   assert.equal(wordCount("  Congratulations @Riya Shah,  well done! "), 5);
 });
+
+test("rankCandidates: any faculty or niche matches through the post's field and related terms", () => {
+  const people = [
+    { urn: "urn:li:person:h", name: "Harsh", department: "Computer Science", notes: "Won SIH 2025", tags: ["Hackathon"] },
+    { urn: "urn:li:person:l", name: "Lata", department: "Faculty of Law", notes: "National finalist, argued at NLSIU", tags: ["Mooting"] },
+    { urn: "urn:li:person:n", name: "Nisha", department: "Nursing", notes: "Best outgoing nurse", tags: [] },
+  ];
+  // The post never says "law" or "mooting"; the topic step supplies them.
+  const post = "Our team reached the semi-finals of the national competition in Bengaluru. Three nights of drafting memorials!";
+  assert.equal(rankCandidates(post, people, 5, { field: "Law", terms: ["moot court", "mooting", "advocacy", "memorial"] })[0].name, "Lata");
+  assert.equal(rankCandidates("First clinical posting done at the hospital", people, 5, { field: "Nursing", terms: ["clinical", "patient care"] })[0].name, "Nisha");
+  // A department alone is enough to be a candidate.
+  assert.ok(rankCandidates("x", [{ urn: "urn:li:person:d", name: "Dev", department: "Pharmacy", notes: "", tags: [] }]).length === 1);
+});
