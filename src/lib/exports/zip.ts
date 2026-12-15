@@ -1,4 +1,44 @@
 const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+export type InflateRaw = (data: Uint8Array, maxOutputLength: number) => Uint8Array;
+
+export function unzip(buf: Uint8Array, inflateRaw: InflateRaw, only?: string): Map<string, Uint8Array> {
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const u16 = (offset: number) => view.getUint16(offset, true);
+  const u32 = (offset: number) => view.getUint32(offset, true);
+  let end = buf.length - 22;
+  while (end >= Math.max(0, buf.length - 65_557) && (u32(end) !== 0x06054b50 || end + 22 + u16(end + 20) !== buf.length)) end--;
+  if (end < Math.max(0, buf.length - 65_557)) throw new Error("ZIP directory missing.");
+
+  const out = new Map<string, Uint8Array>();
+  let offset = u32(end + 16);
+  let remaining = 32 * 1024 * 1024;
+  for (let n = 0; n < u16(end + 10); n++) {
+    if (offset + 46 > end || u32(offset) !== 0x02014b50) throw new Error("Corrupt ZIP directory.");
+    const method = u16(offset + 10);
+    const compressed = u32(offset + 20);
+    const size = u32(offset + 24);
+    const local = u32(offset + 42);
+    const nameEnd = offset + 46 + u16(offset + 28);
+    const name = dec.decode(buf.subarray(offset + 46, nameEnd));
+    offset = nameEnd + u16(offset + 30) + u16(offset + 32);
+    if (offset > end) throw new Error("Corrupt ZIP directory.");
+    if ((only && name !== only) || (method !== 0 && method !== 8)) continue;
+
+    if (local + 30 > end || u32(local) !== 0x04034b50) throw new Error("Corrupt ZIP entry.");
+    const start = local + 30 + u16(local + 26) + u16(local + 28);
+    if (start + compressed > end || (method === 0 && compressed !== size)) throw new Error("Corrupt ZIP entry.");
+    if (size > remaining) throw new Error("Uncompressed ZIP content exceeds 32 MB.");
+    const data = buf.subarray(start, start + compressed);
+    const decoded = method === 0 ? data : inflateRaw(data, Math.max(1, size));
+    if (decoded.length !== size) throw new Error("Corrupt ZIP entry size.");
+    remaining -= decoded.length;
+    out.set(name, decoded);
+    if (only) break;
+  }
+  return out;
+}
 
 let CRC: Uint32Array | null = null;
 export function crc32(bytes: Uint8Array) {

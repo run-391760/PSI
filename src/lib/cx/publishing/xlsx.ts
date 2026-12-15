@@ -4,8 +4,8 @@
  * raw-inflate function (node:zlib inflateRawSync on the server) so it stays testable and environment-free.
  */
 
-import { zipStore } from "@/lib/exports/zip";
-export { crc32, zipStore } from "@/lib/exports/zip";
+import { unzip, zipStore, type InflateRaw } from "@/lib/exports/zip";
+export { crc32, unzip, zipStore } from "@/lib/exports/zip";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -54,40 +54,6 @@ export function writeXlsx(sheets: { name: string; rows: string[][]; widths?: num
   return zipStore(files.map((f) => ({ name: f.name, data: enc.encode(f.xml) })));
 }
 
-// ------------------------------------------------------------------ reader
-
-/** Entries of a ZIP archive (stored or deflated). */
-export function unzip(buf: Uint8Array, inflateRaw: (b: Uint8Array) => Uint8Array): Map<string, Uint8Array> {
-  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-  let eocd = -1;
-  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65_557); i--) {
-    if (dv.getUint32(i, true) === 0x06054b50) {
-      eocd = i;
-      break;
-    }
-  }
-  if (eocd < 0) throw new Error("Not an .xlsx file (ZIP directory missing).");
-  const count = dv.getUint16(eocd + 10, true);
-  let p = dv.getUint32(eocd + 16, true);
-  const out = new Map<string, Uint8Array>();
-  for (let n = 0; n < count; n++) {
-    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error("Corrupt .xlsx file.");
-    const method = dv.getUint16(p + 10, true);
-    const size = dv.getUint32(p + 20, true);
-    const nameLen = dv.getUint16(p + 28, true);
-    const extraLen = dv.getUint16(p + 30, true);
-    const commentLen = dv.getUint16(p + 32, true);
-    const local = dv.getUint32(p + 42, true);
-    const name = dec.decode(buf.subarray(p + 46, p + 46 + nameLen));
-    const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
-    const data = buf.subarray(start, start + size);
-    if (method === 0) out.set(name, data);
-    else if (method === 8) out.set(name, inflateRaw(data));
-    p += 46 + nameLen + extraLen + commentLen;
-  }
-  return out;
-}
-
 const unesc = (s: string) =>
   s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, e: string) =>
     e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" } as Record<string, string>)[e.toLowerCase()],
@@ -96,8 +62,12 @@ const texts = (xml: string) => [...xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/
 const colIndex = (ref: string) => [...ref.replace(/\d+/g, "")].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
 
 /** Rows (string cells) of the first worksheet. Numbers are returned as written (dates stay Excel serials). */
-export function readXlsx(buf: Uint8Array, inflateRaw: (b: Uint8Array) => Uint8Array): string[][] {
-  const z = unzip(buf, inflateRaw);
+export function readXlsx(buf: Uint8Array, inflateRaw: InflateRaw): string[][] {
+  let z: Map<string, Uint8Array>;
+  try { z = unzip(buf, inflateRaw); } catch (error) {
+    if (error instanceof Error && error.message === "ZIP directory missing.") throw new Error("Not an .xlsx file (ZIP directory missing).");
+    throw error;
+  }
   const get = (n: string) => (z.has(n) ? dec.decode(z.get(n)) : null);
   let sheetPath = "xl/worksheets/sheet1.xml";
   const wb = get("xl/workbook.xml");
@@ -110,15 +80,20 @@ export function readXlsx(buf: Uint8Array, inflateRaw: (b: Uint8Array) => Uint8Ar
   const sheet = get(sheetPath);
   if (!sheet) throw new Error("The workbook has no worksheet.");
   const shared = [...(get("xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => texts(m[1]));
-  const rows: string[][] = [];
+  const rows = new Map<number, string[]>();
+  let cells = 0;
+  let lastRow = 0;
   for (const rm of sheet.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>/g)) {
-    const rowNum = Number(rm[1].match(/\br="(\d+)"/)?.[1] ?? rows.length + 1);
+    const rowNum = Number(rm[1].match(/\br="(\d+)"/)?.[1] ?? lastRow + 1);
+    if (rowNum < 1 || rowNum > 1_048_576) throw new Error("Invalid worksheet row number.");
+    lastRow = Math.max(lastRow, rowNum);
     const row: string[] = [];
     let next = 0;
     for (const cm of rm[2].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const attrs = cm[1];
       const ref = attrs.match(/\br="([A-Z]+\d+)"/)?.[1];
       const ci = ref ? colIndex(ref) : next;
+      if (ci < 0 || ci >= 16_384) throw new Error("Invalid worksheet column number.");
       next = ci + 1;
       const t = attrs.match(/\bt="(\w+)"/)?.[1];
       const inner = cm[2] ?? "";
@@ -131,8 +106,9 @@ export function readXlsx(buf: Uint8Array, inflateRaw: (b: Uint8Array) => Uint8Ar
       while (row.length < ci) row.push("");
       row[ci] = val;
     }
-    while (rows.length < rowNum - 1) rows.push([]);
-    rows[rowNum - 1] = row;
+    cells += row.length;
+    if (cells > 1_000_000) throw new Error("The worksheet exceeds one million cells.");
+    rows.set(rowNum, row);
   }
-  return rows.filter((r) => r.some((c) => c.trim()));
+  return [...rows.keys()].sort((a, b) => a - b).map((n) => rows.get(n)!).filter((r) => r.some((c) => c.trim()));
 }

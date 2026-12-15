@@ -124,3 +124,42 @@ export async function actingProfilesAction(brandId: string): Promise<ActionResul
     return actionError(e);
   }
 }
+
+/**
+ * The mentions behind something clicked on a platform dashboard (a day's bar, a sentiment segment, a stat or an
+ * author), for the side panel. Same filters as the page's feed.
+ */
+export async function platformMentionsAction(brandId: string, q: { source: string; from: string; to: string; topic?: string; day?: string; sentiment?: string; author?: string; sort?: string; page?: number }): Promise<ActionResult<{ rows: import("@/components/cx/listening/mentions-feed").FeedMention[]; total: number; pages: number }>> {
+  try {
+    const { project } = await brand(brandId);
+    const { isListenSource } = await import("@/lib/cx/listening/sources");
+    if (!isListenSource(q.source)) throw new Error("Unknown platform.");
+    const { platformFeed } = await import("@/lib/cx/listening/platforms");
+    const { listTopics } = await import("@/lib/cx/listening/data");
+    const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+    const from = day(q.from), to = day(q.to);
+    if (!from || !to) throw new Error("Choose a period.");
+    const sentiment = q.sentiment && ["positive", "neutral", "negative", "unknown"].includes(q.sentiment) ? q.sentiment : undefined;
+    const r = await platformFeed(project.id, q.source, { from, to }, {
+      topic: q.topic?.slice(0, 64) || undefined, sentiment, day: day(q.day), author: q.author?.slice(0, 200) || undefined,
+      sort: q.sort === "engagement" ? "engagement" : "newest", page: Math.max(1, Math.min(1000, Number(q.page) || 1)),
+    }, 30);
+    const watched = [...new Set((await listTopics(project.id)).filter((t) => !t.sources.length || t.sources.includes(q.source as never)).flatMap((t) => t.keywords))].sort((x, y) => y.length - x.length);
+    const keyword = (text: string) => watched.find((k) => k && text.toLowerCase().includes(k.toLowerCase())) ?? null;
+    return {
+      ok: true,
+      data: {
+        total: r.total,
+        pages: r.pages,
+        rows: r.rows.map((m) => ({
+          id: m.id, topic_name: m.topic_name, topic_kind: m.topic_kind, source: m.source, external_id: m.external_id, keyword: keyword(`${m.title} ${m.body}`), url: m.url, author: m.author, author_handle: m.author_handle,
+          author_followers: m.author_followers, title: m.title, body: m.body.slice(0, 1200), language: m.language, translation: m.translation?.slice(0, 1200) ?? null,
+          published_at: m.published_at ? new Date(m.published_at).toISOString() : null, sentiment: m.sentiment, intent: m.intent, engagement: m.engagement,
+          status: m.status, tags: m.tags, ticket_id: m.ticket_id, ticket_number: m.ticket_number,
+        })),
+      },
+    };
+  } catch (e) {
+    return actionError(e);
+  }
+}

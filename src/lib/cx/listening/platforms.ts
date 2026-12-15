@@ -113,7 +113,7 @@ export async function platformHub(projectId: string, period: PlatformPeriod): Pr
 
 // ------------------------------------------------------------------ one platform
 
-export type PlatformFilters = { topic?: string; sentiment?: string; q?: string; sort: "newest" | "engagement"; day?: string; page: number };
+export type PlatformFilters = { topic?: string; sentiment?: string; q?: string; sort: "newest" | "engagement"; day?: string; page: number; /** One author's mentions (name or handle, exact). */ author?: string };
 export function readPlatformFilters(sp: Record<string, string | string[] | undefined>): PlatformFilters {
   const g = (k: string) => (typeof sp[k] === "string" && sp[k] ? (sp[k] as string).slice(0, 200) : undefined);
   const sentiment = g("sentiment");
@@ -123,6 +123,7 @@ export function readPlatformFilters(sp: Record<string, string | string[] | undef
     q: g("q"),
     sort: g("sort") === "engagement" ? "engagement" : "newest",
     day: validDay(sp.day) ? (sp.day as string) : undefined,
+    author: g("author"),
     page: Math.max(1, Math.min(1000, Number(sp.page) || 1)),
   };
 }
@@ -181,26 +182,7 @@ export async function platformDashboard(projectId: string, source: ListenSource,
   const ta = topAuthors(rows, 8);
 
   // Feed: period + topic + feed filters.
-  const params = [...base];
-  const conds = [baseSql];
-  const add = (sql: string, v: unknown) => {
-    params.push(v);
-    conds.push(sql.replaceAll("?", `$${params.length}`));
-  };
-  if (f.sentiment === "unknown") conds.push("(m.sentiment IS NULL OR m.sentiment NOT IN ('positive','neutral','negative'))");
-  else if (f.sentiment) add("m.sentiment=?", f.sentiment);
-  if (f.q) add("(m.title ILIKE ? OR m.body ILIKE ? OR m.author ILIKE ? OR m.translation ILIKE ?)", `%${f.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
-  if (f.day) add("m.published_at >= ?::date AND m.published_at < ?::date + 1", f.day);
-  const engSql = `(SELECT COALESCE(sum((e.value)::numeric),0) FROM jsonb_each_text(m.engagement) e WHERE e.key IN (${INTERACTION_KEYS.map((k) => `'${k}'`).join(",")}) AND e.value ~ '^[0-9]+(\\.[0-9]+)?$')`;
-  const order = f.sort === "engagement" ? `${engSql} DESC, m.published_at DESC NULLS LAST` : "m.published_at DESC NULLS LAST, m.fetched_at DESC";
-  const where = conds.join(" AND ");
-  const [{ n }] = await query<{ n: number }>(`SELECT count(*)::int n FROM cx_mentions m WHERE ${where}`, params);
-  const feed = await query<Mention>(
-    `SELECT m.*, t.name topic_name, t.kind topic_kind, k.number ticket_number FROM cx_mentions m
-     LEFT JOIN cx_topics t ON t.id=m.topic_id LEFT JOIN cx_tickets k ON k.id=m.ticket_id
-     WHERE ${where} ORDER BY ${order} LIMIT ${pageSize} OFFSET ${(f.page - 1) * pageSize}`,
-    params,
-  );
+  const { total: n, rows: feed } = await platformFeed(projectId, source, period, f, pageSize);
 
   return {
     topics,
@@ -217,4 +199,36 @@ export async function platformDashboard(projectId: string, source: ListenSource,
     authorsByFollowers: authors.filter((a) => a.followers != null).sort((a, b) => (b.followers ?? 0) - (a.followers ?? 0)).slice(0, 8),
     feed: { total: n, rows: feed, pages: Math.max(1, Math.ceil(n / pageSize)) },
   };
+}
+
+/** The mentions behind a chart bar, stat or author: period + topic + feed filters, paged (also the page's feed). */
+export async function platformFeed(projectId: string, source: ListenSource, period: Pick<PlatformPeriod, "from" | "to">, f: PlatformFilters, pageSize = 40) {
+  const base: unknown[] = [projectId, source, period.from, period.to];
+  let baseSql = "m.project_id=$1 AND m.source=$2 AND m.status<>'ignored' AND m.published_at >= $3::date AND m.published_at < $4::date + 1";
+  if (f.topic) {
+    base.push(f.topic);
+    baseSql += ` AND m.topic_id=${base.length}`;
+  }
+  const params = [...base];
+  const conds = [baseSql];
+  const add = (sql: string, v: unknown) => {
+    params.push(v);
+    conds.push(sql.replaceAll("?", `$${params.length}`));
+  };
+  if (f.sentiment === "unknown") conds.push("(m.sentiment IS NULL OR m.sentiment NOT IN ('positive','neutral','negative'))");
+  else if (f.sentiment) add("m.sentiment=?", f.sentiment);
+  if (f.q) add("(m.title ILIKE ? OR m.body ILIKE ? OR m.author ILIKE ? OR m.translation ILIKE ?)", `%${f.q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`);
+  if (f.author) add("(m.author=? OR m.author_handle=?)", f.author);
+  if (f.day) add("m.published_at >= ?::date AND m.published_at < ?::date + 1", f.day);
+  const engSql = `(SELECT COALESCE(sum((e.value)::numeric),0) FROM jsonb_each_text(m.engagement) e WHERE e.key IN (${INTERACTION_KEYS.map((k) => `'${k}'`).join(",")}) AND e.value ~ '^[0-9]+(\\.[0-9]+)?$')`;
+  const order = f.sort === "engagement" ? `${engSql} DESC, m.published_at DESC NULLS LAST` : "m.published_at DESC NULLS LAST, m.fetched_at DESC";
+  const where = conds.join(" AND ");
+  const [{ n }] = await query<{ n: number }>(`SELECT count(*)::int n FROM cx_mentions m WHERE ${where}`, params);
+  const feed = await query<Mention>(
+    `SELECT m.*, t.name topic_name, t.kind topic_kind, k.number ticket_number FROM cx_mentions m
+     LEFT JOIN cx_topics t ON t.id=m.topic_id LEFT JOIN cx_tickets k ON k.id=m.ticket_id
+     WHERE ${where} ORDER BY ${order} LIMIT ${pageSize} OFFSET ${(f.page - 1) * pageSize}`,
+    params,
+  );
+  return { total: n, rows: feed, pages: Math.max(1, Math.ceil(n / pageSize)) };
 }

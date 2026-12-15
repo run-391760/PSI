@@ -3,6 +3,7 @@ import { inflateRawSync } from "node:zlib";
 import * as cheerio from "cheerio";
 import { query, transaction } from "@/lib/db";
 import { AppError } from "@/lib/domain";
+import { unzip } from "@/lib/exports/zip";
 import { rankArticles, searchKb, type KbHit } from "./kb";
 
 /**
@@ -14,39 +15,22 @@ import { rankArticles, searchKb, type KbHit } from "./kb";
 export const VAULT_LIMITS = { fileBytes: 10 * 1024 * 1024, docChars: 400_000, docs: 300 } as const;
 export const VAULT_TYPES = ".pdf, .txt, .md, .csv, .html, .docx";
 
-// ------------------------------------------------------------------ text extraction
-
 /** Text of `word/document.xml` inside a .docx (zip) — paragraphs and table cells, no formatting. */
 export function docxText(buf: Buffer): string {
-  // End of central directory: signature 0x06054b50 within the last 64 KiB.
-  let eocd = -1;
-  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65_557); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
-  if (eocd < 0) throw new AppError("This .docx file could not be read (not a valid Word document).");
-  const count = buf.readUInt16LE(eocd + 10);
-  let p = buf.readUInt32LE(eocd + 16);
-  for (let n = 0; n < count && p + 46 <= buf.length; n++) {
-    if (buf.readUInt32LE(p) !== 0x02014b50) break;
-    const method = buf.readUInt16LE(p + 10);
-    const size = buf.readUInt32LE(p + 20);
-    const nameLen = buf.readUInt16LE(p + 28);
-    const extraLen = buf.readUInt16LE(p + 30);
-    const commentLen = buf.readUInt16LE(p + 32);
-    const local = buf.readUInt32LE(p + 42);
-    const name = buf.toString("utf8", p + 46, p + 46 + nameLen);
-    if (name === "word/document.xml") {
-      const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
-      const raw = buf.subarray(start, start + size);
-      const xml = (method === 8 ? inflateRawSync(raw) : raw).toString("utf8");
-      return xml
-        .replace(/<w:tab\/>/g, "\t")
-        .replace(/<\/w:p>|<w:br\/>/g, "\n")
-        .replace(/<\/w:tc>/g, " | ")
-        .replace(/<[^>]+>/g, "")
-        .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
-    }
-    p += 46 + nameLen + extraLen + commentLen;
+  const name = "word/document.xml";
+  let doc: Uint8Array | undefined;
+  try {
+    doc = unzip(buf, (data, maxOutputLength) => inflateRawSync(data, { maxOutputLength }), name).get(name);
+  } catch {
+    throw new AppError("This .docx file could not be read (not a valid Word document).");
   }
-  throw new AppError("This .docx file has no document text.");
+  if (!doc) throw new AppError("This .docx file has no document text.");
+  return new TextDecoder().decode(doc)
+    .replace(/<w:tab\/>/g, "\t")
+    .replace(/<\/w:p>|<w:br\/>/g, "\n")
+    .replace(/<\/w:tc>/g, " | ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'");
 }
 
 export function extractText(filename: string, bytes: Buffer): string {
@@ -82,8 +66,6 @@ export function chunkText(text: string, size = 1200): string[] {
   return out.map((c) => c.trim()).filter((c) => c.length > 20 || out.length === 1);
 }
 
-// ------------------------------------------------------------------ storage
-
 export type VaultDoc = { id: string; title: string; filename: string | null; chars: number; chunks: number; created_at: string; author: string | null };
 
 export async function listVault(projectId: string) {
@@ -115,8 +97,6 @@ export async function addVaultDoc(projectId: string, userId: string, input: { ti
 export async function deleteVaultDoc(projectId: string, id: string) {
   await query("DELETE FROM cx_assistant_docs WHERE id=$1 AND project_id=$2", [id, projectId]);
 }
-
-// ------------------------------------------------------------------ search
 
 export type VaultHit = { kind: "vault" | "kb"; id: string; title: string; text: string; url: string | null; score: number };
 

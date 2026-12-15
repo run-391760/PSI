@@ -31,6 +31,7 @@ export function BarChart({
   className,
   patterned = true,
   hrefKey,
+  seriesParam,
 }: {
   data: Record<string, unknown>[];
   xKey: string;
@@ -56,12 +57,16 @@ export function BarChart({
    * these charts are rendered from server components, which cannot hand a function across the boundary.
    */
   hrefKey?: string;
+  /** With hrefKey: the clicked series' key is added to the link as this query parameter (a stacked segment). */
+  seriesParam?: string;
 }) {
   const router = useRouter();
   const patternId = `bars-${useId().replace(/:/g, "")}`;
-  const go = (idx: number) => {
-    const h = hrefKey ? (data[idx]?.[hrefKey] as string | undefined) : undefined;
-    if (h) router.push(h);
+  const go = (idx: number, seriesKey?: string) => {
+    let h = hrefKey ? (data[idx]?.[hrefKey] as string | undefined) : undefined;
+    if (!h) return;
+    if (seriesParam && seriesKey) h += `${h.includes("?") ? "&" : "?"}${seriesParam}=${encodeURIComponent(seriesKey)}`;
+    router.push(h, { scroll: false });
   };
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const colored = series.map((s, i) => ({ ...s, color: s.color ?? seriesColor(i) }));
@@ -101,7 +106,7 @@ export function BarChart({
               const isTop = !stacked || i === visibleSeries.length - 1;
               const radius: [number, number, number, number] = isTop ? (horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0]) : [0, 0, 0, 0];
               return (
-                <Bar key={s.key} dataKey={s.key} name={s.label} fill={patterned ? `url(#${patternId}-${colored.indexOf(s)})` : s.color} stackId={stacked ? "a" : undefined} radius={radius} maxBarSize={24} stroke={patterned ? s.color : stacked ? "var(--surface)" : undefined} strokeWidth={patterned ? 1.2 : stacked ? 2 : 0} isAnimationActive={false} cursor={hrefKey ? "pointer" : undefined} onClick={hrefKey ? ((_: unknown, idx: number) => go(idx)) : undefined}>
+                <Bar key={s.key} dataKey={s.key} name={s.label} fill={patterned ? `url(#${patternId}-${colored.indexOf(s)})` : s.color} stackId={stacked ? "a" : undefined} radius={radius} maxBarSize={24} stroke={patterned ? s.color : stacked ? "var(--surface)" : undefined} strokeWidth={patterned ? 1.2 : stacked ? 2 : 0} isAnimationActive={false} cursor={hrefKey ? "pointer" : undefined} onClick={hrefKey ? ((_: unknown, idx: number) => go(idx, s.key)) : undefined}>
                   {highlight && data.map((d, idx) => <Cell key={idx} fillOpacity={String(d[xKey]) === highlight ? 1 : 0.35} />)}
                   {valueLabels && series.length === 1 && <LabelList dataKey={s.key} position={horizontal ? "right" : "top"} formatter={(v: unknown) => formatValue(v, yFormat)} style={{ fill: "var(--text-2)", fontSize: 12 }} />}
                 </Bar>

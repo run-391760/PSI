@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 /** Thin horizontal bar (0..100). Color is a CSS color/var; defaults to series-1. */
@@ -76,7 +77,8 @@ export function DistributionBar({
   showLegend = true,
   format = (_value: number, share: number) => `${share.toFixed(1)}%`,
 }: {
-  segments: { label: string; value: number; color: string }[];
+  /** `href`: the segment and its legend row link there (e.g. the mentions behind it). */
+  segments: { label: string; value: number; color: string; href?: string }[];
   className?: string;
   showLegend?: boolean;
   format?: (value: number, share: number) => string;
@@ -94,10 +96,17 @@ export function DistributionBar({
       {showLegend && (
         <ul className="mt-2.5 grid gap-1.5 text-[12.5px]">
           {segments.map((s) => (
-            <li key={s.label} className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: s.color }} aria-hidden />
-              <span className="flex-1 truncate text-text-2">{s.label}</span>
-              <span className="tabular font-medium text-text">{format(s.value, (s.value / total) * 100)}</span>
+            <li key={s.label}>
+              {(() => {
+                const row = (
+                  <>
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: s.color }} aria-hidden />
+                    <span className={s.href ? "flex-1 truncate text-link group-hover:underline" : "flex-1 truncate text-text-2"}>{s.label}</span>
+                    <span className="tabular font-medium text-text">{format(s.value, (s.value / total) * 100)}</span>
+                  </>
+                );
+                return s.href ? <Link href={s.href} scroll={false} className="group -mx-1 flex items-center gap-2 rounded px-1 hover:bg-surface-2">{row}</Link> : <div className="flex items-center gap-2">{row}</div>;
+              })()}
             </li>
           ))}
         </ul>

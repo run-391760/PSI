@@ -270,12 +270,16 @@ export default async function CrisisPage({ searchParams }: { searchParams: Promi
                   className="px-4 pb-3"
                   empty="Detection has not run yet. It runs after each fetch, or use Run detection."
                   columns={[{ header: "Scope" }, { header: "Mentions", align: "right" }, { header: "Baseline", align: "right" }, { header: "Volume z", align: "right" }, { header: "Negative", align: "right" }, { header: "Negative z", align: "right" }, { header: "Risk" }, { header: "State" }]}
-                  rows={scopes.map((s) => [
-                    <span key="n" className="font-medium">{s.name}</span>,
-                    num(s.result.volume.value),
+                  rows={scopes.map((s) => {
+                    // Each scope opens what it counts: a topic's mentions of the last day, or the social inbox.
+                    const to = s.topicId ? `/cx/listening/platforms?brand=${brand.id}&topic=${s.topicId}&days=1` : s.key === "social" ? `/cx/inbox?brand=${brand.id}&view=all` : `/cx/listening/platforms?brand=${brand.id}&days=1`;
+                    const neg = s.topicId ? `${to}&sentiment=negative` : `/cx/inbox?brand=${brand.id}&view=all&sentiment=negative`;
+                    return [
+                    <Link key="n" href={to} className="font-medium text-link hover:underline">{s.name}</Link>,
+                    <Link key="v" href={to} className="hover:underline">{num(s.result.volume.value)}</Link>,
                     s.result.ready ? s.result.volume.mean.toFixed(1) : "n/a",
                     s.result.ready ? z(s.result.volume.z) : "n/a",
-                    num(s.result.negative.value),
+                    <Link key="g" href={neg} className="hover:underline">{num(s.result.negative.value)}</Link>,
                     s.result.ready ? z(s.result.negative.z) : "n/a",
                     <RiskBadge key="r" risk={s.risk} />,
                     s.result.triggered ? (
@@ -285,7 +289,8 @@ export default async function CrisisPage({ searchParams }: { searchParams: Promi
                     ) : (
                       <span key="b" className="text-[12px] text-text-3" title={s.result.reason}>Learning baseline</span>
                     ),
-                  ])}
+                  ];
+                  })}
                 />
               </Card>
               <Card id="events" className="scroll-mt-24">

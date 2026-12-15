@@ -80,7 +80,7 @@ export async function bulkUploadAction(brandId: string, file: { csv?: string; xl
       if (src.xlsx.length > 7_000_000) throw new AppError("The spreadsheet is larger than 5 MB.");
       let table: string[][];
       try {
-        table = readXlsx(new Uint8Array(Buffer.from(src.xlsx, "base64")), (b) => new Uint8Array(inflateRawSync(b)));
+        table = readXlsx(Buffer.from(src.xlsx, "base64"), (data, maxOutputLength) => inflateRawSync(data, { maxOutputLength }));
       } catch (e) {
         throw new AppError(e instanceof Error ? `Could not read the spreadsheet: ${e.message}` : "Could not read the spreadsheet.");
       }
