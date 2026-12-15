@@ -51,6 +51,8 @@ export const jobs: Record<string, JobHandler> = {
     await import("@/lib/cx/avatars").then((a) => a.refreshChannelAvatars(job.project_id!)).catch((e) => console.error("[cx] avatars", e));
     // LinkedIn has no webhooks for page comments/mentions without partner approval; poll them (throttled to 5 minutes).
     await import("./linkedin").then((l) => l.pollLinkedIn(job.project_id!)).catch((e) => console.error("[cx] linkedin", e));
+    // Google Business Profile reviews (no push notifications without Pub/Sub; polled, throttled to 15 minutes).
+    await import("@/lib/cx/google/gbp").then((g) => g.pollGbpReviews(job.project_id!)).catch((e) => console.error("[cx] gbp reviews", e));
     const rows = await query<{ id: string; number: number; subject: string; kind: "first_response" | "resolution" }>(
       `WITH due AS (
          SELECT t.id,t.number,t.subject,'first_response' AS kind FROM cx_tickets t
@@ -76,7 +78,7 @@ export const jobs: Record<string, JobHandler> = {
     const [open] = await query<{ n: number }>(
       // Keep the 5-minute chain while there is work to watch: open tickets, due tasks, or LinkedIn / Instagram
       // profiles (polled here, since they have no webhook for comments, mentions or tags). Otherwise hourly.
-      "SELECT ((SELECT count(*) FROM cx_tickets WHERE project_id=$1 AND status NOT IN ('solved','closed')) + (SELECT count(*) FROM cx_ops_tasks WHERE project_id=$1 AND due_at IS NOT NULL AND status NOT IN ('done','cancelled') AND overdue_notified_at IS NULL) + (SELECT count(*) FROM cx_channels WHERE project_id=$1 AND kind IN ('linkedin','instagram') AND status<>'paused'))::int AS n",
+      "SELECT ((SELECT count(*) FROM cx_tickets WHERE project_id=$1 AND status NOT IN ('solved','closed')) + (SELECT count(*) FROM cx_ops_tasks WHERE project_id=$1 AND due_at IS NOT NULL AND status NOT IN ('done','cancelled') AND overdue_notified_at IS NULL) + (SELECT count(*) FROM cx_channels WHERE project_id=$1 AND kind IN ('linkedin','instagram','gbp') AND status<>'paused'))::int AS n",
       [job.project_id],
     );
     if (open?.n && p && !(job.payload as { ticketId?: string }).ticketId) {

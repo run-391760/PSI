@@ -35,7 +35,7 @@ async function http(url: string, init: RequestInit & { json?: unknown } = {}) {
 }
 
 const NEED = {
-  youtube: "Add a YouTube OAuth token (scope youtube.force-ssl) in Publishing → Channels & roles → YouTube to like and reply as your channel.",
+  youtube: "Connect the YouTube channel with Google (Settings → Omni-Channel Setup → Add profile → YouTube) to like and reply as your channel.",
   x: "Add the X account's user access token (likes.write, tweet.write) in Publishing → Channels & roles → X to like and reply as your account.",
   facebook: "Connect the Facebook Page (Omni-Channel Setup or Publishing → Channels & roles) to act as the Page.",
   linkedin: "Connect the LinkedIn page (Omni-Channel Setup or Publishing → Channels & roles) to act as the page.",

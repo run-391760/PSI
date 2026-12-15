@@ -235,12 +235,25 @@ export async function credsFor(projectId: string, kind: PubChannel): Promise<Cre
     }
   const shared = !token && (SHARED_TOKEN_KINDS as readonly string[]).includes(kind) ? await inboxCred(projectId, kind, acc?.external_id || null) : [];
   const picked = pickPubCreds(kind, acc ? { externalId: acc.external_id, token } : null, shared, process.env);
+  if (!picked && kind === "gbp") {
+    // Business Profile posts: the brand's "Connect with Google" connection and its first connected location.
+    const { brandGoogleToken } = await import("@/lib/cx/google/connect");
+    const linked = await brandGoogleToken(projectId, "gbp").catch(() => null);
+    const [loc] = acc?.external_id ? [{ p: acc.external_id }] : await query<{ p: string }>("SELECT config->>'accountId' p FROM cx_channels WHERE project_id=$1 AND kind='gbp' AND status<>'paused' ORDER BY created_at LIMIT 1", [projectId]);
+    if (linked && loc?.p) return { externalId: loc.p, token: linked };
+  }
   if (!picked && tokenError) throw tokenError;
   return picked ? { externalId: picked.externalId, token: picked.token, ...(picked.via === "app" ? { appOnly: true } : {}) } : null;
 }
 
-/** OAuth token for YouTube video uploads: the brand's stored token, else YOUTUBE_UPLOAD_ACCESS_TOKEN. */
+/**
+ * OAuth token to act as the brand's YouTube channel (uploads, likes, replies): the "Connect with Google"
+ * connection (renews itself), else a token pasted in Channels & roles, else YOUTUBE_UPLOAD_ACCESS_TOKEN.
+ */
 export async function youtubeUploadToken(projectId: string) {
+  const { brandGoogleToken } = await import("@/lib/cx/google/connect");
+  const linked = await brandGoogleToken(projectId, "youtube").catch(() => null);
+  if (linked) return linked;
   const [acc] = await query<{ token_enc: string | null }>("SELECT token_enc FROM cx_pub_accounts WHERE project_id=$1 AND kind='youtube'", [projectId]);
   return (acc?.token_enc ? decryptSecret(acc.token_enc) : null) || process.env.YOUTUBE_UPLOAD_ACCESS_TOKEN || null;
 }

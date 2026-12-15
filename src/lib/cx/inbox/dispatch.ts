@@ -209,6 +209,16 @@ async function deliver(projectId: string, t: T, body: string, extra: Extra = {})
     if (externalId === null) return { result: { delivery: "stored", note: "Replying on LinkedIn needs an access token on the channel (or LinkedIn connected in Publishing). The reply was stored only." }, externalId: null };
     return { result: { delivery: "sent", note: null }, externalId };
   }
+  if (kind === "gbp") {
+    // Google review: the reply is posted as the business on Google (one reply per review; a new one replaces it).
+    const { parseReviewThread } = await import("@/lib/cx/google/model");
+    const review = parseReviewThread(t.external_thread_id);
+    if (!review) return { result: { delivery: "stored", note: "This ticket isn't linked to a Google review, so the reply was stored only." }, externalId: null };
+    const { replyToReview } = await import("@/lib/cx/google/gbp");
+    const [prior] = await query("SELECT 1 FROM cx_messages WHERE ticket_id=$1 AND direction='out' AND delivery='sent'", [t.id]);
+    const externalId = await replyToReview(projectId, review, plain);
+    return { result: { delivery: "sent", note: prior ? "Google keeps one reply per review: this replaced the earlier reply." : null }, externalId };
+  }
   if (kind === "discord" || kind === "discourse" || kind === "telegram") {
     const { sendConnectorReply } = await import("@/lib/cx/admin/connectors");
     const externalId = await sendConnectorReply(projectId, t.id, plain);

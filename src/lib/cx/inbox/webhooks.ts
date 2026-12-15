@@ -5,7 +5,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * messages (pure, fixture-tested) and X-Hub-Signature-256 verification.
  */
 export type InboundSocial = {
-  platform: "whatsapp" | "facebook" | "instagram" | "linkedin"; accountId: string; senderId: string; senderName: string; messageId: string; text: string; timestamp: string;
+  platform: "whatsapp" | "facebook" | "instagram" | "linkedin" | "gbp"; accountId: string; senderId: string; senderName: string; messageId: string; text: string; timestamp: string;
   attachments: { type: string; url?: string; id?: string }[];
   /** Public conversations (comments, mentions, tags): one ticket per thread instead of one per sender. */
   thread?: { key: string; label: string; link?: string | null; /** Instagram media id: its permalink is looked up when stored. */ mediaId?: string | null };

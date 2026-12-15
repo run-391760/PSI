@@ -2,10 +2,15 @@ import { NextResponse, type NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { AppError } from "@/lib/domain";
 import { finishGoogleAuth } from "@/lib/google/oauth";
+import { brandStateOf, finishBrandGoogle } from "@/lib/cx/google/connect";
 
 export const dynamic = "force-dynamic";
 
-/** Google redirects here after consent (must match the OAuth client's authorized redirect URI). */
+/**
+ * Google redirects here after consent (must match the OAuth client's authorized redirect URI). Shared by the
+ * user's Search Console / Analytics sign-in and a brand's "Connect with Google" (YouTube channel, Business
+ * Profile), told apart by the state.
+ */
 export async function GET(request: NextRequest) {
   const user = await currentUser();
   if (!user) return NextResponse.redirect(new URL("/login", request.url));
@@ -15,9 +20,22 @@ export async function GET(request: NextRequest) {
     url.searchParams.set("google_error", message);
     return NextResponse.redirect(url);
   };
-  if (sp.get("error")) return fail(sp.get("error") === "access_denied" ? "Google access was not granted." : `Google sign-in failed: ${sp.get("error")}`);
   const code = sp.get("code");
   const state = sp.get("state");
+  const brand = state ? await brandStateOf(state) : null;
+  if (brand) {
+    const to = `/cx/settings/channels?brand=${encodeURIComponent(brand.projectId)}`;
+    if (sp.get("error")) return fail(sp.get("error") === "access_denied" ? "Google access was not granted." : `Google sign-in failed: ${sp.get("error")}`, to);
+    if (!code) return fail("Google sign-in returned no authorization code.", to);
+    try {
+      const url = new URL(await finishBrandGoogle(user.id, code, state!, request.nextUrl.origin), request.url);
+      url.searchParams.set("google", brand.purpose);
+      return NextResponse.redirect(url);
+    } catch (e) {
+      return fail(e instanceof AppError ? e.message : "Google sign-in failed.", to);
+    }
+  }
+  if (sp.get("error")) return fail(sp.get("error") === "access_denied" ? "Google access was not granted." : `Google sign-in failed: ${sp.get("error")}`);
   if (!code || !state) return fail("Google sign-in returned no authorization code.");
   try {
     const returnTo = await finishGoogleAuth(user.id, code, state, request.nextUrl.origin);
