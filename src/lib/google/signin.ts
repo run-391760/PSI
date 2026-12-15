@@ -125,7 +125,7 @@ export async function finishSignIn(requestOrigin: string, code: string, returned
   if (!canCreateAccount(who.email)) throw new AppError(`There is no account for ${who.email}. Ask an administrator to invite you, or sign in with your work account.`, 403);
   const id = randomUUID();
   // Google-only accounts get an unusable random password; they can always sign in with Google.
-  const inserted = await query("INSERT INTO users(id,email,name,password_hash) VALUES($1,$2,$3,$4) ON CONFLICT(email) DO NOTHING RETURNING id", [id, who.email, who.name, passwordHash(b64url(randomBytes(32)))]);
+  const inserted = await query("INSERT INTO users(id,email,name,password_hash) VALUES($1,$2,$3,$4) ON CONFLICT(email) DO NOTHING RETURNING id", [id, who.email, who.name, await passwordHash(b64url(randomBytes(32)))]);
   if (!inserted.length) {
     const [u] = await query<{ id: string }>("SELECT id FROM users WHERE email=$1", [who.email]);
     await setSession(u.id);

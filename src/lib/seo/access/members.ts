@@ -85,7 +85,7 @@ export async function addSeoUser(actorId: string, input: { email: string; name: 
   const id = randomUUID();
   const [u] = await query<{ id: string }>(
     "INSERT INTO users(id,email,name,password_hash) VALUES($1,$2,$3,$4) ON CONFLICT(email) DO NOTHING RETURNING id",
-    [id, email, input.name.trim().slice(0, 80), passwordHash(input.password)],
+    [id, email, input.name.trim().slice(0, 80), await passwordHash(input.password)],
   );
   if (!u) throw new AppError("That email is already registered. Edit the existing user instead.", 409);
   await query("INSERT INTO seo_members(user_id,role,tabs,added_by) VALUES($1,$2,$3::jsonb,$4)", [id, role, JSON.stringify(tabs), actorId]);

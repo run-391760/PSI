@@ -56,7 +56,7 @@ export function ContactsTable({ brand, rows, tags, filters }: { brand: string; r
         </form>
         <Select value={filters.channel} onChange={(e) => go({ channel: e.target.value })} className="h-8 w-auto text-[13px]" aria-label="Channel">
           <option value="">All channels</option>
-          {[...CHANNELS.filter((c) => c.uses.includes("inbox")).map((c) => [c.kind, c.name]), ["phone", "Phone"]].map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+          {CHANNELS.filter((c) => c.uses.includes("inbox")).map(({ kind, name }) => <option key={kind} value={kind}>{name}</option>)}
         </Select>
         {tags.length > 0 && (
           <Select value={filters.tag} onChange={(e) => go({ tag: e.target.value })} className="h-8 w-auto text-[13px]" aria-label="Tag">

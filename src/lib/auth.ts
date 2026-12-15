@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -12,15 +12,18 @@ export type User = { id: string; email: string; name: string; monthly_budget_mic
 
 export const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
-export function passwordHash(password: string) {
+const derivePassword = (password: string, salt: string) => new Promise<Buffer>((resolve, reject) => {
+  scrypt(password, salt, 64, (error, key) => error ? reject(error) : resolve(key));
+});
+
+export async function passwordHash(password: string) {
   const salt = randomBytes(16).toString("hex");
-  return `${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
+  return `${salt}:${(await derivePassword(password, salt)).toString("hex")}`;
 }
-export function verifyPassword(password: string, encoded: string) {
+export async function verifyPassword(password: string, encoded: string) {
+  if (!/^[a-f0-9]{32}:[a-f0-9]{128}$/i.test(encoded)) return false;
   const [salt, stored] = encoded.split(":");
-  const derived = scryptSync(password, salt, 64);
-  const expected = Buffer.from(stored, "hex");
-  return expected.length === derived.length && timingSafeEqual(expected, derived);
+  return timingSafeEqual(Buffer.from(stored, "hex"), await derivePassword(password, salt));
 }
 
 export async function rateLimit(key: string, limit: number, seconds = 60) {
@@ -88,7 +91,7 @@ export async function register(email: string, password: string, name: string, in
   const id = randomUUID();
   const inserted = await query(
     "INSERT INTO users(id,email,name,password_hash) VALUES($1,$2,$3,$4) ON CONFLICT(email) DO NOTHING RETURNING id",
-    [id, email, name, passwordHash(password)],
+    [id, email, name, await passwordHash(password)],
   );
   if (!inserted.length) throw new AppError("That email is already registered. Try signing in.", 409);
   await setSession(id);
@@ -97,7 +100,7 @@ export async function register(email: string, password: string, name: string, in
 
 export async function login(email: string, password: string) {
   const [user] = await query<{ id: string; password_hash: string }>("SELECT id,password_hash FROM users WHERE email=$1", [email]);
-  if (!user || !verifyPassword(password, user.password_hash)) throw new AppError("Email or password is incorrect.", 401);
+  if (!user || !(await verifyPassword(password, user.password_hash))) throw new AppError("Email or password is incorrect.", 401);
   await setSession(user.id);
   return user.id;
 }

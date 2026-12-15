@@ -1,4 +1,5 @@
 import { XMLParser } from "fast-xml-parser";
+import { fetchFollow } from "@/lib/crawler";
 import type { LiveReview } from "@/lib/local/dfs-map";
 import { booleanQuery, hashtagsFor, parseAppId, simpleQueries, type ListenSource } from "./sources";
 import { engineQueries, hashtagsOf, newsEditions, plainQueries, type TopicSpec } from "./topic-query";
@@ -587,6 +588,19 @@ async function get(url: string, init: RequestInit = {}): Promise<Response> {
 }
 const getJson = async (url: string, init?: RequestInit) => (await get(url, init)).json() as Promise<J>;
 
+async function mastodonJson(instance: string, path: string): Promise<J> {
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(instance)) throw new Error("Use the form @user@instance.social.");
+  const { response } = await fetchFollow(`https://${instance}${path}`, {
+    userAgent: UA, accept: "application/json", timeoutMs: 15_000, maxRedirects: 5,
+  });
+  if (response.status < 200 || response.status >= 300) throw new Error(`HTTP ${response.status}`);
+  if (response.truncated) throw new Error("Mastodon response exceeds the 2 MB limit.");
+  return JSON.parse(response.body.toString("utf8"));
+}
+
+export const mastodonAccount = (user: string, instance: string) =>
+  mastodonJson(instance, `/api/v1/accounts/lookup?acct=${encodeURIComponent(user)}`);
+
 let redditToken: { token: string; exp: number } | null = null;
 export async function redditAuth() {
   if (redditToken && redditToken.exp > Date.now() + 60_000) return redditToken.token;
@@ -814,10 +828,9 @@ export async function fetchProfileFeed(network: string, handle: string, external
   switch (network) {
     case "mastodon": {
       const [user, instance = "mastodon.social"] = h.split("@");
-      if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(instance)) throw new Error("Use the form @user@instance.social.");
-      const id = externalId || str((await getJson(`https://${instance}/api/v1/accounts/lookup?acct=${encodeURIComponent(user)}`)).id);
+      const id = externalId || str((await mastodonAccount(user, instance)).id);
       if (!id) throw new Error("Account not found on that instance.");
-      const statuses = (await getJson(`https://${instance}/api/v1/accounts/${encodeURIComponent(id)}/statuses?limit=40&exclude_reblogs=true`)) as unknown as J[];
+      const statuses = (await mastodonJson(instance, `/api/v1/accounts/${encodeURIComponent(id)}/statuses?limit=40&exclude_reblogs=true`)) as unknown as J[];
       return { posts: mapMastodon(statuses, instance), externalId: id };
     }
     case "bluesky": {

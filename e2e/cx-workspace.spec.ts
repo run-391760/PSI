@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { DEFAULT_COLOR_THEME, hexRgb } from "../src/lib/cx/ui/color-theme";
 
 test.describe("CX workspace redesign", () => {
   test.describe.configure({ mode: "serial" });
@@ -150,7 +151,11 @@ test.describe("CX workspace redesign", () => {
     await page.getByRole("button", { name: "Display options", exact: true }).click();
     await page.getByRole("radio", { name: "Dark", exact: true }).click();
     await expect(shell).toHaveAttribute("data-theme", "dark");
-    expect(await shell.evaluate(el => getComputedStyle(el).getPropertyValue("--bg").trim())).toBe("#17181c");
+    const theme = await shell.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { background: style.getPropertyValue("--bg").trim(), accent: style.getPropertyValue("--user-accent").trim() };
+    });
+    expect(theme.background).toBe(`color-mix(in srgb, ${theme.accent} 6%, #17181c)`);
     await page.reload({ waitUntil: "networkidle" });
     await expect(shell).toHaveAttribute("data-theme", "dark");
     await page.getByRole("button", { name: "Display options", exact: true }).click();
@@ -168,7 +173,7 @@ test.describe("CX workspace redesign", () => {
     const input = search.getByRole("combobox");
     await expect(input).toBeFocused();
     expect(await input.evaluate(el => getComputedStyle(el).outlineStyle)).toBe("none");
-    expect(await search.locator(".cx-command-search").evaluate(el => getComputedStyle(el).borderColor)).toBe("rgb(124, 58, 237)");
+    expect(await search.locator(".cx-command-search").evaluate(el => getComputedStyle(el).borderColor)).toBe(`rgb(${hexRgb(DEFAULT_COLOR_THEME).join(", ")})`);
     await page.keyboard.press("Escape");
     const openPicker = async () => {
       await page.getByRole("button", { name: "Display options", exact: true }).click();
@@ -179,7 +184,7 @@ test.describe("CX workspace redesign", () => {
     await picker.getByRole("textbox", { name: "HEX color" }).fill("#0891b2");
     expect(await shell.evaluate(el => getComputedStyle(el).getPropertyValue("--user-accent").trim())).toBe("#0891b2");
     await picker.getByRole("button", { name: "Cancel", exact: true }).click();
-    expect(await shell.evaluate(el => getComputedStyle(el).getPropertyValue("--user-accent").trim())).toBe("#7c3aed");
+    expect(await shell.evaluate(el => getComputedStyle(el).getPropertyValue("--user-accent").trim())).toBe(DEFAULT_COLOR_THEME);
     try {
       picker = await openPicker();
       await picker.getByRole("textbox", { name: "HEX color" }).fill("#0891b2");
@@ -200,14 +205,14 @@ test.describe("CX workspace redesign", () => {
     }
   });
 
-  test("the CX palette and typography are isolated from the SEO workspace", async ({ page }) => {
+  test("CX and SEO use the same account palette and typography in distinct shells", async ({ page }) => {
     const cx = await page.locator('[data-shell="cx"]').evaluate((el) => ({ brand: getComputedStyle(el).getPropertyValue("--brand").trim(), font: getComputedStyle(el).fontFamily }));
-    expect(cx.brand).toBe("#7c3aed");
+    expect(cx.brand).toBe(DEFAULT_COLOR_THEME);
     expect(cx.font).toContain("Manrope CX");
     await page.goto("/domain-overview", { waitUntil: "networkidle" });
     await expect(page.locator('[data-shell="cx"]')).toHaveCount(0);
     const seo = await page.locator("main").evaluate((el) => ({ brand: getComputedStyle(el).getPropertyValue("--brand").trim(), font: getComputedStyle(el).fontFamily }));
-    expect(seo.brand).toBe("#7c3aed");
-    expect(seo.font).not.toContain("Manrope CX");
+    expect(seo.brand).toBe(DEFAULT_COLOR_THEME);
+    expect(seo.font).toBe(cx.font);
   });
 });

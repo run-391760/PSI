@@ -10,8 +10,6 @@ import { AppError } from "@/lib/domain";
 import { maxMonthlyUsd } from "@/lib/reports/platform";
 import { actionError, type ActionResult } from "../projects/actions";
 
-/** Session cookie name used by src/lib/auth.ts (not exported there). */
-
 async function currentTokenHash() {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   return token ? hash(token) : null;
@@ -19,7 +17,7 @@ async function currentTokenHash() {
 
 async function checkPassword(userId: string, password: string) {
   const [row] = await query<{ password_hash: string }>("SELECT password_hash FROM users WHERE id=$1", [userId]);
-  if (!row || !verifyPassword(password, row.password_hash)) throw new AppError("Your current password is incorrect.", 400);
+  if (!row || !(await verifyPassword(password, row.password_hash))) throw new AppError("Your current password is incorrect.", 400);
 }
 
 export async function updateProfileAction(input: { name: string }): Promise<ActionResult<{ name: string }>> {
@@ -50,7 +48,7 @@ export async function changePasswordAction(input: z.input<typeof passwordInput>)
     const v = passwordInput.parse(input);
     await rateLimit(`password:${user.id}`, 5, 900);
     await checkPassword(user.id, v.current);
-    await query("UPDATE users SET password_hash=$2 WHERE id=$1", [user.id, passwordHash(v.next)]);
+    await query("UPDATE users SET password_hash=$2 WHERE id=$1", [user.id, await passwordHash(v.next)]);
     let signedOut = 0;
     if (v.signOutOthers) {
       const current = await currentTokenHash();

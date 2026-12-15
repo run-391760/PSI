@@ -16,14 +16,18 @@ test("tracked profile photos come from each network's own API, and never throw",
   globalThis.fetch = (async (url: string) => {
     seen.push(String(url));
     if (url.includes("bsky.app")) return Response.json({ avatar: "https://cdn.bsky.app/img/avatar/plain/did/abc@jpeg" });
-    if (url.includes("mastodon.social")) return Response.json({ avatar: "https://files.mastodon.social/a.png" });
     if (url.includes("youtube/v3/channels")) return Response.json({ items: [{ snippet: { thumbnails: { medium: { url: "https://yt3.ggpht.com/m.jpg" } } } }] });
     return new Response("nope", { status: 500 });
   }) as typeof fetch;
   const saved = { yt: process.env.YOUTUBE_API_KEY, rid: process.env.REDDIT_CLIENT_ID, li: process.env.LINKEDIN_ACCESS_TOKEN };
   try {
     assert.equal(await socialProfilePhoto("bluesky", "paruluniversity.bsky.social"), "https://cdn.bsky.app/img/avatar/plain/did/abc@jpeg");
-    assert.equal(await socialProfilePhoto("mastodon", "@parul@mastodon.social"), "https://files.mastodon.social/a.png");
+    const mastodon = await socialProfilePhoto("mastodon", "@parul@mastodon.social", "", async (user, instance) => {
+      assert.equal(user, "parul");
+      assert.equal(instance, "mastodon.social");
+      return { avatar: "https://files.mastodon.social/a.png" };
+    });
+    assert.equal(mastodon, "https://files.mastodon.social/a.png");
     delete process.env.YOUTUBE_API_KEY;
     assert.equal(await socialProfilePhoto("youtube", "@ParulUniversity"), null, "no key: no call");
     process.env.YOUTUBE_API_KEY = "k";

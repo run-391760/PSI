@@ -115,8 +115,6 @@ export async function redeliver(projectId: string, deliveryId: string) {
   await query("UPDATE cx_admin_webhook_deliveries SET state='pending', attempts=0, next_attempt_at=now() WHERE id=$1 AND project_id=$2", [deliveryId, projectId]);
 }
 
-// ---------------------------------------------------------------- External APIs (V2, K10)
-
 export type ExternalApi = { id: string; name: string; target: "ticket" | "contact"; method: "GET" | "POST"; url: string; body: string; mapping: { label: string; path: string }[]; active: boolean; has_headers: boolean };
 
 export async function listExternalApis(projectId: string): Promise<ExternalApi[]> {
@@ -138,10 +136,7 @@ export async function deleteExternalApi(projectId: string, id: string) {
 const pick = (obj: unknown, path: string) => path.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), obj);
 const fill = (s: string, v: Record<string, string>, enc: boolean) => s.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k) => (enc ? encodeURIComponent(v[k] ?? "") : (v[k] ?? "")));
 
-/**
- * Run the brand's active External APIs for a ticket or contact and return mapped label/value rows.
- * WP1 renders these on the ticket and contact panels: await externalData(projectId, "ticket", ticketId).
- */
+/** Run the brand's External APIs for a ticket or contact and return mapped values. */
 export async function externalData(projectId: string, target: "ticket" | "contact", id: string, onlyApiId?: string) {
   const apis = (await listExternalApis(projectId)).filter((a) => a.target === target && (onlyApiId ? a.id === onlyApiId : a.active));
   if (!apis.length) return [];

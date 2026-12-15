@@ -8,12 +8,12 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const channel = (url.searchParams.get("c") ?? "").replace(/[^a-zA-Z0-9-]/g, "");
   const mode = url.searchParams.get("mode") === "page" ? "page" : "widget";
-  const js = `(()=>{${WIDGET}})();`.replace("__CHANNEL__", channel).replace("__MODE__", mode).replaceAll("__ORIGIN__", url.origin);
+  const js = `(()=>{${WIDGET}})();`.replace("__CHANNEL__", channel).replace("__MODE__", mode).replace("__ORIGIN__", () => JSON.stringify(url.origin));
   return new Response(js, { headers: { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=300", "access-control-allow-origin": "*" } });
 }
 
 const WIDGET = String.raw`
-const CH="__CHANNEL__",MODE="__MODE__",API="__ORIGIN__/api/cx/chat/"+CH,KEY="synapse-chat:"+CH;
+const CH="__CHANNEL__",MODE="__MODE__",ORIGIN=__ORIGIN__,API=ORIGIN+"/api/cx/chat/"+CH,KEY="synapse-chat:"+CH;
 if(!CH||window["__synapseChat_"+CH])return;window["__synapseChat_"+CH]=1;
 const store={get(){try{return JSON.parse(localStorage.getItem(KEY)||"null")}catch(e){return null}},set(v){try{localStorage.setItem(KEY,JSON.stringify(v))}catch(e){}},clear(){try{localStorage.removeItem(KEY)}catch(e){}}};
 let cfg=null,state=store.get(),open=MODE==="page",msgs=[],timer=null,lastType=0,unread=0,seen=0,sending=false;
@@ -48,7 +48,7 @@ function render(){
   p.appendChild(hd);
   const m=el("div",{class:"m"});m.appendChild(el("div",{class:"g a",text:cfg.config.greeting}));
   if(!cfg.agentsOnline&&!msgs.length&&cfg.config.offlineNote)m.appendChild(el("div",{class:"g a",text:cfg.config.offlineNote}));
-  for(const x of msgs){const b=el("div",{class:"g "+(x.from==="agent"?"a":"v"),text:x.body});(x.files||[]).forEach(f=>{const a=el("a",{class:"fl",href:"__ORIGIN__"+f.path,target:"_blank",rel:"noopener",text:"\u{1F4CE} "+f.name});b.appendChild(el("br"));b.appendChild(a)});m.appendChild(b);m.appendChild(el("div",{class:"t"+(x.from==="agent"?"":" r"),text:(x.from==="agent"&&x.name?x.name+" · ":"")+new Date(x.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}))}
+  for(const x of msgs){const b=el("div",{class:"g "+(x.from==="agent"?"a":"v"),text:x.body});(x.files||[]).forEach(f=>{const a=el("a",{class:"fl",href:ORIGIN+f.path,target:"_blank",rel:"noopener",text:"\u{1F4CE} "+f.name});b.appendChild(el("br"));b.appendChild(a)});m.appendChild(b);m.appendChild(el("div",{class:"t"+(x.from==="agent"?"":" r"),text:(x.from==="agent"&&x.name?x.name+" · ":"")+new Date(x.at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}))}
   p.appendChild(m);
   if(state&&state.agentTyping)p.appendChild(el("div",{class:"ty",text:"Agent is typing…"}));
   if(err)p.appendChild(el("div",{class:"e",text:err}));

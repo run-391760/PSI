@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { query } from "@/lib/db";
 import { AppError } from "@/lib/domain";
 import { rateLimit } from "@/lib/auth";
+import { findCxBrand } from "@/lib/cx/context";
 import { audit } from "./audit";
 import { authorize, matchApiRoute, newToken, readTokens, tokenHash, tokenPrefix, type TokenRecord } from "./pure/webhooks";
 import { classifyTicket, getClassificationTree, getFieldDefs, getTicketFields } from "./fields";
@@ -43,6 +44,11 @@ export async function handleApi(req: Request, segments: string[]): Promise<[numb
   const rows = hashes.length ? await query<TokenRecord & { token_hash: string; revoked_at: string | null }>("SELECT id,project_id,user_id,kind,token_hash,revoked_at FROM cx_admin_api_tokens WHERE token_hash = ANY($1)", [hashes]) : [];
   const auth = authorize(tokens, (h) => { const r = rows.find((x) => x.token_hash === h); return r ? { ...r, revoked: !!r.revoked_at } : undefined; }, m.route.write);
   if (!auth.ok) return [auth.status, { error: auth.error }];
+  if (auth.userId) {
+    const brand = await findCxBrand(auth.userId, auth.projectId);
+    if (!brand) return [401, { error: "The user token no longer has access to this account." }];
+    if (m.route.write && brand.role === "viewer") return [403, { error: "Viewers can't make changes in this brand." }];
+  }
   // Brand IP allowlist (Settings → Users → IP whitelisting) applies to the API too.
   const { ipAllowedForRequest } = await import("./ip");
   const ipCheck = await ipAllowedForRequest(auth.projectId, req.headers);

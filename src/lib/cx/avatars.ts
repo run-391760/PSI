@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { mastodonAccount } from "./listening/connectors";
 
 /**
  * Profile photos for every social network, so cards show the account's own picture instead of initials:
@@ -32,7 +33,7 @@ async function json(url: string, init: RequestInit = {}): Promise<Obj | null> {
 }
 
 /** Photo of a public profile the brand tracks, by network. Null when the network or its key is unavailable. */
-export async function socialProfilePhoto(network: string, handle: string, externalId = ""): Promise<string | null> {
+export async function socialProfilePhoto(network: string, handle: string, externalId = "", loadMastodon = mastodonAccount): Promise<string | null> {
   const h = handle.replace(/^@/, "").trim();
   try {
     switch (network) {
@@ -40,7 +41,7 @@ export async function socialProfilePhoto(network: string, handle: string, extern
         return photoUrl((await json(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(externalId || h)}`))?.avatar);
       case "mastodon": {
         const [user, instance = "mastodon.social"] = h.split("@");
-        return photoUrl((await json(`https://${instance}/api/v1/accounts/lookup?acct=${encodeURIComponent(user)}`))?.avatar);
+        return photoUrl((await loadMastodon(user, instance))?.avatar);
       }
       case "youtube": {
         const key = process.env.YOUTUBE_API_KEY?.trim();

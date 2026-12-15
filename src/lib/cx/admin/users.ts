@@ -207,6 +207,7 @@ export async function removeUser(projectId: string, actor: { id: string; name: s
   if (owner) throw new AppError("The brand owner can't be removed.");
   if (userId === actor.id) throw new AppError("You can't remove yourself.");
   await removeMember(projectId, userId);
+  await query("UPDATE cx_admin_api_tokens SET revoked_at=now() WHERE project_id=$1 AND user_id=$2 AND revoked_at IS NULL", [projectId, userId]);
   await query("DELETE FROM cx_admin_member_roles WHERE project_id=$1 AND user_id=$2", [projectId, userId]);
   await query("UPDATE cx_settings_user_groups SET member_ids = member_ids - $2, updated_at=now() WHERE project_id=$1 AND member_ids ? $2", [projectId, userId]);
   await audit(projectId, actor, "member.remove", userId);

@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, scryptSync } from "node:crypto";
 import { test } from "node:test";
+import Papa from "papaparse";
+import { passwordHash, verifyPassword } from "../src/lib/auth";
 import { AppError } from "../src/lib/domain";
 import { jobHandlers } from "../src/lib/jobs/http";
 import type { JobRow } from "../src/lib/jobs/types";
 import { buildXlsx, zip } from "../src/lib/cx/inbox/xlsx";
 import { writeXlsx, unzip } from "../src/lib/cx/publishing/xlsx";
 import { crc32, zipStore } from "../src/lib/exports/zip";
+import { toCsv } from "../src/lib/csv";
 
 const job: JobRow = {
   id: "job", owner_id: "owner", project_id: "project", kind: "local.scan", status: "running",
@@ -96,4 +99,18 @@ test("shared ZIP storage preserves Unicode names, empty entries and binary data"
   for (const f of files) assert.deepEqual(entries.get(f.name), f.data);
   assert.deepEqual(zip(files), Buffer.from(bytes));
   assert.equal(unzip(zipStore([]), (b) => b).size, 0);
+});
+
+test("CSV exports keep ordinary values and neutralize formula cells", () => {
+  const rows = [["a\rb", 'with, "quotes"', -5, " -3+4", "＝1+2", null]];
+  assert.deepEqual(Papa.parse(toCsv(rows, "\r\n")).data, [["a\rb", 'with, "quotes"', "-5", "' -3+4", "'＝1+2", ""]]);
+});
+
+test("password verification accepts hashes from before the async migration", async () => {
+  const password = "fixture password";
+  const salt = "0123456789abcdef0123456789abcdef";
+  const previous = `${salt}:${scryptSync(password, salt, 64).toString("hex")}`;
+  assert.equal(await verifyPassword(password, previous), true);
+  assert.equal(await verifyPassword(password, await passwordHash(password)), true);
+  assert.equal(await verifyPassword("other password", previous), false);
 });
