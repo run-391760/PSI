@@ -18,6 +18,7 @@ import { cxAdminSchema } from "./cx-admin";
 import { cxOpsSchema } from "./cx-ops";
 import { cxUiSchema } from "./cx-ui";
 import { cxSettingsSchema } from "./cx-settings";
+import { cxSocialSchema } from "./cx-social";
 import { optimizerSchema } from "./optimizer";
 import { optimizerCrawlSchema } from "./optimizer-crawl";
 import { aiStudioSchema } from "./ai-studio";
@@ -44,6 +45,7 @@ export const schema = [
   cxUiSchema,
   cxOpsSchema,
   cxSettingsSchema,
+  cxSocialSchema,
   optimizerSchema,
   optimizerCrawlSchema,
   aiStudioSchema,

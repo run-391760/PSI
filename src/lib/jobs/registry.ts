@@ -10,6 +10,7 @@ import { jobs as monitoring } from "@/lib/monitoring/jobs";
 import { jobs as aiVisibility } from "@/lib/ai-visibility/jobs";
 import { jobs as reports } from "@/lib/reports/jobs";
 import { jobs as cxListening } from "@/lib/cx/listening/jobs";
+import { jobs as cxSocial } from "@/lib/cx/social-analytics/jobs";
 import { jobs as cxInbox } from "@/lib/cx/inbox/jobs";
 import { jobs as cxInboxWorkspace } from "@/lib/cx/inbox/workspace-jobs";
 import { jobs as cxPublishing } from "@/lib/cx/publishing/jobs";
@@ -31,6 +32,7 @@ const core: Record<string, JobHandler> = {
 
 export const handlers: Record<string, JobHandler> = {
   ...core,
+  ...cxSocial,
   ...siteAudit,
   ...positionTracking,
   ...backlinks,

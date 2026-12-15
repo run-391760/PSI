@@ -147,7 +147,19 @@ export const CX_NAV: CxNavGroup[] = [
     tab: "analytics",
     id: "analytics-overview",
     label: "Social Analytics",
-    items: [{ href: "/cx/analytics", label: "Overview", icon: Gauge, description: "Performance of your own channels, best time to post and link clicks.", isDefault: true }],
+    items: [
+      { href: "/cx/analytics/brand", label: "Summary", icon: Gauge, description: "Every analysed profile per network: open a profile's dashboard or compare.", isDefault: true },
+      { href: "/cx/analytics", label: "Overview", icon: Gauge, description: "Performance of your own channels, best time to post and link clicks." },
+    ],
+  },
+  {
+    tab: "analytics",
+    id: "analytics-compare",
+    label: "Comparison",
+    items: [
+      { href: "/cx/analytics/instagram/compare", label: "Instagram Comparison", icon: CalendarDays, description: "Your Instagram accounts and competitors side by side." },
+      { href: "/cx/analytics/linkedin/compare", label: "LinkedIn Comparison", icon: CalendarDays, description: "Your LinkedIn pages side by side." },
+    ],
   },
   {
     tab: "analytics",
