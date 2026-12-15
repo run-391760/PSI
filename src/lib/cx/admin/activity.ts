@@ -74,7 +74,7 @@ const LABELS: Record<string, string> = {
   "auth.signin": "Signed in", "auth.signout": "Signed out", "auth.password": "Changed their password", "auth.password_reset": "Reset their password with an email code",
   "channel.create": "Connected a profile", "channel.update": "Updated a profile", "channel.token": "Changed a profile's access token", "channel.delete": "Deleted a profile",
   "channel.pause": "Paused a profile", "channel.resume": "Resumed a profile", "google.connect": "Connected with Google", "google.disconnect": "Disconnected Google", "gbp.locations": "Added Google Business locations",
-  "social.collect": "Refreshed social analytics", "topic.save": "Saved a listening topic", "topic.create": "Created a listening topic", "topic.delete": "Deleted a listening topic", "topic.duplicate": "Duplicated a listening topic",
+  "social.collect": "Refreshed social analytics", "linkedin.name": "Named a LinkedIn member", "topic.save": "Saved a listening topic", "topic.create": "Created a listening topic", "topic.delete": "Deleted a listening topic", "topic.duplicate": "Duplicated a listening topic",
   "topic.pause": "Paused a listening topic", "topic.resume": "Resumed a listening topic",
   "member.invite": "Invited a user", "member.add": "Added a user", "member.create": "Created a user", "member.remove": "Removed a user", "member.role": "Changed a user's role",
   "ticket.reply": "Replied", "ticket.note": "Added an internal note", "agent.status": "Changed status", "post.create": "Created a post", "post.publish": "Published a post",

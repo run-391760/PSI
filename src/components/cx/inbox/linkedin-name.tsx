@@ -38,6 +38,7 @@ export function LinkedInNameFix({ brand, urn, postUrl }: { brand: string; urn: s
           footer={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" variant="primary" loading={busy} disabled={name.trim().length < 2}>Save name</Button></>}>
           <div className="space-y-3">
             {postUrl && <a href={postUrl} target="_blank" rel="noreferrer noopener" className="text-[12.5px] text-link hover:underline">Open the post on LinkedIn →</a>}
+            <a href={`/cx/linkedin-names?brand=${brand}`} className="block text-[12.5px] text-link hover:underline">Name everyone in one click each (bookmark) →</a>
             <Field label="Name" htmlFor="li-name"><Input id="li-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="As shown on LinkedIn" /></Field>
             <Field label="Profile link (optional)" htmlFor="li-link" hint="Shows their username under the name and lets the team check it's the right person.">
               <Input id="li-link" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://www.linkedin.com/in/…" />

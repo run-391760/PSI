@@ -25,6 +25,7 @@ export default async function LinkedInPeoplePage({ searchParams }: { searchParam
         title="LinkedIn People"
         ctx={ctx}
         description="People and pages tagged in LinkedIn posts about the university, and authors of posts and comments. Add what someone is known for (for example “Won SIH 2025” or “LeetCode 2400”): “Suggest people to tag” in a LinkedIn reply picks from these notes, and typing @ in a reply searches them."
+        actions={<a href={`/cx/linkedin-names?brand=${ctx.brand.id}`} className="inline-flex h-8 items-center rounded-md border border-border-strong px-3 text-[12.5px] text-link hover:bg-surface-3">Name unnamed members →</a>}
         meta={<><Badge tone="info">{people.length} people</Badge>{withNotes > 0 && <Badge tone="good">{withNotes} with notes</Badge>}</>}
       />
       <PeopleClient brand={ctx.brand.id} canEdit={ctx.canEdit} q={q} people={people} context={context} departments={await departments(ctx.brand.id)} />
