@@ -18,6 +18,16 @@ const httpsUrl = (v: unknown) => (typeof v === "string" && /^https:\/\//.test(v)
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 const unix = (iso: string) => Math.floor(Date.parse(`${iso}T00:00:00Z`) / 1000);
 
+/** Keeps a long collection alive: the job reports progress (renewing its lease) at most every 20 seconds. */
+export type Beat = () => Promise<void>;
+export type CollectOpts = { history?: boolean; beat?: Beat };
+
+/** Run fn over items, n at a time. */
+export async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) await fn(items[i++]); }));
+}
+
 /** Instagram's media type → our kind (pure). */
 export function kindOf(m: { media_type?: unknown; media_product_type?: unknown }): string {
   const product = String(m.media_product_type ?? "").toUpperCase();
@@ -88,7 +98,8 @@ async function upsertDaily(projectId: string, accountId: string, day: string, v:
 }
 
 /** One own Instagram account: profile, daily insights, posts and stories. */
-async function collectOwn(projectId: string, ch: { id: string; project_id: string; config: Obj | null; secret_enc: string | null }, opts: { backfillDays: number; history?: boolean }) {
+async function collectOwn(projectId: string, ch: { id: string; project_id: string; config: Obj | null; secret_enc: string | null }, opts: { backfillDays: number; history?: boolean; beat?: Beat }) {
+  const beat = opts.beat ?? (async () => {});
   const ig = String(ch.config?.accountId ?? "");
   const token = await metaToken(ch, "instagram");
   if (!ig || !token) throw new Error("This Instagram channel has no access token.");
@@ -121,6 +132,7 @@ async function collectOwn(projectId: string, ch: { id: string; project_id: strin
   for (let i = opts.backfillDays; i >= 0; i--) {
     const d = dayOf(new Date(Date.now() - i * 86_400_000));
     const next = dayOf(new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000));
+    await beat();
     try {
       const v = insightValues(await graph(`${encodeURIComponent(ig)}/insights?metric=reach,views,accounts_engaged,total_interactions,profile_views&metric_type=total_value&period=day&since=${unix(d)}&until=${unix(next)}`, token));
       await upsertDaily(projectId, ig, d, { reach: v.reach ?? null, views: v.views ?? null, accounts_engaged: v.accounts_engaged ?? null, interactions: v.total_interactions ?? null, profile_views: v.profile_views ?? null });
@@ -132,6 +144,7 @@ async function collectOwn(projectId: string, ch: { id: string; project_id: strin
     for (let w = 0; w < 24; w++) {
       const until = new Date(Date.now() - (w * 30 + opts.backfillDays + 1) * 86_400_000);
       const since = new Date(until.getTime() - 30 * 86_400_000);
+      await beat();
       const res = await safe(() => graph(`${encodeURIComponent(ig)}/insights?metric=reach&period=day&since=${Math.floor(since.getTime() / 1000)}&until=${Math.floor(until.getTime() / 1000)}`, token));
       const values = ((res?.data?.[0]?.values ?? []) as Obj[]);
       if (!values.length) break; // older than Instagram keeps
@@ -149,6 +162,7 @@ async function collectOwn(projectId: string, ch: { id: string; project_id: strin
   let url: string | null = `${encodeURIComponent(ig)}/media?fields=${encodeURIComponent("id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count")}&limit=50`;
   let insightBudget = opts.history ? 150 : 40;
   for (let page = 0; url && page < (opts.history ? 40 : 4); page++) {
+    await beat();
     const res: Obj | null = await safe(() => graph(url!, token));
     if (!res) { note("posts", "could not list media"); break; }
     let stop = false;
@@ -160,6 +174,7 @@ async function collectOwn(projectId: string, ch: { id: string; project_id: strin
       const recent = Number.isFinite(ts) && ts > Date.now() - 30 * 86_400_000;
       if (insightBudget > 0 && (recent || !known.has(post.id))) {
         insightBudget--;
+        await beat();
         const v = await safe(async () => insightValues(await graph(`${encodeURIComponent(post.id)}/insights?metric=reach,views,saved,shares,total_interactions`, token)))
           ?? await safe(async () => insightValues(await graph(`${encodeURIComponent(post.id)}/insights?metric=reach,saved,shares,total_interactions`, token)));
         if (v) Object.assign(post, { reach: v.reach ?? null, views: v.views ?? null, saves: v.saved ?? null, shares: v.shares ?? null, interactions: v.total_interactions ?? null, metrics_at: new Date().toISOString() });
@@ -172,6 +187,7 @@ async function collectOwn(projectId: string, ch: { id: string; project_id: strin
   // Stories live for 24 hours: capture each with its insights now.
   const st = await safe(() => graph(`${encodeURIComponent(ig)}/stories?fields=${encodeURIComponent("id,media_type,media_url,thumbnail_url,permalink,timestamp,caption")}`, token));
   for (const s of ((st?.data ?? []) as Obj[])) {
+    await beat();
     const v = await safe(async () => insightValues(await graph(`${encodeURIComponent(String(s.id))}/insights?metric=reach,views,replies,shares,total_interactions,follows,profile_visits`, token)));
     const nav = await safe(async () => navigation(await graph(`${encodeURIComponent(String(s.id))}/insights?metric=navigation&breakdown=story_navigation_action_type`, token)));
     await upsertPost(projectId, ig, {
@@ -203,40 +219,58 @@ async function collectCompetitor(projectId: string, profile: { id: string; handl
     });
 }
 
-/** Collect every own Instagram account and tracked competitor of a brand. */
-export async function collectInstagram(projectId: string, opts: { backfillDays?: number; history?: boolean } = {}) {
-  const chans = await query<{ id: string; project_id: string; config: Obj | null; secret_enc: string | null }>(
-    "SELECT id, project_id, config, secret_enc FROM cx_channels WHERE project_id=$1 AND kind='instagram' AND status<>'paused'",
+/**
+ * Every own Instagram account of the brand is listed at once (so dashboards show them all while collecting).
+ * - Routine pass (history false): the last month for new accounts, the last 2 days and recent posts otherwise.
+ * - History pass (history true): every post and the longest reach history, only for accounts without it
+ *   yet (or all when `force`), then marked with history_at.
+ * Accounts are collected three at a time.
+ */
+export async function collectInstagram(projectId: string, opts: CollectOpts & { force?: boolean; competitors?: boolean } = {}) {
+  const chans = await query<{ id: string; project_id: string; name: string; config: Obj | null; secret_enc: string | null }>(
+    "SELECT id, project_id, name, config, secret_enc FROM cx_channels WHERE project_id=$1 AND kind='instagram' AND status<>'paused'",
     [projectId],
   );
-  const report: { account: string; ok: boolean; error?: string }[] = [];
   for (const ch of chans) {
     const ig = String(ch.config?.accountId ?? "");
-    if (!ig) continue;
-    // First collection fills a month of daily insights; later runs refresh the last 2 days.
-    const [seen] = await query<{ n: number }>("SELECT count(*)::int n FROM cx_sa_daily WHERE project_id=$1 AND network='instagram' AND account_id=$2 AND reach IS NOT NULL", [projectId, ig]);
+    if (ig)
+      await query(
+        `INSERT INTO cx_sa_accounts(project_id,network,account_id,own,username,name,channel_id) VALUES($1,'instagram',$2,true,$3,$4,$5) ON CONFLICT(project_id,network,account_id) DO UPDATE SET own=true, channel_id=$5`,
+        [projectId, ig, String(ch.config?.username ?? "").replace(/^@/, ""), ch.name ?? "", ch.id],
+      );
+  }
+  const state = new Map((await query<{ account_id: string; history_at: string | null; seen: number }>(
+    `SELECT a.account_id, a.history_at, (SELECT count(*)::int FROM cx_sa_daily d WHERE d.project_id=a.project_id AND d.network='instagram' AND d.account_id=a.account_id AND d.reach IS NOT NULL) seen
+       FROM cx_sa_accounts a WHERE a.project_id=$1 AND a.network='instagram' AND a.own`, [projectId])).map((r) => [r.account_id, r]));
+  const report: { account: string; ok: boolean; error?: string }[] = [];
+  await pool(chans, 3, async (ch) => {
+    const ig = String(ch.config?.accountId ?? "");
+    if (!ig) return;
+    const s = state.get(ig);
+    if (opts.history && s?.history_at && !opts.force) return;
     try {
-      // The first collection is a history collection: every post and the reach history Instagram keeps.
-      const errors = await collectOwn(projectId, ch, { backfillDays: opts.backfillDays ?? (seen?.n ? 2 : 29), history: opts.history ?? !seen?.n });
-      await query("UPDATE cx_sa_accounts SET last_collected_at=now(), last_error=$3 WHERE project_id=$1 AND network='instagram' AND account_id=$2", [projectId, ig, errors.join("; ") || null]);
+      const errors = await collectOwn(projectId, ch, { backfillDays: opts.history ? 2 : s?.seen ? 2 : 29, history: !!opts.history, beat: opts.beat });
+      await query(
+        `UPDATE cx_sa_accounts SET last_collected_at=now(), last_error=$3, history_at=CASE WHEN $4 THEN now() ELSE history_at END WHERE project_id=$1 AND network='instagram' AND account_id=$2`,
+        [projectId, ig, errors.join("; ") || null, !!opts.history],
+      );
       report.push({ account: ig, ok: true, error: errors.join("; ") || undefined });
     } catch (e) {
       const msg = (e instanceof Error ? e.message : String(e)).slice(0, 300);
-      await query(
-        `INSERT INTO cx_sa_accounts(project_id,network,account_id,own,channel_id,last_error,last_collected_at) VALUES($1,'instagram',$2,true,$3,$4,now())
-         ON CONFLICT(project_id,network,account_id) DO UPDATE SET last_error=$4, last_collected_at=now()`,
-        [projectId, ig, ch.id, msg],
-      );
+      await query("UPDATE cx_sa_accounts SET last_error=$3, last_collected_at=now() WHERE project_id=$1 AND network='instagram' AND account_id=$2", [projectId, ig, msg]);
       report.push({ account: ig, ok: false, error: msg });
     }
-  }
-  const comps = await query<{ id: string; handle: string }>("SELECT id, handle FROM cx_settings_social_profiles WHERE project_id=$1 AND network='instagram' AND active", [projectId]);
-  for (const c of comps) {
-    try {
-      await collectCompetitor(projectId, c);
-      report.push({ account: c.handle, ok: true });
-    } catch (e) {
-      report.push({ account: c.handle, ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) });
+  });
+  if (opts.competitors !== false && !opts.history) {
+    const comps = await query<{ id: string; handle: string }>("SELECT id, handle FROM cx_settings_social_profiles WHERE project_id=$1 AND network='instagram' AND active", [projectId]);
+    for (const c of comps) {
+      await opts.beat?.();
+      try {
+        await collectCompetitor(projectId, c);
+        report.push({ account: c.handle, ok: true });
+      } catch (e) {
+        report.push({ account: c.handle, ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 300) });
+      }
     }
   }
   return report;

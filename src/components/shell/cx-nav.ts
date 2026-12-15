@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  GitCompare,
   BellRing,
   BookOpen,
   Bookmark,
@@ -154,11 +155,36 @@ export const CX_NAV: CxNavGroup[] = [
   },
   {
     tab: "analytics",
-    id: "analytics-compare",
-    label: "Comparison",
+    id: "analytics-instagram",
+    label: "Instagram",
     items: [
-      { href: "/cx/analytics/instagram/compare", label: "Instagram Comparison", icon: CalendarDays, description: "Your Instagram accounts and competitors side by side." },
-      { href: "/cx/analytics/linkedin/compare", label: "LinkedIn Comparison", icon: CalendarDays, description: "Your LinkedIn pages side by side." },
+      { href: "/cx/analytics/instagram", label: "Instagram analytics", icon: BarChart3, description: "Every Instagram account: posts, reels, stories, reach, views and followers.", match: ["/cx/analytics/instagram/"] },
+      { href: "/cx/analytics/instagram/compare", label: "Instagram Comparison", icon: GitCompare, description: "Your Instagram accounts and competitors side by side." },
+    ],
+  },
+  {
+    tab: "analytics",
+    id: "analytics-linkedin",
+    label: "LinkedIn",
+    items: [
+      { href: "/cx/analytics/linkedin", label: "LinkedIn analytics", icon: BarChart3, description: "Every LinkedIn page: posts, impressions, clicks, page views and followers.", match: ["/cx/analytics/linkedin/"] },
+      { href: "/cx/analytics/linkedin/compare", label: "LinkedIn Comparison", icon: GitCompare, description: "Your LinkedIn pages side by side." },
+    ],
+  },
+  {
+    tab: "analytics",
+    id: "analytics-facebook",
+    label: "Facebook",
+    items: [
+      { href: "/cx/analytics/facebook", label: "Facebook insights", icon: BarChart3, description: "The brand's connected Facebook Pages.", match: ["/cx/analytics/facebook/"] },
+    ],
+  },
+  {
+    tab: "analytics",
+    id: "analytics-youtube",
+    label: "YouTube",
+    items: [
+      { href: "/cx/analytics/youtube", label: "YouTube analytics", icon: BarChart3, description: "The brand's connected YouTube channels.", match: ["/cx/analytics/youtube/"] },
     ],
   },
   {

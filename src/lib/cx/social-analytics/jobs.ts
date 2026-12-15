@@ -8,24 +8,43 @@ import type { JobHandler } from "@/lib/jobs/types";
 export const jobs: Record<string, JobHandler> = {
   "cx.social.collect": async (job, ctx) => {
     if (!job.project_id) throw new Error("Brand not found.");
+    const projectId = job.project_id;
     const { query } = await import("@/lib/db");
-    const manual = !!(job.payload as { manual?: boolean })?.manual;
-    if (!manual) {
-      const [recent] = await query<{ n: number }>("SELECT count(*)::int n FROM cx_sa_accounts WHERE project_id=$1 AND own AND last_collected_at > now() - interval '3 hours'", [job.project_id]);
-      const [all] = await query<{ n: number }>("SELECT count(*)::int n FROM cx_sa_accounts WHERE project_id=$1 AND own", [job.project_id]);
-      if (all?.n && recent?.n === all.n) return { skipped: "collected in the last 3 hours" };
+    const payload = (job.payload ?? {}) as { manual?: boolean; history?: boolean };
+    if (!payload.manual) {
+      // Hourly: skip when every own account was collected in the last 3 hours and has its history.
+      const [r] = await query<{ all: number; recent: number; pending: number }>(
+        "SELECT count(*)::int AS all, count(*) FILTER (WHERE last_collected_at > now() - interval '3 hours')::int AS recent, count(*) FILTER (WHERE history_at IS NULL)::int AS pending FROM cx_sa_accounts WHERE project_id=$1 AND own",
+        [projectId],
+      );
+      if (r?.all && r.recent === r.all && !r.pending) return { skipped: "collected in the last 3 hours" };
     }
-    // history: re-fetch everything each network keeps (Instagram: every post, ~2 years of reach;
-    // LinkedIn: every post, 12 months of daily statistics).
-    const history = (job.payload as { history?: boolean })?.history ? true : undefined;
-    await ctx.progress(0, 2, "Collecting Instagram analytics");
+    // The worker's lease lasts 10 minutes: report progress often (at most every 20 seconds) so a long history
+    // collection is never mistaken for a dead worker and restarted from the first account.
+    let step = 0;
+    let last = 0;
+    let label = "Collecting";
+    const beat = async () => {
+      if (Date.now() - last < 20_000) return;
+      last = Date.now();
+      await ctx.progress(step, 2, label);
+    };
     const { collectInstagram } = await import("./collect");
-    const ig = await collectInstagram(job.project_id, { history });
-    await ctx.progress(1, 2, "Collecting LinkedIn analytics");
     const { collectLinkedIn } = await import("./linkedin");
-    const li = await collectLinkedIn(job.project_id, { history });
-    const report = [...ig.map((r) => ({ ...r, network: "instagram" })), ...li.map((r) => ({ ...r, network: "linkedin" }))];
-    await ctx.progress(2, 2, `${report.filter((r) => r.ok).length} of ${report.length} accounts collected`);
+    // 1. Every account's recent data first (dashboards fill within minutes), Instagram and LinkedIn side by side.
+    label = "Collecting recent data for every account";
+    await ctx.progress(0, 2, label);
+    const [ig, li] = await Promise.all([collectInstagram(projectId, { beat }), collectLinkedIn(projectId, { beat })]);
+    // 2. Archived history: every post and the longest daily history each network keeps, for accounts without it
+    // yet (all of them when "Fetch full history" was clicked).
+    step = 1;
+    label = "Fetching archived history";
+    await ctx.progress(1, 2, label);
+    const force = !!payload.history;
+    const [igH, liH] = await Promise.all([collectInstagram(projectId, { beat, history: true, force, competitors: false }), collectLinkedIn(projectId, { beat, history: true, force })]);
+    const tag = (n: string) => (r: { account: string; ok: boolean; error?: string }) => ({ ...r, network: n });
+    const report = [...ig.map(tag("instagram")), ...li.map(tag("linkedin")), ...igH.map(tag("instagram-history")), ...liH.map(tag("linkedin-history"))];
+    await ctx.progress(2, 2, `${[...ig, ...li].filter((r) => r.ok).length} of ${ig.length + li.length} accounts collected`);
     return { report };
   },
 };

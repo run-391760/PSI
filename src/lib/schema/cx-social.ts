@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS cx_sa_accounts (
   last_error text,
   PRIMARY KEY (project_id, network, account_id)
 );
+-- When the account's full history (every post, the longest daily history) was last fetched.
+ALTER TABLE cx_sa_accounts ADD COLUMN IF NOT EXISTS history_at timestamptz;
 CREATE TABLE IF NOT EXISTS cx_sa_daily (
   project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   network text NOT NULL,

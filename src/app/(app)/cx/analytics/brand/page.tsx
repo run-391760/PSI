@@ -18,8 +18,8 @@ type SP = Record<string, string | string[] | undefined>;
 const NETWORKS: { id: string; name: string; built: boolean; needs?: string }[] = [
   { id: "instagram", name: "Instagram analytics", built: true },
   { id: "linkedin", name: "LinkedIn analytics", built: true },
-  { id: "facebook", name: "Facebook insights", built: false, needs: "Next: Page insights through the connected Facebook Page." },
-  { id: "youtube", name: "YouTube analytics", built: false, needs: "Next: channel analytics with the channel owner's OAuth token (Publishing → Channels & roles)." },
+  { id: "facebook", name: "Facebook insights", built: false, needs: "Connected. The Facebook Page dashboard (reach, engagement, posts) is being built next." },
+  { id: "youtube", name: "YouTube analytics", built: false, needs: "Connected. The YouTube channel dashboard (views, watch time, subscribers) is being built next." },
   { id: "x", name: "X analytics", built: false, needs: "Needs a paid X API plan for account metrics." },
 ];
 
@@ -33,10 +33,12 @@ export default async function BrandAnalyticsPage({ searchParams }: { searchParam
   const [ig, li, chans] = await Promise.all([
     listAccounts(brand.id, "instagram"),
     listAccounts(brand.id, "linkedin"),
-    query<{ kind: string; n: number }>("SELECT kind, count(*)::int n FROM cx_channels WHERE project_id=$1 AND status<>'paused' GROUP BY kind", [brand.id]),
+    query<{ kind: string; id: string; name: string; config: Record<string, unknown> }>("SELECT kind, id, name, config FROM cx_channels WHERE project_id=$1 AND status<>'paused' ORDER BY name", [brand.id]),
   ]);
   const byNet: Record<string, typeof ig> = { instagram: ig, linkedin: li };
-  const connected = (k: string) => chans.find((c) => c.kind === k)?.n ?? 0;
+  const connected = (k: string) => chans.filter((c) => c.kind === k).length;
+  // Networks without a dashboard yet still list the brand's connected profiles.
+  const profilesOf = (k: string) => chans.filter((c) => c.kind === k);
   return (
     <Page wide>
       <div className="mb-5 flex flex-wrap items-center gap-3">
@@ -70,13 +72,32 @@ export default async function BrandAnalyticsPage({ searchParams }: { searchParam
                   </li>
                 ))}
               </ul>
-              {!accounts.length && (
+              {!n.built && profilesOf(n.id).length > 0 && (
+                <>
+                  <ul className="flex-1 divide-y divide-border">
+                    {profilesOf(n.id).map((c) => (
+                      <li key={c.id} className="flex items-center gap-3 px-4 py-2.5">
+                        {typeof c.config?.avatar === "string" && c.config.avatar ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={c.config.avatar} alt="" referrerPolicy="no-referrer" className="h-9 w-9 rounded-full border border-border object-cover" />
+                        ) : <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-3 text-[12px] font-semibold text-text-2">{(c.name || "?").slice(0, 2).toUpperCase()}</span>}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14px] font-semibold text-text">{c.name}</span>
+                          <span className="block truncate text-[12px] text-text-3">{String(c.config?.label ?? c.config?.username ?? "")}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="border-t border-border px-4 py-2 text-[12px] text-text-3">{n.needs}</p>
+                </>
+              )}
+              {!accounts.length && (n.built || !profilesOf(n.id).length) && (
                 <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-6 text-center text-[13px] text-text-3">
                   {n.built
                     ? connected(n.id)
                       ? <p>Collecting the first data… refresh in a minute.</p>
                       : <><p>No profiles connected.</p><Link href={`/cx/settings/channels?brand=${brand.id}`} className="rounded-md bg-brand px-3 py-1.5 text-[12.5px] font-medium text-white">Add profile</Link></>
-                    : <p>{n.needs}</p>}
+                    : <p>{n.id === "x" ? n.needs : `No ${n.name.split(" ")[0]} profile connected. Add it in Omni-Channel Setup.`}</p>}
                 </div>
               )}
             </section>

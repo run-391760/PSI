@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { pool, type CollectOpts } from "./collect";
 
 /**
  * LinkedIn page analytics (Community Management API, rw_organization_admin) into cx_sa_*:
@@ -52,7 +53,12 @@ async function upsertDaily(projectId: string, org: string, day: string, v: Obj) 
   );
 }
 
-export async function collectLinkedIn(projectId: string, opts: { history?: boolean } = {}) {
+/**
+ * Routine pass: the last 30 days for new pages, the last 3 days otherwise, and the latest 50 posts. History pass:
+ * 12 months and every post, only for pages without it yet (or all when `force`). Three pages at a time.
+ */
+export async function collectLinkedIn(projectId: string, opts: CollectOpts & { force?: boolean } = {}) {
+  const beat = opts.beat ?? (async () => {});
   const { li, tokenFor, organizationLogo } = await import("@/lib/cx/inbox/linkedin");
   const { parseLittleText } = await import("@/lib/cx/inbox/linkedin-text");
   const chans = await query<{ id: string; project_id: string; name: string; config: Obj; secret_enc: string | null }>(
@@ -60,17 +66,25 @@ export async function collectLinkedIn(projectId: string, opts: { history?: boole
     [projectId],
   );
   const report: { account: string; ok: boolean; error?: string }[] = [];
+  // Every connected page is listed at once, so dashboards show them all while collecting.
   for (const ch of chans) {
     const org = String(ch.config?.accountId ?? "");
+    if (/urn:li:organization:\d+/.test(org))
+      await query("INSERT INTO cx_sa_accounts(project_id,network,account_id,own,name,channel_id) VALUES($1,'linkedin',$2,true,$3,$4) ON CONFLICT(project_id,network,account_id) DO UPDATE SET own=true, channel_id=$4", [projectId, org, ch.name ?? "", ch.id]);
+  }
+  const done = new Set((await query<{ account_id: string }>("SELECT account_id FROM cx_sa_accounts WHERE project_id=$1 AND network='linkedin' AND history_at IS NOT NULL", [projectId])).map((r) => r.account_id));
+  await pool(chans, 3, async (ch) => {
+    const org = String(ch.config?.accountId ?? "");
     const id = /urn:li:organization:(\d+)/.exec(org)?.[1];
-    if (!id) continue;
+    if (!id) return;
+    if (opts.history && done.has(org) && !opts.force) return;
     const errors: string[] = [];
     const note = (what: string, e: unknown) => { if (errors.length < 3) errors.push(`${what}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200)); };
     try {
       const token = await tokenFor(ch);
       if (!token) throw new Error("This LinkedIn channel has no access token.");
       const [seen] = await query<{ n: number }>("SELECT count(*)::int n FROM cx_sa_daily WHERE project_id=$1 AND network='linkedin' AND account_id=$2 AND impressions IS NOT NULL", [projectId, org]);
-      const history = opts.history ?? !seen?.n;
+      const history = !!opts.history;
       // Name and logo.
       const o = await li(`organizations/${id}`, token).then((r) => r.json).catch(() => ({} as Obj));
       const logo = await organizationLogo(org, token).catch(() => null);
@@ -90,9 +104,10 @@ export async function collectLinkedIn(projectId: string, opts: { history?: boole
       const todayStart = Date.parse(`${dayOf(Date.now())}T00:00:00Z`);
       const windows: [number, number][] = [];
       if (history) for (let w = 0; w < 12; w++) windows.push([todayStart - (w + 1) * 30 * DAY, todayStart - w * 30 * DAY]);
-      else windows.push([todayStart - 3 * DAY, todayStart]);
+      else windows.push([todayStart - (seen?.n ? 3 : 30) * DAY, todayStart]);
       for (const [start, end] of windows) {
         const ti = intervals(start, end);
+        await beat();
         try {
           const share = (await li(`organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${enc(org)}&${ti}`, token)).json;
           for (const el of (share.elements ?? []) as Obj[]) {
@@ -122,6 +137,7 @@ export async function collectLinkedIn(projectId: string, opts: { history?: boole
       // Posts: every post in history mode, else the latest 50; then their statistics, 20 per request.
       const posts: Obj[] = [];
       for (let start = 0; start < (history ? 2000 : 50); start += 50) {
+        await beat();
         try {
           const els = ((await li(`posts?q=author&author=${enc(org)}&count=50&start=${start}&sortBy=LAST_MODIFIED`, token)).json.elements ?? []) as Obj[];
           posts.push(...els);
@@ -141,6 +157,7 @@ export async function collectLinkedIn(projectId: string, opts: { history?: boole
       const urns = posts.map((p) => String(p.id ?? "")).filter(Boolean);
       for (let i = 0; i < urns.length; i += 20) {
         const batch = urns.slice(i, i + 20);
+        await beat();
         const ugc = batch.filter((u) => u.startsWith("urn:li:ugcPost:"));
         const share = batch.filter((u) => u.startsWith("urn:li:share:"));
         const parts = [ugc.length ? `ugcPosts=List(${ugc.map(enc).join(",")})` : "", share.length ? `shares=List(${share.map(enc).join(",")})` : ""].filter(Boolean);
@@ -159,7 +176,7 @@ export async function collectLinkedIn(projectId: string, opts: { history?: boole
           } catch (e) { note("post statistics", e); }
         }
       }
-      await query("UPDATE cx_sa_accounts SET last_collected_at=now(), last_error=$3 WHERE project_id=$1 AND network='linkedin' AND account_id=$2", [projectId, org, errors.join("; ") || null]);
+      await query("UPDATE cx_sa_accounts SET last_collected_at=now(), last_error=$3, history_at=CASE WHEN $4 THEN now() ELSE history_at END WHERE project_id=$1 AND network='linkedin' AND account_id=$2", [projectId, org, errors.join("; ") || null, history]);
       report.push({ account: org, ok: true, error: errors.join("; ") || undefined });
     } catch (e) {
       const msg = (e instanceof Error ? e.message : String(e)).slice(0, 300);
@@ -170,6 +187,6 @@ export async function collectLinkedIn(projectId: string, opts: { history?: boole
       );
       report.push({ account: org, ok: false, error: msg });
     }
-  }
+  });
   return report;
 }
