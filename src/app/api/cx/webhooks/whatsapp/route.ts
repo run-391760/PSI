@@ -5,8 +5,8 @@ import { mapWhatsApp, verifyMetaSignature } from "@/lib/cx/inbox/webhooks";
 /**
  * WhatsApp Business Cloud API webhook.
  * Setup (Meta App → WhatsApp → Configuration): Callback URL = https://<your-host>/api/cx/webhooks/whatsapp,
- * Verify token = the value of WHATSAPP_VERIFY_TOKEN, subscribe to "messages". Set META_APP_SECRET to
- * enforce X-Hub-Signature-256 verification. Then connect a WhatsApp channel (Settings → Channels) with
+ * Verify token = WHATSAPP_VERIFY_TOKEN and app secret = META_APP_SECRET. Subscribe to "messages".
+ * Then connect a WhatsApp channel (Settings → Channels) with
  * the phone number id; inbound messages become tickets. Replies need WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID.
  */
 export async function GET(req: Request) {
@@ -18,10 +18,10 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!process.env.WHATSAPP_VERIFY_TOKEN) return NextResponse.json({ error: "WhatsApp is not configured" }, { status: 503 });
-  const raw = await req.text();
   const secret = process.env.META_APP_SECRET;
-  if (secret && !verifyMetaSignature(secret, raw, req.headers.get("x-hub-signature-256"))) return NextResponse.json({ error: "Bad signature" }, { status: 401 });
+  if (!process.env.WHATSAPP_VERIFY_TOKEN || !secret) return NextResponse.json({ error: "WhatsApp is not configured" }, { status: 503 });
+  const raw = await req.text();
+  if (!verifyMetaSignature(secret, raw, req.headers.get("x-hub-signature-256"))) return NextResponse.json({ error: "Bad signature" }, { status: 401 });
   let body: unknown;
   try {
     body = JSON.parse(raw);

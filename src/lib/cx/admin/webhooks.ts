@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { requestPublic } from "@/lib/crawler";
 import { query } from "@/lib/db";
 import { AppError } from "@/lib/domain";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
@@ -61,7 +62,7 @@ export async function emitEvent(projectId: string, event: WebhookEvent, data: Re
 async function post(url: string, secret: string, body: string, event: string) {
   const ts = Math.floor(Date.now() / 1000);
   try {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "user-agent": "SynapseCX-Webhooks/1", "x-cx-event": event, "x-cx-timestamp": String(ts), "x-cx-signature": signPayload(secret, ts, body) }, body, redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    const r = await requestPublic(new URL(url), { method: "POST", userAgent: "SynapseCX-Webhooks/1", headers: { "content-type": "application/json", "x-cx-event": event, "x-cx-timestamp": String(ts), "x-cx-signature": signPayload(secret, ts, body) }, body, maxBytes: 0, timeoutMs: 10_000 });
     return { status: r.status, error: deliveredOk(r.status) ? null : `HTTP ${r.status}` };
   } catch (e) {
     return { status: null, error: e instanceof Error ? e.message.slice(0, 200) : "Request failed" };
@@ -159,12 +160,18 @@ export async function externalData(projectId: string, target: "ticket" | "contac
       const url = safeWebhookUrl(fill(a.url, vars, true));
       if (!url) throw new Error("URL resolves to a private address");
       const [h] = await query<{ headers_enc: string | null }>("SELECT headers_enc FROM cx_admin_external_apis WHERE id=$1", [a.id]);
-      const headers: Record<string, string> = { accept: "application/json" };
-      for (const line of (h?.headers_enc ? decryptSecret(h.headers_enc) : "").split("\n")) { const i = line.indexOf(":"); if (i > 0) headers[line.slice(0, i).trim()] = line.slice(i + 1).trim(); }
-      if (a.method === "POST") headers["content-type"] ??= "application/json";
-      const r = await fetch(url, { method: a.method, headers, body: a.method === "POST" ? fill(a.body, vars, false) : undefined, redirect: "manual", signal: AbortSignal.timeout(8000) });
-      const data = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const headers = new Headers({ accept: "application/json" });
+      for (const line of (h?.headers_enc ? decryptSecret(h.headers_enc) : "").split("\n")) {
+        const i = line.indexOf(":");
+        if (i > 0) headers.set(line.slice(0, i).trim(), line.slice(i + 1).trim());
+      }
+      const body = a.method === "POST" ? fill(a.body, vars, false) : undefined;
+      if (body !== undefined && !headers.has("content-type")) headers.set("content-type", "application/json");
+      const r = await requestPublic(new URL(url), { method: a.method, headers: Object.fromEntries(headers), body, timeoutMs: 8000 });
+      if (!deliveredOk(r.status)) throw new Error(`HTTP ${r.status}`);
+      if (r.truncated) throw new Error("External API response exceeds the 2 MB limit.");
+      let data: unknown = null;
+      try { data = JSON.parse(r.body.toString("utf8")); } catch {}
       out.push({ api: a.name, ok: true, error: null, rows: a.mapping.map((m) => { const v = pick(data, m.path); return { label: m.label, value: v == null ? "n/a" : typeof v === "object" ? JSON.stringify(v).slice(0, 200) : String(v) }; }) });
     } catch (e) {
       out.push({ api: a.name, ok: false, error: e instanceof Error ? e.message : "Failed", rows: [] });

@@ -66,11 +66,14 @@ export async function createTicketAction(brandId: string, mentionId: string): Pr
 /** Like an item (a ticket's post / comment, or a listening mention) as the brand's own profile on that network. */
 export async function likeAction(brandId: string, ref: { ticketId?: string; mentionId?: string }): Promise<ActionResult<{ as: string }>> {
   try {
-    const { project } = await brand(brandId);
+    const { user, project } = await brand(brandId);
     if (project.role === "viewer") throw new Error("Viewers cannot like posts.");
-    const { likeItem, mentionTarget, ticketTarget } = await import("@/lib/cx/engage");
+    const { likeItem, mentionTarget, recordEngagement, ticketTarget } = await import("@/lib/cx/engage");
     const target = ref.mentionId ? await mentionTarget(project.id, ref.mentionId) : await ticketTarget(project.id, String(ref.ticketId ?? ""));
-    return { ok: true, data: await likeItem(project.id, target) };
+    const r = await likeItem(project.id, target);
+    await recordEngagement(project.id, { id: user.id, name: user.name }, ref, "like", target.network, r.as).catch((e) => console.error("[cx] like history", e));
+    revalidatePath("/cx/inbox");
+    return { ok: true, data: r };
   } catch (e) {
     return actionError(e);
   }
@@ -79,11 +82,12 @@ export async function likeAction(brandId: string, ref: { ticketId?: string; ment
 /** Reply to a listening mention (YouTube video / comment, X post) as the brand's own profile. */
 export async function replyMentionAction(brandId: string, mentionId: string, text: string): Promise<ActionResult<{ as: string; url: string | null }>> {
   try {
-    const { project } = await brand(brandId);
+    const { user, project } = await brand(brandId);
     if (project.role === "viewer") throw new Error("Viewers cannot reply.");
-    const { mentionTarget, replyItem } = await import("@/lib/cx/engage");
-    const r = await replyItem(project.id, await mentionTarget(project.id, mentionId), String(text ?? "").slice(0, 10000));
-    await bulkUpdate(project.id, { ids: [mentionId], op: "actioned" }).catch(() => 0);
+    const { mentionTarget, recordEngagement, replyItem } = await import("@/lib/cx/engage");
+    const target = await mentionTarget(project.id, mentionId);
+    const r = await replyItem(project.id, target, String(text ?? "").slice(0, 10000));
+    await recordEngagement(project.id, { id: user.id, name: user.name }, { mentionId }, "reply", target.network, r.as).catch((e) => console.error("[cx] reply history", e));
     revalidatePath("/cx/listening");
     return { ok: true, data: r };
   } catch (e) {

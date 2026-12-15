@@ -114,10 +114,6 @@ export async function fetchPublic(
   return { ...result, url: url.toString() };
 }
 
-/* ------------------------------------------------------------------------------------------------ */
-/* Low-level single-hop fetch (used by Site Audit; also safe for other tools).                        */
-/* ------------------------------------------------------------------------------------------------ */
-
 export type HopOptions = {
   method?: "GET" | "HEAD";
   userAgent?: string;
@@ -151,7 +147,18 @@ export type HopResult = {
 
 /** One HTTP request without following redirects. Throws AppError/network errors (see describeFetchError). */
 export async function fetchHop(input: string, opts: HopOptions = {}): Promise<HopResult> {
-  const url = new URL(safeUrl(input));
+  return requestPublic(new URL(safeUrl(input)), opts);
+}
+
+type PublicRequestOptions = Omit<HopOptions, "method"> & {
+  method?: "GET" | "HEAD" | "POST";
+  headers?: Record<string, string>;
+  body?: string;
+};
+
+export async function requestPublic(url: URL, opts: PublicRequestOptions): Promise<HopResult> {
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+    throw new AppError("Only public HTTP(S) URLs without credentials are supported.");
   const resolved = await resolvePublic(url.hostname, opts.dnsCache);
   const method = opts.method ?? "GET";
   const maxBytes = opts.maxBytes ?? 2_000_000;
@@ -177,6 +184,7 @@ export async function fetchHop(input: string, opts: HopOptions = {}): Promise<Ho
           Accept: opts.accept ?? "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
           "Accept-Encoding": opts.compressed === false ? "identity" : "gzip, deflate, br",
           "Accept-Language": "en;q=0.9,*;q=0.5",
+          ...opts.headers,
         },
         // Certificate details are only available on a full handshake, so TLS probes skip session reuse.
         agent: opts.tlsInfo && isHttps ? new https.Agent({ maxCachedSessions: 0, keepAlive: false }) : opts.agents ? (isHttps ? opts.agents.https : opts.agents.http) : undefined,
@@ -237,7 +245,7 @@ export async function fetchHop(input: string, opts: HopOptions = {}): Promise<Ho
       request.destroy(Object.assign(new AppError(`Timed out after ${Math.round(timeoutMs / 1000)} s.`, 504), { code: "TIMEOUT" }));
     }, timeoutMs);
     request.on("error", (e) => settle(() => reject(e)));
-    request.end();
+    request.end(opts.body);
   });
 }
 

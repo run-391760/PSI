@@ -2,6 +2,7 @@ import { createSign, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { query } from "@/lib/db";
 import { AppError } from "@/lib/domain";
+import { localRedirect } from "@/lib/local-redirect";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 
 /**
@@ -146,7 +147,7 @@ export async function startGoogleAuth(userId: string, returnTo: string, requestO
   return `${AUTH_URL}?${params}`;
 }
 
-const safeReturn = (p: string) => (p.startsWith("/") && !p.startsWith("//") ? p : "/settings?tab=integrations");
+const safeReturn = (path: string) => localRedirect(path, "/settings?tab=integrations");
 
 async function tokenRequest(body: Record<string, string>) {
   const res = await fetch(TOKEN_URL, {
@@ -190,7 +191,7 @@ export async function finishGoogleAuth(userId: string, code: string, state: stri
        access_token_enc=excluded.access_token_enc, access_expires_at=excluded.access_expires_at, connected_at=now()`,
     [userId, email, data.scope ?? GOOGLE_SCOPES.join(" "), encryptSecret(refresh), encryptSecret(data.access_token), Math.max(60, (data.expires_in ?? 3600) - 60)],
   );
-  return row.return_to;
+  return safeReturn(row.return_to);
 }
 
 /** A valid access token, refreshed when needed. Revoked access removes the connection. */

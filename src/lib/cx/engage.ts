@@ -60,8 +60,20 @@ export async function actingProfiles(projectId: string): Promise<Record<string, 
   return Object.fromEntries(rows.map((r) => [r.kind, r.label || r.external_id]));
 }
 
+/** The network's own reason, not "Something went wrong": a refused token or permission needs a person to fix it. */
+async function plainErrors<T>(network: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof AppError) throw e;
+    const name = network === "x" ? "X" : network === "linkedin" ? "LinkedIn" : network === "youtube" ? "YouTube" : network === "facebook" ? "Facebook" : network;
+    throw new AppError(`${name} refused: ${e instanceof Error ? e.message : String(e)}`.slice(0, 400), 400);
+  }
+}
+
 /** Like as the brand. Returns the profile acted as. */
-export async function likeItem(projectId: string, t: EngageTarget): Promise<{ as: string }> {
+export const likeItem = (projectId: string, t: EngageTarget) => plainErrors(t.network, () => likeItemRaw(projectId, t));
+async function likeItemRaw(projectId: string, t: EngageTarget): Promise<{ as: string }> {
   const s = engageSupport(t);
   if (!s.like) throw new AppError(s.why ?? "This item cannot be liked from the platform.", 400);
   switch (t.network) {
@@ -95,7 +107,8 @@ export async function likeItem(projectId: string, t: EngageTarget): Promise<{ as
 }
 
 /** Reply / comment as the brand (YouTube and X; Facebook and LinkedIn replies go through the inbox composer). */
-export async function replyItem(projectId: string, t: EngageTarget, text: string): Promise<{ as: string; url: string | null }> {
+export const replyItem = (projectId: string, t: EngageTarget, text: string) => plainErrors(t.network, () => replyItemRaw(projectId, t, text));
+async function replyItemRaw(projectId: string, t: EngageTarget, text: string): Promise<{ as: string; url: string | null }> {
   const body = text.trim();
   if (!body) throw new AppError("Write a reply.", 400);
   if (!engageSupport(t).reply) throw new AppError(engageSupport(t).why ?? "Replies are not available here.", 400);
@@ -116,6 +129,25 @@ export async function replyItem(projectId: string, t: EngageTarget, text: string
     return { as: "your X account", url: j.data?.id ? `https://x.com/i/web/status/${j.data.id}` : null };
   }
   throw new AppError("Reply to Facebook and LinkedIn items from the inbox (open the ticket).", 400);
+}
+
+const NETWORK_NAME: Record<string, string> = { facebook: "Facebook", linkedin: "LinkedIn", youtube: "YouTube", x: "X", instagram: "Instagram" };
+/**
+ * Activity history for an engagement: an event on the ticket (its History tab), the mention marked actioned,
+ * and an audit-log entry under the person who did it.
+ */
+export async function recordEngagement(projectId: string, user: { id: string; name: string }, ref: { ticketId?: string; mentionId?: string }, action: "like" | "reply", network: string, as: string) {
+  const [m] = ref.mentionId ? await query<{ ticket_id: string | null }>("SELECT ticket_id FROM cx_mentions WHERE id=$1 AND project_id=$2", [ref.mentionId, projectId]) : [];
+  const ticketId = ref.ticketId || m?.ticket_id || null;
+  const what = `${action === "like" ? "liked" : "replied to"} the ${ref.mentionId ? "mention" : "post / comment"} on ${NETWORK_NAME[network] ?? network} as ${as}`;
+  if (ticketId) {
+    const { logEvent } = await import("@/lib/cx/inbox/store");
+    await logEvent(query, ticketId, user.name, action === "like" ? "liked" : "engaged", what);
+    await query("UPDATE cx_tickets SET updated_at=now() WHERE id=$1 AND project_id=$2", [ticketId, projectId]);
+  }
+  if (ref.mentionId) await query("UPDATE cx_mentions SET status='actioned' WHERE id=$1 AND project_id=$2 AND status<>'ignored'", [ref.mentionId, projectId]);
+  const { audit } = await import("@/lib/cx/admin/audit");
+  await audit(projectId, user, `engage.${action}`, ticketId ? `ticket:${ticketId}` : `mention:${ref.mentionId}`, what).catch(() => {});
 }
 
 /** The engage target of a listening mention. */

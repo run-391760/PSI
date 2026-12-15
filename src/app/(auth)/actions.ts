@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { hash, login, logout, rateLimit, register } from "@/lib/auth";
 import { AppError } from "@/lib/domain";
+import { localRedirect } from "@/lib/local-redirect";
 
 export type AuthState = { error?: string } | undefined;
 
@@ -22,7 +23,7 @@ export async function loginAction(_: AuthState, form: FormData): Promise<AuthSta
     return { error: e instanceof AppError ? e.message : "Sign-in failed. Try again." };
   }
   const next = String(form.get("next") || "/dashboard");
-  redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
+  redirect(localRedirect(next, "/dashboard"));
 }
 
 export async function registerAction(_: AuthState, form: FormData): Promise<AuthState> {

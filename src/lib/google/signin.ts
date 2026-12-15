@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { hash, passwordHash, rateLimit, setSession } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { AppError } from "@/lib/domain";
+import { localRedirect } from "@/lib/local-redirect";
 import { oauthConfigured } from "./oauth";
 
 /**
@@ -24,7 +25,7 @@ export const signInRedirectUri = (requestOrigin: string) => `${appOrigin(request
 const b64url = (b: Buffer) => b.toString("base64url");
 
 /** Where to go after sign-in: only same-site paths. */
-export const safeNext = (next: unknown) => (typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next.slice(0, 500) : "/dashboard");
+export const safeNext = (next: unknown) => localRedirect(next, "/dashboard").slice(0, 500);
 
 export const signupDomains = (env: Record<string, string | undefined> = process.env) => (env.GOOGLE_SIGNUP_DOMAINS ?? "").split(",").map((d) => d.trim().toLowerCase().replace(/^@/, "")).filter(Boolean);
 
