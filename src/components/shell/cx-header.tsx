@@ -13,6 +13,7 @@ import { CxCommandMenu } from "./cx-command-menu";
 import { LiveNotices } from "./live-notices";
 import { AccountMenu, AlertsBell, DisplayMenu, iconBtn, WorkspaceSwitch } from "./topbar";
 import { AgentStatusSection, PresenceHeartbeat } from "@/components/cx/agent-status";
+import { useShellAccess } from "./access";
 
 const TAB_ICONS = { monitor: MessagesSquare, analytics: ChartNoAxesCombined, publish: Send, dashboard: LayoutDashboard };
 
@@ -20,6 +21,7 @@ export function CxHeader({ user, unread, onMenu, logoutAction }: { user: { name:
   const pathname = usePathname();
   const search = useSearchParams();
   const params = useMemo(() => new URLSearchParams(search.toString()), [search]);
+  const access = useShellAccess();
   const tab = cxTabFor(pathname);
   const [help, setHelp] = useState(false);
   useEffect(() => {
@@ -58,7 +60,7 @@ export function CxHeader({ user, unread, onMenu, logoutAction }: { user: { name:
           <AlertsBell unread={unread} href={keepParams("/cx/notifications", params)} label="Notifications" />
           <LiveNotices />
           <PresenceHeartbeat />
-          <AccountMenu user={user} logoutAction={logoutAction} extra={<><AgentStatusSection brand={params.get("brand")} /><MenuItem href={keepParams("/cx/settings", params)} icon={<Settings className="h-4 w-4 text-text-3" />}>CX settings</MenuItem><MenuItem href="/dashboard" icon={<ChartNoAxesCombined className="h-4 w-4 text-text-3" />}>SEO workspace</MenuItem></>} />
+          <AccountMenu user={user} logoutAction={logoutAction} extra={<><AgentStatusSection brand={params.get("brand")} />{access.cxAdmin && <MenuItem href={keepParams("/cx/settings", params)} icon={<Settings className="h-4 w-4 text-text-3" />}>CX settings</MenuItem>}{access.seo && <MenuItem href="/dashboard" icon={<ChartNoAxesCombined className="h-4 w-4 text-text-3" />}>SEO workspace</MenuItem>}</>} />
         </div>
       </div>
       <div className="cx-mobile-tabs flex items-center gap-2 border-t border-border px-3 pb-2 pt-1.5 lg:hidden">
@@ -68,7 +70,7 @@ export function CxHeader({ user, unread, onMenu, logoutAction }: { user: { name:
         <div className="space-y-2">
           {[["Find pages, settings & conversations", "⌘ / Ctrl K"], ["Toggle focus mode", "⌘ / Ctrl + Backslash"], ["Show keyboard shortcuts", "?"], ["Close a menu or dialog", "Esc"], ["Navigate search suggestions", "↑ ↓"], ["Complete a conversation search filter", "Tab"], ["Send in supported reply & note editors", "⌘ / Ctrl Enter"]].map(([label, key]) => <div key={label} className="flex items-center justify-between gap-5 rounded-xl bg-surface-2 px-4 py-3"><span className="text-[12.5px] text-text-2">{label}</span><kbd className="shrink-0 rounded-md border border-border-strong bg-surface px-2 py-1 text-[11px] font-semibold text-text">{key}</kbd></div>)}
         </div>
-        <div className="mt-5 border-t border-border pt-4"><span className="mb-2 block text-[11px] text-text-3">Switch workspace</span><WorkspaceSwitch /></div>
+        {access.seo && <div className="mt-5 border-t border-border pt-4"><span className="mb-2 block text-[11px] text-text-3">Switch workspace</span><WorkspaceSwitch /></div>}
       </Dialog>
     </header>
   );

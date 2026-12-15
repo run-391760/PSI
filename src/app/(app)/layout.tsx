@@ -10,13 +10,23 @@ import { SEO_TAB_HREFS } from "@/lib/seo/access/catalog";
 import { seoAccess } from "@/lib/seo/access/members";
 import { pathAllowed } from "@/lib/seo/access/pure";
 import { demoAllowed, providerStatus } from "@/lib/data-mode";
+import { listCxBrands } from "@/lib/cx/context";
+import { isUngatedPath } from "@/lib/seo/access/pure";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePageUser();
-  const [[{ count, cx_count }], access] = await Promise.all([
+  const [[{ count, cx_count }], access, brands] = await Promise.all([
     query<{ count: number; cx_count: number }>(`SELECT count(*)::int AS count, count(*) FILTER (WHERE ${CX_NOTIFICATION_SQL})::int AS cx_count FROM notifications n WHERE n.owner_id=$1 AND n.read_at IS NULL`, [user.id]),
     seoAccess(user.id),
+    listCxBrands(user.id),
   ]);
+  // The SEO workspace is for the Super Admin and users granted SEO access; everyone else works in CX.
+  if (!access.seo) {
+    const path = (await headers()).get("x-pathname") ?? "";
+    if (path && !isUngatedPath(path)) redirect("/cx");
+  }
+  // CX Settings: Super Admin (brand owner) or Admin of at least one brand.
+  const cxAdmin = brands.some((b) => b.role === "owner" || b.role === "admin");
 
   // Enforce SEO per-tab access. CX, settings and account paths are not gated here (own guards).
   const allowed = access.tabs === "all" ? "all" : new Set(access.tabs);
@@ -27,7 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const allowedTools = access.tabs === "all" ? null : access.tabs;
 
   return (
-    <AppShell user={{ name: user.name, email: user.email }} unread={count} cxUnread={cx_count} logoutAction={logoutAction} available={demoAllowed() ? undefined : providerStatus()} allowedTools={allowedTools}>
+    <AppShell user={{ name: user.name, email: user.email }} unread={count} cxUnread={cx_count} logoutAction={logoutAction} available={demoAllowed() ? undefined : providerStatus()} allowedTools={allowedTools} access={{ seo: access.seo, cxAdmin }}>
       <IdleLogout action={logoutAction} />
       {children}
     </AppShell>

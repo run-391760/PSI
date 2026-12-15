@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { actionError, type ActionResult } from "@/app/(app)/projects/actions";
+import { AppError } from "@/lib/domain";
 import { brandUser } from "@/lib/cx/inbox/guard";
 import type { CxBrand } from "@/lib/cx/context";
 import { assertIpAllowed } from "./ip";
@@ -15,9 +16,12 @@ export async function settingsAction<T>(
   perm: Permission | null,
   paths: string[],
   fn: (user: { id: string; name: string; email: string }, project: CxBrand) => Promise<T>,
+  opts: { anyRole?: boolean } = {},
 ): Promise<ActionResult<T>> {
   try {
     const { user, project } = await brandUser(brand);
+    // Settings changes: this brand's Super Admin (owner) and Admins only (listening topics opt out).
+    if (!opts.anyRole && project.role !== "owner" && project.role !== "admin") throw new AppError("Only the Super Admin or an Admin can change settings.", 403);
     if (perm) await requirePermission(brand, user.id, perm, "change these settings");
     await assertIpAllowed(brand, user.id);
     const data = await fn(user, project);

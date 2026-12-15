@@ -11,6 +11,7 @@ import { CxSidebar } from "./cx-sidebar";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import { UiPrefsProvider, useUiPrefs } from "./ui-prefs";
+import { AccessProvider } from "./access";
 import "./declutter.css";
 import "./cx-shell.css";
 import "./color-theme.css";
@@ -19,7 +20,7 @@ import "./seo-shell.css";
 
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
-type FrameProps = { user: { name: string; email: string }; unread: number; cxUnread?: number; logoutAction: () => Promise<void>; available?: Record<string, boolean>; allowedTools?: string[] | null; children: ReactNode };
+type FrameProps = { user: { name: string; email: string }; unread: number; cxUnread?: number; logoutAction: () => Promise<void>; available?: Record<string, boolean>; allowedTools?: string[] | null; access?: { seo: boolean; cxAdmin: boolean }; children: ReactNode };
 
 function useFocusShortcuts() {
   const { prefs, update } = useUiPrefs();
@@ -98,7 +99,9 @@ function Frame(props: FrameProps) {
 export function AppShellClient({ prefs, ...props }: { prefs: UiPrefs } & FrameProps) {
   return (
     <UiPrefsProvider initial={prefs}>
-      <Frame {...props} />
+      <AccessProvider value={props.access ?? { seo: true, cxAdmin: true }}>
+        <Frame {...props} />
+      </AccessProvider>
     </UiPrefsProvider>
   );
 }

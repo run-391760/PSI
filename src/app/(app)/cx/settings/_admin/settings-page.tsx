@@ -34,7 +34,8 @@ export async function settingsPage(sp: SP, opts: { title: string; path: string; 
       ctx: null,
     };
   const { perms, base } = await permissionsFor(brand.id, user.id);
-  if (opts.perm && !perms.includes(opts.perm))
+  // CX Settings is for this brand's Super Admin (owner) and Admins only, whatever a custom role grants.
+  if ((brand.role !== "owner" && brand.role !== "admin") || (opts.perm && !perms.includes(opts.perm)))
     return {
       el: (
         <Page>
@@ -44,7 +45,7 @@ export async function settingsPage(sp: SP, opts: { title: string; path: string; 
       ),
       ctx: null,
     };
-  return { el: null, ctx: { user, brand, switcher, crumbs, perms, base, canEdit: brand.role !== "viewer" && (!opts.perm || perms.includes(opts.perm)) } };
+  return { el: null, ctx: { user, brand, switcher, crumbs, perms, base, canEdit: !opts.perm || perms.includes(opts.perm) } };
 }
 
 /** Konnect-style page title row: title (+ brand), actions on the right, brand switcher. */

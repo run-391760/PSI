@@ -14,7 +14,8 @@ import { effectiveTabs, type SeoRole } from "./pure";
  * membership row keeps full access (no lock-outs); only users saved with role "member" are restricted.
  */
 
-export type SeoAccess = { role: SeoRole | "grandfathered"; manager: boolean; tabs: "all" | string[] };
+/** seo: may open the SEO workspace at all (the default owner, or a user saved in Settings → Users with a role). */
+export type SeoAccess = { role: SeoRole | "grandfathered"; manager: boolean; tabs: "all" | string[]; seo: boolean };
 export type SeoMemberView = { userId: string; email: string; name: string; role: SeoRole | "grandfathered"; tabs: string[]; manager: boolean; isYou: boolean; createdAt: string };
 
 const ownerEmail = () => process.env.OWNER_EMAIL?.trim().toLowerCase() || null;
@@ -43,7 +44,9 @@ export async function seoAccess(userId: string): Promise<SeoAccess> {
   const manager = role === "owner" || role === "admin";
   const tabs = effectiveTabs(row ? { role: row.role, tabs: row.tabs } : null);
   // Default owner without an explicit row still gets everything.
-  return { role, manager: manager || isDefaultOwner, tabs: isDefaultOwner ? "all" : tabs === "all" ? "all" : [...tabs] };
+  // Users without an SEO membership (for example CX agents an admin created) don't get the SEO workspace: only the
+  // Super Admin (default owner) and people the Super Admin or an SEO admin added in Settings → Users do.
+  return { role, manager: manager || isDefaultOwner, tabs: isDefaultOwner ? "all" : tabs === "all" ? "all" : [...tabs], seo: isDefaultOwner || !!row };
 }
 
 export async function isSeoManager(userId: string): Promise<boolean> {
