@@ -121,7 +121,7 @@ export async function saveTopic(projectId: string, input: TopicInput, id?: strin
     if (t.objective !== undefined) opts.push(["objective", t.objective, ""]);
     if (!id && userId) opts.push(["created_by", userId, ""]);
     const cols = opts.map((o) => o[0]);
-    const vals = opts.map((o, i) => `${i + 2}${o[2]}`);
+    const vals = opts.map((o, i) => `$${i + 2}${o[2]}`);
     await q(
       `INSERT INTO cx_listening_topic_opts(topic_id,${cols.join(",")},updated_at) VALUES($1,${vals.join(",")},now())
        ON CONFLICT(topic_id) DO UPDATE SET ${cols.filter((c) => c !== "created_by").map((c) => `${c}=excluded.${c}`).join(",")}, updated_at=now()`,
