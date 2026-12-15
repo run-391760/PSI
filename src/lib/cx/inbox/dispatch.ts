@@ -23,7 +23,8 @@ import { buildCommentMentions } from "./linkedin-text";
 export type Delivery = { delivery: "sent" | "stored" | "failed"; note: string | null };
 export type ReplyInput = { body: string; note?: boolean; status?: Status | CrmStatus | null; attachmentIds?: string[]; replyToId?: string | null; signature?: boolean; /** Facebook/Instagram comment threads: DM the commenter instead of replying in public. */ privateReply?: boolean;
   /** LinkedIn: people tagged in the reply ("@Name" in the text), shown as mentions on LinkedIn. */ mentions?: { name: string; urn: string }[];
-  /** LinkedIn: reply as another connected page of the brand (a post that tags several of its pages). */ asChannelId?: string | null };
+  /** Reply as another connected page / account of the brand (LinkedIn, Facebook, Instagram). */ asChannelId?: string | null;
+  /** Also post the same reply from these other connected profiles of the same network ("Comment from" with several ticked). */ alsoChannelIds?: string[] };
 
 export async function postReply(projectId: string, ticketId: string, user: { id: string; name: string }, input: ReplyInput): Promise<Delivery> {
   const body = input.body.trim();
@@ -67,6 +68,21 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
     const r = await deliver(projectId, t, body, { files, replyTo, signatureUser: input.signature === false ? null : user.id, privateReply: !!input.privateReply, mentions: input.mentions, asChannelId: input.asChannelId ?? null });
     result = r.result;
     externalId = r.externalId;
+    // "Comment from" with several profiles ticked: the same reply from each of the others; their outcome is noted.
+    const extra = [...new Set((input.alsoChannelIds ?? []).filter((id) => id && id !== (input.asChannelId ?? t.channel_id)))].slice(0, 20);
+    if (extra.length && !input.note && !input.privateReply && result.delivery === "sent") {
+      const names = new Map((await query<{ id: string; name: string }>("SELECT id, name FROM cx_channels WHERE project_id=$1 AND id = ANY($2)", [projectId, extra])).map((c) => [c.id, c.name]));
+      const ok: string[] = [], bad: string[] = [];
+      for (const id of extra) {
+        try {
+          const x = await deliver(projectId, t, body, { replyTo, mentions: input.mentions, asChannelId: id });
+          (x.result.delivery === "sent" ? ok : bad).push(x.result.delivery === "sent" ? names.get(id) ?? id : `${names.get(id) ?? id} (${x.result.note ?? "not sent"})`);
+        } catch (e) {
+          bad.push(`${names.get(id) ?? id} (${e instanceof Error ? e.message.slice(0, 120) : "failed"})`);
+        }
+      }
+      result = { ...result, note: [result.note, ok.length ? `Also posted from ${ok.join(", ")}.` : "", bad.length ? `Not posted from ${bad.join("; ")}.` : ""].filter(Boolean).join(" ") || null };
+    }
   } catch (e) {
     result = { delivery: "failed", note: e instanceof Error ? e.message.slice(0, 300) : "Delivery failed" };
   }
@@ -154,7 +170,14 @@ async function deliver(projectId: string, t: T, body: string, extra: Extra = {})
     return { result: { delivery: "sent", note: null }, externalId: d.messages?.[0]?.id ?? null };
   }
   if ((kind === "facebook" || kind === "instagram") && t.channel_id) {
-    const [ch] = await query<{ project_id: string; secret_enc: string | null; config: { accountId?: string; humanAgent?: boolean } }>("SELECT project_id,secret_enc,config FROM cx_channels WHERE id=$1", [t.channel_id]);
+    // Another connected profile of the brand on the same network may answer (checked here, not trusted from the browser).
+    let fromId = t.channel_id;
+    if (extra.asChannelId && extra.asChannelId !== t.channel_id) {
+      const [ok] = await query<{ id: string }>("SELECT id FROM cx_channels WHERE id=$1 AND project_id=$2 AND kind=$3 AND status<>'paused'", [extra.asChannelId, projectId, kind]);
+      if (!ok) throw new AppError(`That ${kind === "facebook" ? "Facebook Page" : "Instagram account"} is not connected to this brand.`, 400);
+      fromId = ok.id;
+    }
+    const [ch] = await query<{ project_id: string; secret_enc: string | null; config: { accountId?: string; humanAgent?: boolean } }>("SELECT project_id,secret_enc,config FROM cx_channels WHERE id=$1", [fromId]);
     const { graph, metaToken } = await import("./social");
     // The channel's Page token, else the brand's Publishing token for the same account, else META_PAGE_ACCESS_TOKEN.
     const token = ch ? await metaToken(ch, kind) : null;

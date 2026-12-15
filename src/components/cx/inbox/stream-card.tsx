@@ -31,6 +31,7 @@ import { ACCENT_BG, ACCENT_TEXT, useStream, useStreamHref } from "./stream-ui";
 import { Ago } from "./time";
 import { Avatar, SentimentBadge, StatusBadge } from "./ui";
 import { LinkedInNameFix } from "./linkedin-name";
+import { CommentFrom } from "./comment-from";
 
 export type CardVariant = "ticket" | "queued" | "message" | "bookmark";
 const DONE = new Set(["solved", "closed", "ignored"]);
@@ -410,6 +411,10 @@ function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
   const { brand } = useStream();
   const [text, setText] = useState("");
   const [status, setStatus] = useState("");
+  // "Comment from": public comments on Facebook / Instagram / LinkedIn can go out from other connected profiles too.
+  const channelId = c.profileKey.startsWith("ch:") ? c.profileKey.slice(3) : null;
+  const canPickFrom = c.isPublic && !!channelId && ["facebook", "instagram", "linkedin"].includes(c.network);
+  const [fromIds, setFromIds] = useState<string[]>(channelId ? [channelId] : []);
   const [busy, setBusy] = useState<"reply" | "note" | "ai" | null>(null);
   const [error, setError] = useState<string | null>(null);
   // AI: a brand-voice draft for this ticket, optionally steered by an instruction (rewrites the current draft).
@@ -445,7 +450,8 @@ function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
   const send = async (note: boolean) => {
     if (!text.trim()) return setError("Write a message first.");
     setBusy(note ? "note" : "reply"); setError(null);
-    const r = await replyAction(brand, c.ticketId!, { body: text.trim(), note, status: note ? null : ((status || null) as CrmStatus | null) });
+    const from = canPickFrom && !note ? { asChannelId: fromIds[0] && fromIds[0] !== channelId ? fromIds[0] : null, alsoChannelIds: fromIds.slice(1) } : {};
+    const r = await replyAction(brand, c.ticketId!, { body: text.trim(), note, status: note ? null : ((status || null) as CrmStatus | null), ...from });
     setBusy(null);
     if (!r.ok) return setError(r.error);
     setText("");
@@ -467,6 +473,7 @@ function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
           {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}{listening ? "Stop" : "Dictate"}
         </button>
       </div>
+      {canPickFrom && <CommentFrom brand={brand} kind={c.network} defaultId={channelId!} value={fromIds} onChange={setFromIds} preferUrns={(c.tagged ?? []).map((x) => x.urn)} />}
       <Textarea rows={3} autoFocus value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(false); }}
         placeholder={c.isPublic ? `Public comment to ${c.author} (⌘/Ctrl + Enter to send)` : `Reply to ${c.author} (⌘/Ctrl + Enter to send)`} className="text-[13.5px]" aria-label={c.isPublic ? "Comment" : "Reply"} />
       {error && <p className="mt-1 text-[12px] text-critical-ink" role="alert">{error}</p>}

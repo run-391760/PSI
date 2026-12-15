@@ -236,6 +236,22 @@ export async function linkedInPagesAction(brand: string): Promise<ActionResult<{
   }, { write: false, revalidate: false });
 }
 
+export type ReplyProfile = { id: string; name: string; handle: string; avatar: string | null; urn: string };
+/** The brand's connected profiles of one network, for "Comment from" (photo, name, @handle). */
+export async function replyProfilesAction(brand: string, kind: string): Promise<ActionResult<ReplyProfile[]>> {
+  return run(brand, async () => {
+    if (!["facebook", "instagram", "linkedin"].includes(kind)) return [];
+    const { query } = await import("@/lib/db");
+    const rows = await query<{ id: string; name: string; config: Record<string, unknown> | null }>("SELECT id, name, config FROM cx_channels WHERE project_id=$1 AND kind=$2 AND status<>'paused' ORDER BY name", [brand, kind]);
+    const s = (v: unknown) => (typeof v === "string" ? v : "");
+    return rows.map((r) => ({
+      id: r.id, name: r.name, urn: s(r.config?.accountId),
+      handle: s(r.config?.username).replace(/^@/, "") || s(r.config?.label),
+      avatar: /^https:\/\//.test(s(r.config?.avatar)) ? s(r.config?.avatar) : null,
+    }));
+  }, { write: false, revalidate: false });
+}
+
 /** Name a LinkedIn member from their ticket (LinkedIn does not send names for posts that mention the page). */
 export async function nameLinkedInPersonAction(brand: string, urn: string, name: string, profileUrl = ""): Promise<ActionResult<null>> {
   return run(brand, async () => {
