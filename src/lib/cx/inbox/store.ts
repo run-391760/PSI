@@ -38,6 +38,8 @@ export type TicketListRow = {
   media_type: string; first_body: string | null; first_at: string | null; first_author: string | null; contact_handle: string | null;
   /** People and pages tagged in the first / latest message (LinkedIn), to show them bold on cards. */
   rich_mentions?: { name: string; urn: string }[] | null;
+  /** AI emotion and tone. */
+  emotion?: string | null; sarcasm?: boolean | null; humor?: boolean | null;
   post_key: string | null; post_url: string | null; post_tickets: number; bookmarked: boolean; tasks_open: number;
   /** Card view (WP-K2): attachments of the latest and first message, the listening mention URL. */
   last_attachments: Attachment[]; first_attachments: Attachment[]; mention_url: string | null;
@@ -219,7 +221,7 @@ export async function listTickets(projectId: string, userId: string, f: TicketFi
     : "CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, t.updated_at DESC";
   const lim = p(fieldTerms.length ? Math.max(limit, 2000) : limit);
   const rows = await query<TicketListRow>(
-    `SELECT t.id,t.number,t.subject,t.status,t.priority,t.channel_kind,t.channel_id,t.external_thread_id,ch.name AS channel_name,t.contact_id,c.name AS contact_name,c.email AS contact_email,
+    `SELECT t.id,t.number,t.subject,t.status,t.priority,t.channel_kind,t.channel_id,t.external_thread_id,ch.name AS channel_name,t.emotion,t.sarcasm,t.humor,t.contact_id,c.name AS contact_name,c.email AS contact_email,
             t.assignee_id,u.name AS assignee_name,t.team,t.tags,t.sentiment,t.intent,t.language,t.first_response_due,t.resolution_due,t.first_response_at,t.resolved_at,
             t.csat,t.created_at,t.updated_at,lm.body AS last_body,lm.direction AS last_direction,lm.created_at AS last_at,
             (SELECT count(*)::int FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note') AS messages,

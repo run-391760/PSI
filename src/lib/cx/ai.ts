@@ -58,8 +58,10 @@ export function analyzeText(text: string) {
 export const aiConfigured = () => llmConfigured();
 
 /** One-shot LLM completion. Never throws: null when no AI key is configured or every provider failed. */
-export async function complete(system: string, prompt: string, maxTokens = 1200): Promise<string | null> {
-  return llmComplete(system, prompt, { maxTokens });
+export async function complete(system: string, prompt: string, maxTokens = 1200, task?: import("./ai-routing").AiTask): Promise<string | null> {
+  // A task routes to the AI chosen for it in Integrated Apps (Ask AI → Sarvam by default), then the others.
+  const providers = task ? (await import("./ai-routing")).aiRoute(task) : undefined;
+  return llmComplete(system, prompt, { maxTokens, ...(providers ? { providers, ignorePin: true } : {}) });
 }
 
 /** Suggested agent reply for a conversation (null when AI is not configured). */

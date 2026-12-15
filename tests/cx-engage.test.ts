@@ -53,3 +53,23 @@ test("public social threads get the brand voice, not the help-desk one", async (
   assert.match(v, /25 to 45 words/);
   assert.match(v, /Do NOT offer help/);
 });
+
+test("AI routing: Ask AI goes to Sarvam first by default, then the other configured AIs; a choice can be changed", async () => {
+  const { aiChoice, aiRoute } = await import("../src/lib/cx/ai-routing");
+  const keys = ["SARVAM_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CX_AI_ASK", "CX_AI_SENTIMENT"] as const;
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  try {
+    for (const k of keys) delete process.env[k];
+    process.env.SARVAM_API_KEY = "s"; process.env.GEMINI_API_KEY = "g";
+    assert.equal(aiChoice("ask"), "sarvam");
+    assert.deepEqual(aiRoute("ask"), ["sarvam", "gemini"]);
+    assert.deepEqual(aiRoute("sentiment"), ["gemini", "sarvam"]);
+    assert.equal(aiRoute("replies"), undefined); // automatic: the server's order
+    process.env.CX_AI_SENTIMENT = "sarvam";
+    assert.deepEqual(aiRoute("sentiment"), ["sarvam", "gemini"]);
+    process.env.CX_AI_ASK = "nonsense";
+    assert.equal(aiChoice("ask"), "sarvam"); // unknown value falls back to the default
+  } finally {
+    for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+  }
+});

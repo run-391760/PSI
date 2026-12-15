@@ -14,6 +14,7 @@ import { AskAi } from "./composer";
 import { removeFromQueueAction } from "@/app/(app)/cx/inbox/queued/actions";
 import { likeAction } from "@/app/(app)/cx/listening/actions";
 import { createTicketFromMentionAction, mentionSentimentAction, mentionStatusAction, ticketThreadAction, type ThreadMessage } from "@/app/(app)/cx/ticket/actions";
+import { EmotionChips } from "@/components/cx/emotion-chips";
 import { NetworkIcon } from "@/components/cx/network-icon";
 import { hasLittleMarkup, parseLittleText } from "@/lib/cx/inbox/linkedin-text";
 import { TaskDialog } from "@/components/cx/ops/task-dialog";
@@ -113,6 +114,7 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
                 {c.realtime && <span className={ACCENT_TEXT} title="Real-time: arrived by webhook / live widget"><Zap className="h-[18px] w-[18px]" aria-label="Real-time" /></span>}
                 {c.related > 0 && c.postKey && <Link href={href({ post: c.postKey, view: "all", status: null, t: null })} className="text-good-ink" title={`${c.related} related ticket${c.related === 1 ? "" : "s"} on the same post`}><LayoutGrid className="h-[18px] w-[18px]" aria-label="Related" /></Link>}
                 {c.sentiment && c.sentiment !== "neutral" && <span className="hidden uppercase sm:inline"><SentimentBadge sentiment={c.sentiment} /></span>}
+                <EmotionChips emotion={c.emotion} sarcasm={c.sarcasm} humor={c.humor} className="hidden sm:inline-flex" />
                 <Ago iso={c.at} href={c.direction === "note" ? null : c.url} className="text-[13px] whitespace-nowrap text-text-2" />
               </div>
             </div>

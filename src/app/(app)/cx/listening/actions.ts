@@ -154,11 +154,23 @@ export async function platformMentionsAction(brandId: string, q: { source: strin
         rows: r.rows.map((m) => ({
           id: m.id, topic_name: m.topic_name, topic_kind: m.topic_kind, source: m.source, external_id: m.external_id, keyword: keyword(`${m.title} ${m.body}`), url: m.url, author: m.author, author_handle: m.author_handle,
           author_followers: m.author_followers, title: m.title, body: m.body.slice(0, 1200), language: m.language, translation: m.translation?.slice(0, 1200) ?? null,
-          published_at: m.published_at ? new Date(m.published_at).toISOString() : null, sentiment: m.sentiment, intent: m.intent, engagement: m.engagement,
+          published_at: m.published_at ? new Date(m.published_at).toISOString() : null, sentiment: m.sentiment, emotion: (m as { emotion?: string | null }).emotion ?? null, sarcasm: (m as { sarcasm?: boolean | null }).sarcasm ?? null, humor: (m as { humor?: boolean | null }).humor ?? null, intent: m.intent, engagement: m.engagement,
           status: m.status, tags: m.tags, ticket_id: m.ticket_id, ticket_number: m.ticket_number,
         })),
       },
     };
+  } catch (e) {
+    return actionError(e);
+  }
+}
+
+/** Re-read mentions and tickets with AI now (sentiment, emotion, sarcasm, humor), instead of waiting for the hourly run. */
+export async function rescoreNowAction(brandId: string): Promise<ActionResult<{ jobId: string }>> {
+  try {
+    const { user, project } = await brand(brandId);
+    if (project.role === "viewer") throw new Error("Viewers cannot start a re-analysis.");
+    const job = await enqueue({ kind: "cx.listening.rescore", ownerId: user.id, projectId: project.id, payload: { manual: true } });
+    return { ok: true, data: { jobId: job.id } };
   } catch (e) {
     return actionError(e);
   }

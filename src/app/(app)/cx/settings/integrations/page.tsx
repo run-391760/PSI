@@ -1,8 +1,10 @@
-import { Code2, ExternalLink, KeyRound, PlugZap, Send, Webhook } from "lucide-react";
+import { Code2, ExternalLink, KeyRound, PlugZap, Send, Sparkles, Webhook } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { NetworkIcon } from "@/components/cx/network-icon";
+import { AiProviders } from "@/components/cx/settings/ai-providers";
+import { AI_TASKS } from "@/lib/cx/ai-routing-model";
 import { ApiKeyMap } from "@/components/settings/api-key-map";
 import { Page } from "@/components/shell/page";
 import { Badge } from "@/components/ui/badge";
@@ -43,10 +45,24 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     query<{ kind: string }>("SELECT kind FROM cx_admin_integrations WHERE project_id=$1 ORDER BY kind", [id]),
   ]);
   const b = (p: string) => `${p}?brand=${id}`;
+  const status = credentialStatus(appKeys);
+  const AI_IDS = ["sarvam", "gemini", "openai", "anthropic"];
+  const aiRows = AI_IDS.flatMap((cid) => {
+    const c = status.items.find((x) => x.id === cid);
+    const v = c?.env[0]?.[0];
+    return c && v ? [{ id: cid, label: c.label, env: v.name, set: v.set, app: v.app, configurable: v.configurable, detail: c.configured ? c.statusLabel : null }] : [];
+  });
+  const aiChoices = Object.fromEntries(AI_TASKS.map((t) => [t.env, (process.env[t.env] ?? "").trim().toLowerCase()]));
   const host = (u: string) => { try { return new URL(u).host; } catch { return u; } };
   return (
     <Page>
       <SettingsHeader title="Integrated Apps" ctx={ctx} description="Everything connected to this brand, in one place. Manage each item on its own settings page." />
+      {/* AI providers: paste keys and choose which AI answers each task (Ask AI → Sarvam by default). */}
+      <div className="mb-4">
+        <Block icon={<Sparkles className="h-4 w-4 text-text-2" />} title="AI providers">
+          <AiProviders brand={id} providers={aiRows} choices={aiChoices} />
+        </Block>
+      </div>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Block icon={<PlugZap className="h-4 w-4 text-text-2" />} title="Connected profiles and connectors" action={more(b("/cx/settings/channels"), "Omni-Channel Setup")}>
           {channels.length ? (

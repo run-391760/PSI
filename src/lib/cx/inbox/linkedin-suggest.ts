@@ -84,7 +84,8 @@ export async function suggestLinkedInTags(projectId: string, ticketId: string, h
   const post = (t.body ?? "").replace(/\n\n[^\n]{3,80}:\s+https?:\/\/\S+\s*$/, "").slice(0, 3000);
   const people = (await listPeople(projectId, "", 2000)).filter((p) => p.kind === "person" && p.name && p.urn !== t.contact_urn);
   const context = await peopleContext(projectId, people.map((p) => p.urn), 2);
-  const opts = { effort: "low" as const, maxTokens: 800, timeoutMs: 60_000, name: "linkedin_tags" };
+  const route = (await import("@/lib/cx/ai-routing")).aiRoute("replies");
+  const opts = { effort: "low" as const, maxTokens: 800, timeoutMs: 60_000, name: "linkedin_tags", ...(route ? { providers: route, ignorePin: true } : {}) };
   // The post's field and related terms, so people match on meaning across every department and niche.
   const topic = await structured(TOPIC, TOPIC_SYSTEM, post.slice(0, 2000), { ...opts, maxTokens: 300, name: "linkedin_topic" }).then((r) => r.data).catch(() => ({ field: "", terms: [] as string[] }));
   const candidates = rankCandidates(post, people.map((p) => toTagPerson(p, context.get(p.urn) ?? [])), 30, topic);

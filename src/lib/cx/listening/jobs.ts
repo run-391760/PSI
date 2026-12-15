@@ -21,7 +21,8 @@ export const jobs: Record<string, JobHandler> = {
     if (!job.project_id) throw new Error("Brand not found.");
     await ctx.progress(0, 1, "Re-scoring sentiment with AI");
     const { rescoreSentiment } = await import("@/lib/cx/sentiment-rescore");
-    const r = await rescoreSentiment(job.project_id);
+    // "Re-analyse now" (Integrated Apps) reads up to 1,000 at once; the hourly run stays at 300.
+    const r = await rescoreSentiment(job.project_id, (job.payload as { manual?: boolean })?.manual ? { perRun: 1000 } : {});
     await ctx.progress(1, 1, r.reason ?? `${r.tickets} tickets and ${r.mentions} mentions re-scored; ${r.left ?? 0} left`);
     return r;
   },

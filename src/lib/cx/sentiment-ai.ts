@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { llmKeyed, structured, type LlmProvider } from "@/lib/providers/llm";
+import { aiRoute } from "@/lib/cx/ai-routing";
 import type { Sentiment } from "@/lib/monitoring/sentiment";
 
 /**
@@ -8,13 +9,8 @@ import type { Sentiment } from "@/lib/monitoring/sentiment";
  * lexicon score (analyzeText). Understands Indian languages, Hinglish, emojis, sarcasm and abuse, which the
  * lexicon misses. Never throws. Cap: AI_SENTIMENT_DAILY_LIMIT texts per UTC day (default 3000; 0 turns it off).
  */
-/** Emotions the model chooses from (one, the strongest). Kept short so reports stay readable. */
-export const EMOTIONS = ["joy", "pride", "gratitude", "love", "excitement", "humor", "hope", "neutral", "confusion", "concern", "disappointment", "frustration", "anger", "sadness", "fear"] as const;
-export type Emotion = (typeof EMOTIONS)[number];
-export const EMOTION_LABEL: Record<Emotion, string> = {
-  joy: "Joy", pride: "Pride", gratitude: "Gratitude", love: "Love / admiration", excitement: "Excitement", humor: "Humor / banter", hope: "Hope",
-  neutral: "Neutral", confusion: "Confusion", concern: "Concern", disappointment: "Disappointment", frustration: "Frustration", anger: "Anger", sadness: "Sadness", fear: "Fear / anxiety",
-};
+import { EMOTIONS, type Emotion } from "./sentiment-model";
+export { EMOTIONS, EMOTION_LABEL, type Emotion } from "./sentiment-model";
 export type AiSentiment = { sentiment: Sentiment; score: number; abusive: boolean; emotion: Emotion; sarcasm: boolean; humor: boolean };
 
 /** Providers used for sentiment, in order (only configured ones are tried). */
@@ -78,7 +74,7 @@ export function sentimentBudgetLeft() {
   return Math.max(0, dailyLimit() - (today === day ? used : 0));
 }
 
-export const aiSentimentEnabled = () => dailyLimit() > 0 && llmKeyed().some((p) => SENTIMENT_PROVIDERS.includes(p));
+export const aiSentimentEnabled = () => dailyLimit() > 0 && llmKeyed().length > 0;
 
 /** Map the model's results back to the inputs (pure): unknown or missing items are null, scores clamped to -1..1. */
 export function alignResults(count: number, results: z.infer<typeof SCHEMA>["results"]): (AiSentiment | null)[] {
@@ -119,7 +115,7 @@ export async function aiSentiments(texts: string[], opts: { timeoutMs?: number }
     const prompt = chunk.map((t, i) => `[${i}] ${t || "(empty)"}`).join("\n");
     try {
       const { data } = await structured(SCHEMA, SYSTEM, `Label these ${chunk.length} texts:\n${prompt}`, {
-        providers: SENTIMENT_PROVIDERS, ignorePin: true, effort: "low", maxTokens: 160 * chunk.length + 400, timeoutMs: opts.timeoutMs ?? 30_000, name: "sentiment",
+        providers: aiRoute("sentiment") ?? SENTIMENT_PROVIDERS, ignorePin: true, effort: "low", maxTokens: 160 * chunk.length + 400, timeoutMs: opts.timeoutMs ?? 30_000, name: "sentiment",
       });
       alignResults(chunk.length, data.results).forEach((r, i) => { out[start + i] = r; });
     } catch (e) {

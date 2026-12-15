@@ -8,6 +8,10 @@ import { listTopics } from "@/lib/cx/listening/data";
 import { platformDashboard, platformHub, readPeriod } from "@/lib/cx/listening/platforms";
 import { LISTEN_SOURCES, sourceLabel } from "@/lib/cx/listening/sources";
 import { completeOrThrow, structured } from "@/lib/providers/llm";
+import { aiRoute } from "@/lib/cx/ai-routing";
+
+/** Ask AI answers with the AI chosen for it (Sarvam by default), falling back to the others. */
+const askRoute = () => { const providers = aiRoute("ask"); return providers ? { providers, ignorePin: true } : {}; };
 import { metricsSnapshot } from "./intelligence";
 import { searchKnowledge, type VaultHit } from "./vault";
 import { articleTexts } from "./kb";
@@ -198,7 +202,7 @@ export async function sendMessage(projectId: string, userId: string, sessionId: 
   const today = new Date().toISOString().slice(0, 10);
   let calls: ToolCall[];
   try {
-    calls = (await structured(planSchema, PLAN_SYSTEM, `Today: ${today}\n\nConversation so far:\n${history || "(none)"}\n\nLatest message: ${q}`, { maxTokens: 800, effort: "low", timeoutMs: 45_000, name: "plan" })).data.calls;
+    calls = (await structured(planSchema, PLAN_SYSTEM, `Today: ${today}\n\nConversation so far:\n${history || "(none)"}\n\nLatest message: ${q}`, { maxTokens: 800, effort: "low", timeoutMs: 45_000, name: "plan", ...askRoute() })).data.calls;
   } catch {
     calls = [];
   }
@@ -210,7 +214,7 @@ export async function sendMessage(projectId: string, userId: string, sessionId: 
   const data = results.filter((r) => r.c.tool !== "search_knowledge").map((r) => `### ${r.c.tool}${r.c.source ? ` (${r.c.source})` : ""}\n${cap(r.data)}`).join("\n\n");
   const knowledge = results.filter((r) => r.c.tool === "search_knowledge").map((r) => cap(r.data, 9000)).join("\n");
   const prompt = `Today: ${today}\n\nConversation so far:\n${history || "(none)"}\n\nDATA:\n${data || "(no data lookups)"}\n\nKNOWLEDGE:\n${knowledge || "(no matching passages)"}\n\nUser: ${q}`;
-  const answer = (await completeOrThrow(ANSWER_SYSTEM, prompt, { maxTokens: 1200, timeoutMs: 90_000 })).text.trim();
+  const answer = (await completeOrThrow(ANSWER_SYSTEM, prompt, { maxTokens: 1200, timeoutMs: 90_000, ...askRoute() })).text.trim();
 
   const seen = new Set<string>();
   const sources = results.flatMap((r) => r.sources).filter((s) => (seen.has(s.label) ? false : (seen.add(s.label), true))).slice(0, 12);

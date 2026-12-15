@@ -20,6 +20,8 @@ export const CONFIGURABLE = new Set<string>([
   "PERPLEXITY_API_KEY", "PERPLEXITY_MODEL", "PERPLEXITY_PRESET",
   // Pins which provider(s) the writing layer uses, e.g. "sarvam" (AI Visibility is unaffected).
   "LLM_PROVIDERS",
+  // CX: which AI answers each task first (see lib/cx/ai-routing.ts): "sarvam", "gemini", "openai", "anthropic" or "auto".
+  "CX_AI_ASK", "CX_AI_SENTIMENT", "CX_AI_REPLIES",
   // Monid: one prepaid wallet in front of many data providers (read-only). Reddit listening fallback.
   "MONID_API_KEY", "MONID_MAX_WAIT_MS", "MONID_REDDIT_PROVIDER", "MONID_REDDIT_ENDPOINT", "MONID_REDDIT_MAX_ITEMS", "MONID_REDDIT_BACKFILL_ITEMS", "MONID_REDDIT_MAX_CALLS", "MONID_REDDIT_MAX_RUN_MS", "MONID_REDDIT_TIME", "MONID_REDDIT_SORT", "MONID_REDDIT_SUBREDDITS", "CX_SENTIMENT_MAX_CHARS",
   "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD",

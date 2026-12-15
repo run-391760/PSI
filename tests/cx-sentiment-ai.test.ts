@@ -18,11 +18,11 @@ test("alignResults: maps by index, clamps scores, ignores unknown and duplicate 
   ]);
 });
 
-test("aiSentiments: without a Gemini or Sarvam key every text keeps the lexicon (null), with no network call", async () => {
+test("aiSentiments: without any AI key every text keeps the lexicon (null), with no network call", async () => {
   assert.equal(s.aiSentimentEnabled(), false);
   assert.deepEqual(await s.aiSentiments(["great", "awful"]), [null, null]);
-  process.env.OPENAI_API_KEY = "x"; // other providers don't count: sentiment uses Gemini, then Sarvam
-  assert.equal(s.aiSentimentEnabled(), false);
+  process.env.OPENAI_API_KEY = "x"; // any configured AI can read sentiment (the one chosen in Integrated Apps goes first)
+  assert.equal(s.aiSentimentEnabled(), true);
   delete process.env.OPENAI_API_KEY;
 });
 

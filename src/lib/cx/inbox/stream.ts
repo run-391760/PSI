@@ -189,6 +189,8 @@ export type CardItem = {
   mentionStatus: string | null;
   /** People and pages tagged in the post (LinkedIn): shown bold, as LinkedIn does. */
   tagged?: { name: string; urn: string }[];
+  /** AI emotion and tone of the conversation (null until AI has read it). */
+  emotion?: string | null; sarcasm?: boolean; humor?: boolean;
 };
 
 type Att = { url?: string | null; type?: string | null; name?: string | null };
@@ -245,6 +247,7 @@ export function ticketCard(t: TicketCardRow, extra: { queued?: CardItem["queued"
   return {
     key: `t:${t.id}`, kind: "ticket", ticketId: t.id, number: t.number, messageId: null, mentionId: null, bookmarkId: extra.bookmarkId ?? null,
     tagged: ((t as { rich_mentions?: { name: string; urn: string }[] | null }).rich_mentions ?? []).filter((x) => x?.name),
+    ...(() => { const x = t as { emotion?: string | null; sarcasm?: boolean | null; humor?: boolean | null }; return { emotion: x.emotion ?? null, sarcasm: !!x.sarcasm, humor: !!x.humor }; })(),
     author: t.contact_name || t.contact_email || "Unknown", handle: handleFor(t.contact_name || t.contact_email || "Unknown", t.contact_handle, t.contact_name ? t.contact_email : null), network: mediaNetwork(t.media_type) === "other" ? t.channel_kind : mediaNetwork(t.media_type),
     at: t.last_at ?? t.updated_at, body: latest || (lastMedia.length ? "" : t.subject), media: lastMedia,
     first: sameAsFirst ? null : { body: firstText, at: t.first_at, media: firstMedia },

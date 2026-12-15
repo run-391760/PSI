@@ -110,6 +110,7 @@ export async function groundedReply(projectId: string, ticketId: string, opts: {
       : `You are a support agent for ${t.brand}. Write the next reply to the customer (${opts.tone ?? "friendly, concise, helpful"}). Use the knowledge-base articles when relevant and do not invent policies, prices or facts beyond them and the conversation. If the articles don't cover the question, say you will check. Reply with the message text only; do not include citation markers.`,
     `${opts.instruction?.trim() ? `INSTRUCTION FROM THE TEAM (follow it, within the rules above): ${opts.instruction.trim().slice(0, 500)}\n\n` : ""}${opts.draft?.trim() ? `CURRENT DRAFT (rewrite it following the instruction; keep any @mentions exactly as written):\n"""${opts.draft.trim().slice(0, 4000)}"""\n\n` : ""}${isPublic && author ? `Author: ${author}\n\n` : ""}Knowledge base:\n${kb || "(no matching articles)"}\n\nConversation:\n${msgs.map((m) => `${m.direction === "in" ? (isPublic ? "Post / comment" : "Customer") : (isPublic ? "Our earlier reply" : "Agent")}: ${m.body.slice(0, 3000)}`).join("\n")}`,
     700,
+    "replies",
   );
   return { text, sources, ai: true };
 }
@@ -145,6 +146,7 @@ export async function generateBrief(projectId: string, period: "weekly" | "month
     "Write an executive CX brief for leadership from the aggregated metrics JSON: a one-line headline, then 4–6 bullets (volume, speed/SLA, satisfaction, quality, listening, agents) with exact numbers and changes vs the previous period, then 2 recommended actions. Null means unknown; say so rather than guessing. Plain text, under 250 words.",
     JSON.stringify(snap),
     900,
+    "ask",
   );
   if (!body) return null;
   const id = randomUUID();

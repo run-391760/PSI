@@ -195,7 +195,8 @@ const callText = (p: LlmProvider, c: Call) => (p === "anthropic" ? callAnthropic
  */
 async function firstSuccess<T>(attempt: (p: LlmProvider) => Promise<T>, only?: LlmProvider[], ignorePin = false): Promise<T & { provider: LlmProvider }> {
   const configured = ignorePin ? llmKeyed() : llmProviders();
-  const providers = only?.length ? configured.filter((p) => only.includes(p)) : configured;
+  // A caller's list is tried in ITS order (e.g. "Sarvam first, then Gemini"); otherwise the configured order.
+  const providers = only?.length ? only.filter((p, i) => configured.includes(p) && only.indexOf(p) === i) : configured;
   if (!providers.length) throw new AppError(LLM_NOT_CONFIGURED, 400);
   let first: AppError | null = null;
   for (const [i, p] of providers.entries()) {

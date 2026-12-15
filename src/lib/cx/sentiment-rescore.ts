@@ -13,11 +13,11 @@ const RESERVE = 500;
 
 const FOOTER = /\n\n[^\n]{3,80}:\s+https?:\/\/\S+\s*$/;
 
-export async function rescoreSentiment(projectId: string) {
+export async function rescoreSentiment(projectId: string, opts: { perRun?: number } = {}) {
   if (!aiSentimentEnabled()) return { tickets: 0, mentions: 0, left: null as number | null, reason: "No Gemini or Sarvam key, or AI sentiment is turned off." };
   // Star ratings stay the label for reviews.
   await query("UPDATE cx_mentions SET sentiment_source='rating' WHERE project_id=$1 AND sentiment_source IS NULL AND (engagement->>'rating') IS NOT NULL", [projectId]);
-  const room = Math.min(RESCORE_PER_RUN, sentimentBudgetLeft() - RESERVE);
+  const room = Math.min(opts.perRun ?? RESCORE_PER_RUN, sentimentBudgetLeft() - RESERVE);
   if (room <= 0) return { tickets: 0, mentions: 0, left: null, reason: "Today's AI budget is reserved for new tickets and mentions." };
 
   const tickets = await query<{ id: string; subject: string; body: string | null; tags: string[] }>(

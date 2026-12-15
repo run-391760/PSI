@@ -387,8 +387,8 @@ export async function aiRewrite(kind: "grammar" | "translate", text: string, lan
     if (indic) return indic;
   }
   return kind === "grammar"
-    ? complete(`You fix spelling, grammar and punctuation in customer-support replies without changing their tone or language. ${keep}`, t, 1500)
-    : complete(`You translate customer-support replies into ${lang}, natural and polite. ${keep}`, t, 1800);
+    ? complete(`You fix spelling, grammar and punctuation in customer-support replies without changing their tone or language. ${keep}`, t, 1500, "replies")
+    : complete(`You translate customer-support replies into ${lang}, natural and polite. ${keep}`, t, 1800, "replies");
 }
 /** Translate any card text (a ticket's latest message, a mention) for reading; nothing is stored. */
 export async function translateText(text: string, lang = "English") {
@@ -417,6 +417,7 @@ export async function summarizeTicket(projectId: string, ticketId: string) {
     "Summarise this support ticket for an agent taking over. Use 3-5 short bullet points: the customer's issue, what has been done, open questions, the next best action, and the customer's mood. No preamble.",
     `Ticket #${t.number}: ${t.subject}\nChannel: ${t.channel_kind}\n\n${convo}`.slice(0, 30_000),
     600,
+    "ask",
   );
 }
 

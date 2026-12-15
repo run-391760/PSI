@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { bulkMentionsAction, createTicketAction, createTicketsAction, labelMentionAction, likeAction, replyMentionAction } from "@/app/(app)/cx/listening/actions";
 import { Dialog } from "@/components/ui/dialog";
+import { EmotionChips } from "@/components/cx/emotion-chips";
 import { Textarea } from "@/components/ui/input";
 import { engageSupport } from "@/lib/cx/engage-support";
 import { Badge, type Tone } from "@/components/ui/badge";
@@ -39,6 +40,10 @@ export type FeedMention = {
   translation?: string | null;
   published_at: string | null;
   sentiment: string | null;
+  /** AI emotion and tone (null until AI has read it). */
+  emotion?: string | null;
+  sarcasm?: boolean | null;
+  humor?: boolean | null;
   intent: string | null;
   engagement: Record<string, number>;
   status: "new" | "read" | "actioned" | "ignored";
@@ -215,6 +220,7 @@ export function MentionsFeed({ brandId, mentions }: { brandId: string; mentions:
                     {/^t3_/.test(m.external_id ?? "") && <Badge>Post</Badge>}
                     {m.status === "new" && <Badge tone="brand">New</Badge>}
                     {m.status === "ignored" && <Badge>Ignored</Badge>}
+                    <EmotionChips emotion={m.emotion} sarcasm={m.sarcasm} humor={m.humor} />
                   </div>
                   {m.title && <div className="mt-1.5 text-[14px] leading-snug font-semibold [overflow-wrap:anywhere] text-text">{m.title}</div>}
                   {m.body && <p className="mt-1 line-clamp-4 text-[13px] leading-relaxed [overflow-wrap:anywhere] text-text-2">{m.body}</p>}
