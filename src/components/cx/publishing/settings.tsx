@@ -18,8 +18,8 @@ const ID_HINT: Record<string, { label: string; placeholder: string; token: strin
   facebook: { label: "Page ID", placeholder: "104857389201234", token: "Page access token", help: "Long-lived Page token with pages_manage_posts + pages_read_engagement." },
   instagram: { label: "Instagram business account ID", placeholder: "17841400000000000", token: "Page access token (of the linked Page)", help: "Needs instagram_content_publish + instagram_basic." },
   linkedin: { label: "Author URN", placeholder: "urn:li:organization:123456", token: "Access token", help: "Member token with w_organization_social (+ r_organization_social for analytics)." },
-  x: { label: "User ID", placeholder: "2244994945", token: "OAuth 2.0 user access token", help: "User-context token with tweet.write, tweet.read, users.read, media.write (also used for analytics)." },
-  youtube: { label: "Channel ID or @handle", placeholder: "UC_x5XG1OV2P6uZZ5FSM9Ttw", token: "OAuth upload token (optional)", help: "Channel analytics use the YouTube Data API key. Video uploads (reel posts) need an OAuth token with the youtube.upload scope." },
+  x: { label: "User ID", placeholder: "2244994945", token: "OAuth 2.0 user access token", help: "User-context token with tweet.write, tweet.read, users.read, media.write, like.write. Used for publishing, analytics, and liking / replying to X mentions from the platform." },
+  youtube: { label: "Channel ID or @handle", placeholder: "UC_x5XG1OV2P6uZZ5FSM9Ttw", token: "OAuth token (optional)", help: "Channel analytics use the YouTube Data API key. With an OAuth token from the channel's owner, the platform also uploads videos (youtube.upload) and likes videos and replies to comments as your channel (youtube.force-ssl)." },
   threads: { label: "Threads user ID", placeholder: "17841400000000000", token: "Threads access token", help: "Long-lived token with threads_basic, threads_content_publish (and threads_delete to delete posts)." },
   gbp: { label: "Location", placeholder: "accounts/123/locations/456", token: "OAuth access token", help: "Token with the business.manage scope for this location." },
 };

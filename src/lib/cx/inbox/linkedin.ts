@@ -44,7 +44,7 @@ async function send(path: string, token: string, init?: { method?: string; body?
  * going quiet until somebody notices. The retry only applies to the server-wide token: a channel that
  * carries its own was pasted deliberately and is not ours to replace.
  */
-async function li(path: string, token: string, init?: { method?: string; body?: unknown }): Promise<{ json: Obj; id: string | null }> {
+export async function li(path: string, token: string, init?: { method?: string; body?: unknown }): Promise<{ json: Obj; id: string | null }> {
   let r = await send(path, token, init);
   if (r.status === 401 && token === process.env.LINKEDIN_ACCESS_TOKEN?.trim()) {
     const { refreshLinkedInToken } = await import("./linkedin-refresh");

@@ -2,7 +2,7 @@
 
 import {
   ArrowLeft, Ban, BookOpen, ChevronDown, CircleCheck, Copy, Download, ExternalLink, ClipboardPlus, FileText, Inbox, Languages, LayoutGrid, Link2, Loader2, Mail, MessageCircle,
-  MessagesSquare, MoreHorizontal, Pencil, PlayCircle, Send, Smile, SquarePlus, Trash2, UserPlus, Zap,
+  MessagesSquare, MoreHorizontal, Pencil, PlayCircle, Send, Smile, SquarePlus, ThumbsUp, Trash2, UserPlus, Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,6 +10,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { bookmarkNoteAction, deleteBookmarkAction, toggleBookmarkAction } from "@/app/(app)/cx/bookmarks/actions";
 import { replyAction, translateTextAction, updateTicketsAction } from "@/app/(app)/cx/inbox/actions";
 import { removeFromQueueAction } from "@/app/(app)/cx/inbox/queued/actions";
+import { likeAction } from "@/app/(app)/cx/listening/actions";
 import { createTicketFromMentionAction, mentionSentimentAction, mentionStatusAction, ticketThreadAction, type ThreadMessage } from "@/app/(app)/cx/ticket/actions";
 import { NetworkIcon } from "@/components/cx/network-icon";
 import { TaskDialog } from "@/components/cx/ops/task-dialog";
@@ -239,6 +240,19 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
   const done = !!c.status && DONE.has(c.status);
   const ignored = c.status === "ignored" || c.mentionStatus === "ignored";
   const wrap = "flex flex-wrap items-center gap-0.5 sm:hidden sm:group-hover/card:flex sm:group-focus-within/card:flex";
+  // Like as the brand's own profile on the network (Publishing → Channels & roles). Instagram's API has no like.
+  const [liked, setLiked] = useState(false);
+  const likeable = ["facebook", "linkedin", "youtube", "x"].includes(c.network);
+  const like = () => onMention("like", async () => {
+    const r = await likeAction(brand, c.mentionId ? { mentionId: c.mentionId } : { ticketId: c.ticketId ?? "" });
+    if (r.ok) setLiked(true);
+    return r;
+  });
+  const likeTool = (
+    <Tool icon={<ThumbsUp className={cn("h-[20px] w-[20px]", liked && "fill-current")} />} busy={busy === "like"} active={liked}
+      label={!likeable ? (c.network === "instagram" ? "Instagram's API does not let apps like posts or comments" : "Liking is not available for this network") : liked ? "Liked" : "Like as your brand profile"}
+      off={readOnly || !likeable || liked} onClick={like} />
+  );
   const sentimentMenu = (
     <Menu floating align="right" trigger={() => <span className={cn("inline-flex h-[36px] w-[36px] items-center justify-center rounded text-text-2 hover:bg-surface-3 hover:text-text", readOnly && "pointer-events-none opacity-35")} title="Sentiment" aria-label="Sentiment"><Smile className="h-[20px] w-[20px]" /></span>}>
       {(close) => (
@@ -257,6 +271,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
   if (c.kind === "mention") {
     return (
       <span className={wrap}>
+        {likeTool}
         <Tool icon={<SquarePlus className="h-[20px] w-[20px]" />} label={c.ticketId ? "Open ticket" : "Create ticket"} href={c.ticketId ? ticketHref(brand, c.ticketId) : null} onClick={onCreate} off={readOnly && !c.ticketId} busy={busy === "create"} />
         <Tool icon={<Languages className="h-[20px] w-[20px]" />} label={translated ? "Hide translation" : "Translate to English"} active={translated} busy={translating} off={!c.body} onClick={onTranslate} />
         <Tool icon={<Ban className="h-[20px] w-[20px]" />} label={ignored ? "Restore (not spam)" : "Ignore / spam"} active={ignored} off={readOnly} busy={busy === "ignore"} onClick={() => onMention("ignore", () => mentionStatusAction(brand, [c.mentionId!], ignored ? "read" : "ignored"))} />
@@ -279,6 +294,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
   const id = c.ticketId!;
   return (
     <span className={wrap}>
+      {likeTool}
       <Tool icon={<FileText className="h-[20px] w-[20px]" />} label="Ticket details" href={ticketHref(brand, id)} />
       <Tool icon={<SquarePlus className="h-[20px] w-[20px]" />} label="Create child ticket" href={ticketHref(brand, id, { act: "child" })} off={readOnly || !!c.parentId} />
       <Tool icon={<Languages className="h-[20px] w-[20px]" />} label={translated ? "Hide translation" : "Translate to English"} active={translated} busy={translating} off={!c.body && !c.first?.body} onClick={onTranslate} />

@@ -62,3 +62,61 @@ export async function createTicketAction(brandId: string, mentionId: string): Pr
     return actionError(e);
   }
 }
+
+/** Like an item (a ticket's post / comment, or a listening mention) as the brand's own profile on that network. */
+export async function likeAction(brandId: string, ref: { ticketId?: string; mentionId?: string }): Promise<ActionResult<{ as: string }>> {
+  try {
+    const { project } = await brand(brandId);
+    if (project.role === "viewer") throw new Error("Viewers cannot like posts.");
+    const { likeItem, mentionTarget, ticketTarget } = await import("@/lib/cx/engage");
+    const target = ref.mentionId ? await mentionTarget(project.id, ref.mentionId) : await ticketTarget(project.id, String(ref.ticketId ?? ""));
+    return { ok: true, data: await likeItem(project.id, target) };
+  } catch (e) {
+    return actionError(e);
+  }
+}
+
+/** Reply to a listening mention (YouTube video / comment, X post) as the brand's own profile. */
+export async function replyMentionAction(brandId: string, mentionId: string, text: string): Promise<ActionResult<{ as: string; url: string | null }>> {
+  try {
+    const { project } = await brand(brandId);
+    if (project.role === "viewer") throw new Error("Viewers cannot reply.");
+    const { mentionTarget, replyItem } = await import("@/lib/cx/engage");
+    const r = await replyItem(project.id, await mentionTarget(project.id, mentionId), String(text ?? "").slice(0, 10000));
+    await bulkUpdate(project.id, { ids: [mentionId], op: "actioned" }).catch(() => 0);
+    revalidatePath("/cx/listening");
+    return { ok: true, data: r };
+  } catch (e) {
+    return actionError(e);
+  }
+}
+
+/** One inbox ticket per selected mention, several at a time (already-ticketed mentions keep their ticket). */
+export async function createTicketsAction(brandId: string, mentionIds: string[]): Promise<ActionResult<{ created: number; existing: number; failed: number }>> {
+  try {
+    const { project } = await brand(brandId);
+    if (project.role === "viewer") throw new Error("Viewers cannot create tickets.");
+    const ids = [...new Set(mentionIds)].slice(0, 200);
+    let created = 0, existing = 0, failed = 0;
+    for (let i = 0; i < ids.length; i += 5) {
+      const batch = await Promise.allSettled(ids.slice(i, i + 5).map((id) => createTicketFromMention(project.id, id)));
+      for (const r of batch) r.status === "fulfilled" ? (r.value.existing ? existing++ : created++) : failed++;
+    }
+    revalidatePath("/cx/listening");
+    revalidatePath("/cx/inbox");
+    return { ok: true, data: { created, existing, failed } };
+  } catch (e) {
+    return actionError(e);
+  }
+}
+
+/** Which brand profile acts on each network (Publishing → Channels & roles). */
+export async function actingProfilesAction(brandId: string): Promise<ActionResult<Record<string, string>>> {
+  try {
+    const { project } = await brand(brandId);
+    const { actingProfiles } = await import("@/lib/cx/engage");
+    return { ok: true, data: await actingProfiles(project.id) };
+  } catch (e) {
+    return actionError(e);
+  }
+}

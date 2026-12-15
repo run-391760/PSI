@@ -171,7 +171,7 @@ export default async function CrisisPage({ searchParams }: { searchParams: Promi
                 <MentionsFeed
                   brandId={brand.id}
                   mentions={mentions.slice(0, 50).map((x) => ({
-                    id: x.id, topic_name: x.topic_name, topic_kind: x.topic_kind, source: x.source, url: x.url, author: x.author, author_handle: x.author_handle,
+                    id: x.id, topic_name: x.topic_name, topic_kind: x.topic_kind, source: x.source, external_id: (x as { external_id?: string | null }).external_id ?? null, url: x.url, author: x.author, author_handle: x.author_handle,
                     author_followers: x.author_followers, title: x.title, body: x.body.slice(0, 800), language: x.language, translation: x.translation?.slice(0, 800) ?? null, published_at: x.published_at, sentiment: x.sentiment,
                     intent: x.intent, engagement: x.engagement, status: x.status, tags: x.tags, ticket_id: x.ticket_id, ticket_number: x.ticket_number,
                   }))}
@@ -257,14 +257,14 @@ export default async function CrisisPage({ searchParams }: { searchParams: Promi
       ) : (
         <div className="grid grid-cols-1 gap-5">
           <MetricStrip>
-            <Metric label="Open events" value={num(counts.open)} />
-            <Metric label="Monitoring" value={num(counts.monitoring)} />
-            <Metric label="Resolved" value={num(counts.resolved)} />
-            <Metric label="Last detection" value={settings.lastDetectAt ? timeAgo(settings.lastDetectAt) : "n/a"} sub={`${settings.windowHours}h window · ${settings.baselineDays}d baseline`} />
+            <Metric label="Open events" value={num(counts.open)} href={`/cx/crisis?brand=${brand.id}&status=open#events`} />
+            <Metric label="Monitoring" value={num(counts.monitoring)} href={`/cx/crisis?brand=${brand.id}&status=monitoring#events`} />
+            <Metric label="Resolved" value={num(counts.resolved)} href={`/cx/crisis?brand=${brand.id}&status=resolved#events`} />
+            <Metric href={`/cx/crisis?brand=${brand.id}#signal`} label="Last detection" value={settings.lastDetectAt ? timeAgo(settings.lastDetectAt) : "n/a"} sub={`${settings.windowHours}h window · ${settings.baselineDays}d baseline`} />
           </MetricStrip>
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_380px]">
             <div className="grid min-w-0 grid-cols-1 content-start gap-5">
-              <Card>
+              <Card id="signal" className="scroll-mt-24">
                 <CardHeader title="Current signal" description={`Last ${settings.windowHours}h vs the trailing ${settings.baselineDays}-day baseline, per topic`} />
                 <MiniTable
                   className="px-4 pb-3"
@@ -288,7 +288,7 @@ export default async function CrisisPage({ searchParams }: { searchParams: Promi
                   ])}
                 />
               </Card>
-              <Card>
+              <Card id="events" className="scroll-mt-24">
                 <CardHeader title="Crisis events" />
                 <nav className="flex gap-1 border-b border-border px-3" aria-label="Event status">
                   {[{ k: undefined, l: `All (${events.length})` }, { k: "open", l: `Open (${counts.open})` }, { k: "monitoring", l: `Monitoring (${counts.monitoring})` }, { k: "resolved", l: `Resolved (${counts.resolved})` }].map((t) => (

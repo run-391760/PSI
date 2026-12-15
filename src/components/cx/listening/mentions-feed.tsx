@@ -1,10 +1,13 @@
 "use client";
 
-import { Check, EyeOff, ExternalLink, MailOpen, Tag, Ticket, X } from "lucide-react";
+import { Check, EyeOff, ExternalLink, MailOpen, MessageCircle, Tag, ThumbsUp, Ticket, Tickets, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { bulkMentionsAction, createTicketAction, labelMentionAction } from "@/app/(app)/cx/listening/actions";
+import { bulkMentionsAction, createTicketAction, createTicketsAction, labelMentionAction, likeAction, replyMentionAction } from "@/app/(app)/cx/listening/actions";
+import { Dialog } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/input";
+import { engageSupport } from "@/lib/cx/engage-support";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/feedback";
@@ -43,6 +46,9 @@ export type FeedMention = {
   ticket_id: string | null;
   ticket_number: number | null;
 };
+
+/** Platform ids (YouTube channel ids, long numbers, URNs) are not handles people recognise. */
+const isIdLike = (h: string) => /^(UC[\w-]{22}|urn:|\d{6,}$)/i.test(h.replace(/^@/, ""));
 
 const SENT_TONE: Record<string, Tone> = { positive: "good", neutral: "neutral", negative: "critical" };
 const chip = "h-6 rounded-md border px-1.5 text-[12px] font-medium focus:outline-none cursor-pointer";
@@ -89,6 +95,44 @@ export function MentionsFeed({ brandId, mentions }: { brandId: string; mentions:
     if (!r.ok) setError(r.error);
   };
 
+  // One ticket per selected mention, created several at a time.
+  const ticketAll = async () => {
+    const ids = [...selected].filter((id) => !mentions.find((m) => m.id === id)?.ticket_id);
+    if (!ids.length) return setNotice("Every selected mention already has a ticket.");
+    setBusy("tickets");
+    setError(null);
+    const r = await createTicketsAction(brandId, ids);
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    setNotice(`${r.data.created} ${r.data.created === 1 ? "ticket" : "tickets"} created${r.data.existing ? `, ${r.data.existing} already had one` : ""}${r.data.failed ? `, ${r.data.failed} failed` : ""}.`);
+    setSelected(new Set());
+    router.refresh();
+  };
+  const [liked, setLiked] = useState<Set<string>>(new Set());
+  const like = async (id: string) => {
+    setBusy(`like:${id}`);
+    setError(null);
+    const r = await likeAction(brandId, { mentionId: id });
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    setLiked((cur) => new Set(cur).add(id));
+    setNotice(`Liked as ${r.data.as}.`);
+  };
+  const [replyTo, setReplyTo] = useState<FeedMention | null>(null);
+  const [replyText, setReplyText] = useState("");
+  const sendReply = async () => {
+    if (!replyTo) return;
+    setBusy("reply");
+    setError(null);
+    const r = await replyMentionAction(brandId, replyTo.id, replyText);
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    setNotice(`Replied as ${r.data.as}.`);
+    setReplyTo(null);
+    setReplyText("");
+    router.refresh();
+  };
+
   const ticket = async (id: string) => {
     setBusy(`ticket:${id}`);
     setError(null);
@@ -115,6 +159,9 @@ export function MentionsFeed({ brandId, mentions }: { brandId: string; mentions:
           </Button>
           <Button size="sm" disabled={busy === "ignored" || !selected.size} loading={busy === "ignored"} onClick={() => bulk("ignored")}>
             <EyeOff className="h-3.5 w-3.5" /> Ignore
+          </Button>
+          <Button size="sm" disabled={busy === "tickets" || !selected.size} loading={busy === "tickets"} onClick={ticketAll} title="Create one inbox ticket for each selected mention">
+            <Tickets className="h-3.5 w-3.5" /> Create tickets
           </Button>
           <form
             className="flex items-center gap-1"
@@ -159,7 +206,7 @@ export function MentionsFeed({ brandId, mentions }: { brandId: string; mentions:
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px]">
                     <SourceIcon source={m.source} />
                     <span className="font-medium text-text">{m.author}</span>
-                    {m.author_handle && <span className="max-w-48 truncate text-text-3">{m.author_handle}</span>}
+                    {m.author_handle && !isIdLike(m.author_handle) && <span className="max-w-48 truncate text-text-3">{m.author_handle}</span>}
                     {m.author_followers != null && <span className="text-text-3">{compact(m.author_followers)} followers</span>}
                     <span className="text-text-3" title={m.published_at ? dateTimeLabel(m.published_at) : undefined}>
                       · {m.published_at ? timeAgo(m.published_at) : "date n/a"}
@@ -207,6 +254,22 @@ export function MentionsFeed({ brandId, mentions }: { brandId: string; mentions:
                     ))}
                     {eng.length > 0 && <span className="text-[12px] text-text-3">{eng.map(([k, v]) => `${compact(v)} ${k}`).join(" · ")}</span>}
                     <span className="ml-auto flex items-center gap-1">
+                      {(() => {
+                        const sup = engageSupport({ network: m.source, id: m.external_id ?? "" });
+                        return (
+                          <>
+                            <button type="button" disabled={!sup.like || liked.has(m.id) || busy === `like:${m.id}`} onClick={() => like(m.id)} title={sup.like ? (liked.has(m.id) ? "Liked" : "Like as your brand profile") : sup.why} aria-label="Like"
+                              className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] hover:bg-surface-3 disabled:cursor-not-allowed", liked.has(m.id) ? "text-link" : sup.like ? "text-text-2" : "text-text-3 opacity-50")}>
+                              <ThumbsUp className={cn("h-3.5 w-3.5", liked.has(m.id) && "fill-current")} /> {liked.has(m.id) ? "Liked" : "Like"}
+                            </button>
+                            {sup.reply && (m.source === "youtube" || m.source === "x") && (
+                              <button type="button" onClick={() => { setReplyTo(m); setReplyText(""); }} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3" title="Reply as your brand profile">
+                                <MessageCircle className="h-3.5 w-3.5" /> Reply
+                              </button>
+                            )}
+                          </>
+                        );
+                      })()}
                       {m.url && (
                         <a href={m.url} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-link hover:bg-surface-3">
                           <ExternalLink className="h-3.5 w-3.5" /> Open
@@ -234,6 +297,14 @@ export function MentionsFeed({ brandId, mentions }: { brandId: string; mentions:
           );
         })}
       </ul>
+      {replyTo && (
+        <Dialog open onClose={() => setReplyTo(null)} title={`Reply to ${replyTo.author}`} description={`Posted publicly on ${replyTo.source === "x" ? "X" : "YouTube"} as your brand profile (Publishing → Channels & roles).`}
+          onSubmit={sendReply} footer={<><Button variant="ghost" onClick={() => setReplyTo(null)}>Cancel</Button><Button type="submit" variant="primary" loading={busy === "reply"} disabled={!replyText.trim()}>Send reply</Button></>}>
+          <p className="mb-2 line-clamp-3 rounded bg-surface-2 px-2 py-1.5 text-[12.5px] text-text-2">{replyTo.title || replyTo.body}</p>
+          <Textarea rows={4} value={replyText} onChange={(e) => setReplyText(e.target.value)} maxLength={replyTo.source === "x" ? 280 : 10000} aria-label="Reply" autoFocus />
+          {replyTo.source === "x" && <p className="mt-1 text-right text-[11.5px] text-text-3">{replyText.length}/280</p>}
+        </Dialog>
+      )}
     </div>
   );
 }

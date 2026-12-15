@@ -56,19 +56,36 @@ async function ticketRows(projectId: string, from: string, to: string): Promise<
 
 /**
  * Coverage start per topic: sources return only their latest N results, so history before a source's
- * earliest stored mention is incomplete. A scope's baseline starts at the latest of its sources'
- * earliest mentions, so a first fetch never looks like a spike against an empty past.
+ * earliest stored mention is incomplete, and a first fetch must never look like a spike against an empty past.
+ *
+ * A scope's baseline starts when the sources holding most of its mentions (COVERED_SHARE) had started. It
+ * used to wait for the LATEST source to start, so adding one small platform (or X, which only searches back
+ * 7 days) put the whole topic, and "All topics", back into "learning baseline" for days, and real spikes
+ * (a convocation, a controversy) went undetected meanwhile.
  */
+export const COVERED_SHARE = 0.8;
+/** The start date by which sources holding `share` of the mentions had begun (pure; fixture-tested). */
+export function coveredSince(sources: { start: number; count: number }[], share = COVERED_SHARE): number | null {
+  const list = sources.filter((x) => Number.isFinite(x.start) && x.count > 0).sort((a, b) => a.start - b.start);
+  const total = list.reduce((n, x) => n + x.count, 0);
+  if (!total) return null;
+  let acc = 0;
+  for (const x of list) {
+    acc += x.count;
+    if (acc >= total * share) return x.start;
+  }
+  return list[list.length - 1].start;
+}
 async function coverage(projectId: string) {
-  const rows = await query<{ topic_id: string | null; t: string | Date }>("SELECT topic_id, min(published_at) t FROM cx_mentions WHERE project_id=$1 AND published_at IS NOT NULL GROUP BY topic_id, source", [projectId]);
-  const byTopic = new Map<string, number>();
+  const rows = await query<{ topic_id: string | null; t: string | Date; n: number }>("SELECT topic_id, min(published_at) t, count(*)::int n FROM cx_mentions WHERE project_id=$1 AND published_at IS NOT NULL GROUP BY topic_id, source", [projectId]);
+  const byTopic = new Map<string, { start: number; count: number }[]>();
   for (const r of rows) {
     const k = r.topic_id ?? "";
-    byTopic.set(k, Math.max(byTopic.get(k) ?? 0, new Date(r.t).getTime()));
+    byTopic.set(k, [...(byTopic.get(k) ?? []), { start: new Date(r.t).getTime(), count: r.n }]);
   }
   return (topicIds: string[]) => {
-    const ts = topicIds.map((id) => byTopic.get(id)).filter((v): v is number => v != null);
-    return ts.length ? new Date(Math.max(...ts)) : null;
+    const t = coveredSince(topicIds.flatMap((id) => byTopic.get(id) ?? []));
+    return t == null ? null : new Date(t);
   };
 }
 

@@ -353,18 +353,18 @@ async function PlatformView({ brandId, source, period, sp, report }: { brandId: 
       </Card>
 
       <MetricStrip>
-        <Metric label="Total mentions" value={num(s.mentions)} sub={period.label} href={href(brandId, { ...keep })} />
+        <Metric label="Total mentions" value={num(s.mentions)} sub={period.label} href={`${href(brandId, { ...feedKeep })}#mentions`} />
         <Metric label="Social reach" value={num(s.authors)} sub="unique authors" href={`${href(brandId, { ...feedKeep })}#authors`} />
-        <Metric label="Engagement" value={d.interactions == null ? "n/a" : compact(d.interactions)} sub={d.views != null ? `${compact(d.views)} views` : "likes, replies, reposts, score"} info="Sum of the interaction counters the platform reports (likes, reposts, replies, comments, score, points, votes)." href={href(brandId, { ...feedKeep, sort: "engagement" })} />
+        <Metric label="Engagement" value={d.interactions == null ? "n/a" : compact(d.interactions)} sub={d.views != null ? `${compact(d.views)} views` : "likes, replies, reposts, score"} info="Sum of the interaction counters the platform reports (likes, reposts, replies, comments, score, points, votes)." href={`${href(brandId, { ...feedKeep, sort: "engagement" })}#mentions`} />
         <Metric label="Potential reach" value={s.reach == null ? "n/a" : compact(s.reach)} sub="Followers, where reported" href={`${href(brandId, { ...feedKeep })}#authors`} />
         <Metric
           label="Sentiment"
           value={s.mentions ? `${num(s.positive)} pos` : "n/a"}
-          href={s.mentions ? href(brandId, { ...feedKeep, sentiment: "positive" }) : undefined}
+          href={s.mentions ? `${href(brandId, { ...feedKeep, sentiment: "positive" })}#mentions` : undefined}
           sub={
             s.mentions ? (
               <>
-                <Link href={href(brandId, { ...feedKeep, sentiment: "negative" })} className="text-link hover:underline">
+                <Link href={`${href(brandId, { ...feedKeep, sentiment: "negative" })}#mentions`} className="text-link hover:underline">
                   {num(s.negative)} neg{share(s.negative)}
                 </Link>{" · "}
                 <Link href={href(brandId, { ...feedKeep, sentiment: "neutral" })} className="text-link hover:underline">
@@ -446,7 +446,7 @@ async function PlatformView({ brandId, source, period, sp, report }: { brandId: 
                 ))}
               </div>
 
-              <div className="mb-2 text-[12.5px] text-text-3">
+              <div id="mentions" className="mb-2 scroll-mt-24 text-[12.5px] text-text-3">
                 {num(d.feed.total)} {d.feed.total === 1 ? "mention" : "mentions"}
                 {f.day ? ` on ${dateLabel(f.day)}` : ""}
                 {d.feed.pages > 1 ? ` · page ${f.page} of ${d.feed.pages}` : ""}
