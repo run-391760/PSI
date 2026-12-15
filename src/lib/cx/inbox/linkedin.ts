@@ -306,6 +306,9 @@ export async function pollLinkedIn(projectId: string, force = false) {
       const msg = `${what}: ${e instanceof Error ? e.message : String(e)}`;
       if (errors.length < 3 && !errors.includes(msg)) errors.push(msg);
     };
+    // What LinkedIn returned this check (shown by "Check now" and kept on the channel), to tell "LinkedIn has
+    // nothing new" apart from "we filtered it out".
+    const stats = { posts: 0, comments: 0, mentions: 0, newestMention: 0, newMentions: 0, since };
     const identities = new Map<string, LinkedInIdentity>();
     const note = (c: Obj) => { const id = actorIdentity(c); if (id) identities.set(id.urn, id); };
     let posts: Obj[] = [];
@@ -314,6 +317,7 @@ export async function pollLinkedIn(projectId: string, force = false) {
     } catch (e) {
       fail("posts", e);
     }
+    stats.posts = posts.length;
     // One post or reply thread LinkedIn refuses no longer stops the others.
     for (const p of posts) {
       const postUrn = String(p.id);
@@ -327,6 +331,7 @@ export async function pollLinkedIn(projectId: string, force = false) {
       for (const c of comments) {
         note(c);
         if (Number(c.created?.time) > since) {
+          stats.comments++;
           const m = mapComment(orgUrn, postUrn, c, postLink(postUrn));
           if (m) items.push(m);
         }
@@ -358,7 +363,9 @@ export async function pollLinkedIn(projectId: string, force = false) {
         start += els.length;
       }
       for (const n of notes) {
+        if (n.action === "SHARE_MENTION") { stats.mentions++; stats.newestMention = Math.max(stats.newestMention, Number(n.lastModifiedAt) || 0); }
         if (n.action !== "SHARE_MENTION" || !(Number(n.lastModifiedAt) > since)) continue;
+        stats.newMentions++;
         const postUrn = mentionPostUrn(n);
         if (!postUrn) continue;
         const at = new Date(Number(n.lastModifiedAt) || Date.now()).toISOString();
@@ -398,7 +405,7 @@ export async function pollLinkedIn(projectId: string, force = false) {
       if (k?.username) i.senderUsername = k.username;
     }
     stored += await storeSocial(items);
-    await setChannelResult(ch.id, errors.length ? `LinkedIn ${errors.join("; ")}`.slice(0, 600) : null, { liCheckedAt: new Date().toISOString(), ...(errors.length ? {} : { liSyncedAt: startedAt }) });
+    await setChannelResult(ch.id, errors.length ? `LinkedIn ${errors.join("; ")}`.slice(0, 600) : null, { liCheckedAt: new Date().toISOString(), liLast: { at: new Date().toISOString(), ...stats, newestMention: stats.newestMention ? new Date(stats.newestMention).toISOString() : null, since: new Date(since).toISOString(), errors }, ...(errors.length ? {} : { liSyncedAt: startedAt }) });
   }
   return stored;
 }

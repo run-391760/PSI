@@ -69,6 +69,27 @@ export async function syncLinkedInAction(brand: string): Promise<ActionResult<nu
   });
 }
 
+/**
+ * Check LinkedIn now and say what LinkedIn returned for each page: how many @mentions it has (it keeps 60 days),
+ * the newest one, and how many were new since the last check. Tells "LinkedIn has nothing new" from a fault.
+ */
+export async function checkLinkedInAction(brand: string): Promise<ActionResult<string>> {
+  return run(brand, async () => {
+    const { pollLinkedIn } = await import("@/lib/cx/inbox/linkedin");
+    const stored = await pollLinkedIn(brand, true);
+    const chans = await query<{ name: string; last_error: string | null; config: { liLast?: { posts: number; comments: number; mentions: number; newestMention: string | null; newMentions: number } } }>(
+      "SELECT name, last_error, config FROM cx_channels WHERE project_id=$1 AND kind='linkedin' AND status<>'paused' ORDER BY name", [brand]);
+    const day = (iso: string) => new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+    const lines = chans.map((c) => {
+      const l = c.config?.liLast;
+      if (!l) return `${c.name}: not checked${c.last_error ? ` (${c.last_error})` : ""}.`;
+      const newest = l.newestMention ? `newest ${day(l.newestMention)}` : "none";
+      return `${c.name}: LinkedIn returned ${l.mentions} page mention${l.mentions === 1 ? "" : "s"} (${newest}), ${l.newMentions} since the last check; ${l.comments} new comment${l.comments === 1 ? "" : "s"} on its ${l.posts} latest posts.${c.last_error ? ` Error: ${c.last_error}` : ""}`;
+    });
+    return [`${stored} new item${stored === 1 ? "" : "s"} added to Tickets.`, ...lines].join("\n");
+  }, { revalidate: true });
+}
+
 export async function mergeAction(brand: string, targetId: string, sourceIds: string[], numbers: number[] = []): Promise<ActionResult<number>> {
   return run(brand, async (user) => {
     const ids = [...sourceIds];

@@ -34,7 +34,7 @@ export function useRun() {
   const messages = (
     <>
       {error && <Callout tone="critical" className="mb-3">{error}</Callout>}
-      {notice && <Callout tone="good" className="mb-3">{notice}</Callout>}
+      {notice && <Callout tone="good" className="mb-3 whitespace-pre-line">{notice}</Callout>}
     </>
   );
   return { run, busy, error, setError, notice, setNotice, messages };

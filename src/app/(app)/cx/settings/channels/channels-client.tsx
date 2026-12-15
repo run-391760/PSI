@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import { Checkbox, Field, Input, Textarea } from "@/components/ui/input";
-import { syncLinkedInAction } from "@/app/(app)/cx/inbox/actions";
+import { checkLinkedInAction } from "@/app/(app)/cx/inbox/actions";
 import type { ChannelRow } from "@/lib/cx/inbox/channels";
 import { timeAgo } from "@/lib/format";
 import { saveChannelAction, saveEmailAction, syncEmailAction, testEmailAction, type EmailInput } from "./actions";
@@ -261,8 +261,8 @@ export function LinkedInSync({ brand }: { brand: string }) {
   const [msg, setMsg] = useState<string | null>(null);
   return (
     <span className="inline-flex items-center gap-2">
-      <button type="button" disabled={busy} onClick={async () => { setBusy(true); const r = await syncLinkedInAction(brand); setBusy(false); setMsg(r.ok ? `${r.data} new` : r.error); router.refresh(); }} className="text-link hover:underline">{busy ? "Checking…" : "Check now"}</button>
-      {msg && <span className="text-text-3">{msg}</span>}
+      <button type="button" disabled={busy} onClick={async () => { setBusy(true); const r = await checkLinkedInAction(brand); setBusy(false); setMsg(r.ok ? r.data : r.error); router.refresh(); }} className="text-link hover:underline">{busy ? "Checking…" : "Check now"}</button>
+      {msg && <span className="block whitespace-pre-line text-text-3">{msg}</span>}
     </span>
   );
 }
