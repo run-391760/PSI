@@ -157,7 +157,7 @@ type PublicRequestOptions = Omit<HopOptions, "method"> & {
 };
 
 export async function requestPublic(url: URL, opts: PublicRequestOptions): Promise<HopResult> {
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
     throw new AppError("Only public HTTP(S) URLs without credentials are supported.");
   const resolved = await resolvePublic(url.hostname, opts.dnsCache);
   const method = opts.method ?? "GET";

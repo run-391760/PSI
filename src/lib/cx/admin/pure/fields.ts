@@ -1,4 +1,5 @@
 /** Field model logic (pure, fixture-tested): validation, keys, classification paths, CSV import/export. */
+import { toCsv } from "@/lib/csv";
 import type { ClassificationNode, FieldDef, FieldType } from "../fields";
 
 export const FIELD_TYPES: { value: FieldType; label: string }[] = [
@@ -138,7 +139,7 @@ export function parseCsv(text: string): string[][] {
 }
 
 export const csvLine = (cells: (string | number | boolean | null | undefined)[]) =>
-  cells.map((c) => { const v = c == null ? "" : String(c); return /[",\n;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; }).join(",");
+  toCsv([cells], "\n", true);
 
 /** Classification export: one row per node path: Level 1, Level 2, Level 3, Sentiment, Hidden. */
 export function classificationsToCsv(nodes: ClassificationNode[]) {

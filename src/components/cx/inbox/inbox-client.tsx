@@ -172,6 +172,8 @@ function InboxInner(props: InboxProps) {
           const on = sameStatusList(filters.status, b.value);
           return <CounterRow key={b.id} label={b.label} n={b.n} active={on} href={href(on ? { status: null, view: null, t: null } : { status: b.value, view: "all", t: null })} />;
         })}
+        {/* Closed tickets a Super Admin / admin has reviewed (the review is on the ticket). */}
+        <CounterRow label="Reviewed" n={pc.reviewed ?? 0} active={filters.reviewed === "1"} href={href(filters.reviewed === "1" ? { reviewed: null, t: null } : { reviewed: "1", status: null, view: "all", t: null })} />
       </CounterCard>
       <CounterCard title="Active users" total={pc.unassigned + pc.agents.reduce((a, x) => a + x.n, 0)}>
         <CounterRow label={cxLabel("Queue UnAssigned")} n={pc.unassigned} icon={<PresenceDot status={null} />} active={filters.assignee === "none"} href={href({ assignee: filters.assignee === "none" ? null : "none", t: null })} />

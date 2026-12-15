@@ -10,6 +10,7 @@ import { CX_TABS, cxTabFor, keepParams } from "./cx-nav";
 import { CX_TAB_LABELS } from "./cx-labels";
 import { CxLogo } from "./cx-logo";
 import { CxCommandMenu } from "./cx-command-menu";
+import { LiveNotices } from "./live-notices";
 import { AccountMenu, AlertsBell, DisplayMenu, iconBtn, WorkspaceSwitch } from "./topbar";
 
 const TAB_ICONS = { monitor: MessagesSquare, analytics: ChartNoAxesCombined, publish: Send, dashboard: LayoutDashboard };
@@ -54,6 +55,7 @@ export function CxHeader({ user, unread, onMenu, logoutAction }: { user: { name:
           <DisplayMenu />
           <button type="button" className={cn(iconBtn(), "hidden md:block")} onClick={() => setHelp(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Keyboard className="h-4 w-4" /></button>
           <AlertsBell unread={unread} href={keepParams("/cx/notifications", params)} label="Notifications" />
+          <LiveNotices />
           <AccountMenu user={user} logoutAction={logoutAction} extra={<><MenuItem href={keepParams("/cx/settings", params)} icon={<Settings className="h-4 w-4 text-text-3" />}>CX settings</MenuItem><MenuItem href="/dashboard" icon={<ChartNoAxesCombined className="h-4 w-4 text-text-3" />}>SEO workspace</MenuItem></>} />
         </div>
       </div>

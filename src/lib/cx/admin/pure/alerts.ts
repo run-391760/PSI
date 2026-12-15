@@ -1,4 +1,5 @@
 /** Alerts centre logic (pure, fixture-tested): matching, active hours, formatting, Slack/Telegram payloads. */
+import { toCsv } from "@/lib/csv";
 import { localMinutes } from "./queue";
 
 export type AlertFilters = { keywords: string[]; exclude: string[]; channels: string[]; sentiments: string[]; priorities: string[]; minItems: number };
@@ -41,8 +42,10 @@ export function alertText(name: string, items: AlertItem[], max = 10) {
   return `${name}: ${items.length} new item${items.length === 1 ? "" : "s"}\n\n${lines.join("\n")}${items.length > max ? `\n…and ${items.length - max} more` : ""}`;
 }
 export function alertCsv(items: AlertItem[]) {
-  const q = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  return ["type,channel,title,body,sentiment,priority,author,url,at", ...items.map((i) => [i.kind, i.channel, i.title, i.body.slice(0, 1000), i.sentiment ?? "", i.priority ?? "", i.author, i.url, i.at].map((v) => q(String(v))).join(","))].join("\n");
+  return toCsv([
+    ["type", "channel", "title", "body", "sentiment", "priority", "author", "url", "at"],
+    ...items.map((i) => [i.kind, i.channel, i.title, i.body.slice(0, 1000), i.sentiment, i.priority, i.author, i.url, i.at]),
+  ]);
 }
 export function slackPayload(name: string, items: AlertItem[]) {
   return {

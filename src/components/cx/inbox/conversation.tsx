@@ -22,6 +22,7 @@ import { publicLink } from "@/lib/cx/inbox/links";
 import { slaStatus } from "@/lib/cx/inbox/sla";
 import { dateTimeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { TicketReviewPanel } from "./ticket-review";
 import { toggleBookmarkAction } from "@/app/(app)/cx/bookmarks/actions";
 import { updateTaskAction } from "@/app/(app)/cx/tasks/actions";
 import { TaskDialog } from "@/components/cx/ops/task-dialog";
@@ -441,6 +442,8 @@ export function Conversation(props: Props) {
               </ul>
             )}
           </Section>
+
+          <TicketReviewPanel brand={brand.id} ticketId={t.id} review={detail.review ?? null} canReview={props.role === "owner" || props.role === "admin"} closed={["solved", "closed", "ignored"].includes(t.status)} />
 
           {(detail.events ?? []).length > 0 && (
             <Section title="Activity">

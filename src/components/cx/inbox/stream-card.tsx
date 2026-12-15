@@ -2,13 +2,15 @@
 
 import {
   ArrowLeft, Ban, BookOpen, ChevronDown, CircleCheck, Copy, Download, ExternalLink, ClipboardPlus, FileText, Inbox, Languages, LayoutGrid, Link2, Loader2, Mail, MessageCircle,
-  MessagesSquare, MoreHorizontal, Pencil, PlayCircle, Send, Smile, SquarePlus, ThumbsUp, Trash2, UserPlus, Zap,
+  MessagesSquare, Mic, MicOff, MoreHorizontal, Pencil, Sparkles, PlayCircle, Send, Smile, SquarePlus, ThumbsUp, Trash2, UserPlus, Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { bookmarkNoteAction, deleteBookmarkAction, toggleBookmarkAction } from "@/app/(app)/cx/bookmarks/actions";
 import { replyAction, translateTextAction, updateTicketsAction } from "@/app/(app)/cx/inbox/actions";
+import { groundedReplyAction } from "@/app/(app)/cx/ask/actions";
+import { AskAi } from "./composer";
 import { removeFromQueueAction } from "@/app/(app)/cx/inbox/queued/actions";
 import { likeAction } from "@/app/(app)/cx/listening/actions";
 import { createTicketFromMentionAction, mentionSentimentAction, mentionStatusAction, ticketThreadAction, type ThreadMessage } from "@/app/(app)/cx/ticket/actions";
@@ -385,8 +387,38 @@ function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
   const { brand } = useStream();
   const [text, setText] = useState("");
   const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState<"reply" | "note" | null>(null);
+  const [busy, setBusy] = useState<"reply" | "note" | "ai" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // AI: a brand-voice draft for this ticket, optionally steered by an instruction (rewrites the current draft).
+  const draft = async (instruction?: string) => {
+    setBusy("ai"); setError(null);
+    const r = await groundedReplyAction(brand, c.ticketId!, { instruction, draft: instruction ? text : "" });
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    if (!r.data.text) return setError(r.data.ai ? "The AI provider returned nothing. Try again." : "Connect an AI key (Gemini or Sarvam) to draft replies.");
+    setText(r.data.text);
+  };
+  // Dictate: speech to text in the browser (Chrome, Edge, Safari).
+  const recRef = useRef<{ stop: () => void } | null>(null);
+  const [listening, setListening] = useState(false);
+  useEffect(() => () => recRef.current?.stop(), []);
+  const dictate = () => {
+    if (listening) { recRef.current?.stop(); return; }
+    const W = window as unknown as Record<string, unknown>;
+    const R = (W.SpeechRecognition ?? W.webkitSpeechRecognition) as (new () => { lang: string; continuous: boolean; interimResults: boolean; start: () => void; stop: () => void; onresult: (e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void; onend: () => void; onerror: () => void }) | undefined;
+    if (!R) return setError("Dictation isn't supported in this browser. Use Chrome or Edge (or Safari on a Mac).");
+    const rec = new R();
+    rec.lang = navigator.language || "en-US"; rec.continuous = true; rec.interimResults = false;
+    rec.onresult = (e) => {
+      let s = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) s += e.results[i][0].transcript;
+      if (s) setText((x) => (x && !/\s$/.test(x) ? `${x} ` : x) + s.trim());
+    };
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    recRef.current = rec;
+    rec.start(); setListening(true);
+  };
   const send = async (note: boolean) => {
     if (!text.trim()) return setError("Write a message first.");
     setBusy(note ? "note" : "reply"); setError(null);
@@ -398,6 +430,20 @@ function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
   };
   return (
     <div className="mb-3 rounded-md border border-border bg-surface-2 p-2">
+      <div className="mb-1.5 flex items-center gap-0.5">
+        <Menu floating trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><Sparkles className="h-3.5 w-3.5" />{busy === "ai" ? "Working…" : "AI"}</span>}>
+          {(close) => (
+            <div className="scroll-thin max-h-[60vh] w-72 overflow-y-auto p-1 text-[12.5px]">
+              <AskAi hasDraft={!!text.trim()} onAsk={(i) => { close(); void draft(i); }} />
+              <div className="my-1 border-t border-border" />
+              <button type="button" onClick={() => { close(); void draft(); }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-text hover:bg-surface-3"><Sparkles className="h-3.5 w-3.5" />Suggest a reply</button>
+            </div>
+          )}
+        </Menu>
+        <button type="button" onClick={dictate} className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] hover:bg-surface-3", listening ? "bg-critical-soft text-critical-ink" : "text-text-2")} title={listening ? "Stop dictation" : "Dictate (speech to text)"}>
+          {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}{listening ? "Stop" : "Dictate"}
+        </button>
+      </div>
       <Textarea rows={3} autoFocus value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(false); }}
         placeholder={c.isPublic ? `Public comment to ${c.author} (⌘/Ctrl + Enter to send)` : `Reply to ${c.author} (⌘/Ctrl + Enter to send)`} className="text-[13.5px]" aria-label={c.isPublic ? "Comment" : "Reply"} />
       {error && <p className="mt-1 text-[12px] text-critical-ink" role="alert">{error}</p>}

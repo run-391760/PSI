@@ -4,6 +4,7 @@
  */
 export type Cell = string | number | null | undefined;
 
+import { toCsv as serializeCsv } from "@/lib/csv";
 import { zipStore } from "@/lib/exports/zip";
 export { crc32 } from "@/lib/exports/zip";
 
@@ -45,9 +46,5 @@ export function buildXlsx(sheets: { name: string; rows: Cell[][] }[]): Buffer {
 
 /** CSV with quoting (RFC 4180) and a UTF-8 BOM so Excel opens accents correctly. */
 export function toCsv(rows: Cell[][]) {
-  const q = (v: Cell) => {
-    const s = v == null ? "" : String(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return "﻿" + rows.map((r) => r.map(q).join(",")).join("\r\n");
+  return "\uFEFF" + serializeCsv(rows, "\r\n");
 }

@@ -39,7 +39,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const view = (VIEWS.some((v) => v.id === s("view")) ? s("view") : "open") as View;
   const filters = {
-    view, q: s("q"), channel: s("channel"), priority: s("priority"), status: s("status"), tag: s("tag"), team: s("team"), sentiment: s("sentiment"),
+    view, q: s("q"), channel: s("channel"), priority: s("priority"), status: s("status"), tag: s("tag"), team: s("team"), sentiment: s("sentiment"), reviewed: s("reviewed") === "1" ? "1" : undefined,
     ...streamDateRange(s("from"), s("to")), profile: s("profile"), topic: s("topic"), escalated: s("escalated"), email: s("email"), severity: s("severity"), assignee: s("assignee"),
     // Konnect default: Date - Latest First.
     sort: s("sort") ?? "latest",

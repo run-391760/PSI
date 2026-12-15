@@ -191,3 +191,18 @@ export async function saveLinkedInPersonAction(brand: string, urn: string, input
     return null;
   });
 }
+
+/** Super Admin / admin review of how a closed ticket was handled; the agent is notified. */
+export async function saveTicketReviewAction(brand: string, ticketId: string, input: { rating: number; verdict: string; comment: string }): Promise<ActionResult<import("@/lib/cx/inbox/reviews").TicketReview | null>> {
+  return run(brand, async (user, role) => {
+    const { saveTicketReview } = await import("@/lib/cx/inbox/reviews");
+    return saveTicketReview(brand, { id: user.id, name: user.name }, role, ticketId, input as never);
+  });
+}
+export async function deleteTicketReviewAction(brand: string, ticketId: string): Promise<ActionResult<null>> {
+  return run(brand, async (_user, role) => {
+    const { deleteTicketReview } = await import("@/lib/cx/inbox/reviews");
+    await deleteTicketReview(brand, role, ticketId);
+    return null;
+  });
+}

@@ -1,4 +1,6 @@
-/** Download centre catalogue (client-safe): export columns, periods, CSV encoding. */
+import { toCsv as serializeCsv } from "@/lib/csv";
+
+/** Download centre catalogue (client-safe): export columns and periods. */
 export type ExportSource = "tickets" | "messages";
 export type ExportColumn = { key: string; label: string };
 export type Period = "today" | "yesterday" | "7" | "30" | "31" | "month";
@@ -71,13 +73,4 @@ export function periodRange(p: Period, now = new Date()) {
   return { from, to: today, label: `${d(from)} to ${d(new Date(today.getTime() - day))}` };
 }
 
-/** RFC 4180 CSV with a UTF-8 BOM-free body; cells with comma/quote/newline are quoted. */
-export function toCsv(rows: (string | number | null | undefined)[][]) {
-  const cell = (v: string | number | null | undefined) => {
-    const s = v == null ? "" : String(v);
-    // Neutralize spreadsheet formulas.
-    const safe = /^[=+\-@]/.test(s) && !/^-?\d/.test(s) ? `'${s}` : s;
-    return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-  };
-  return rows.map((r) => r.map(cell).join(",")).join("\r\n");
-}
+export const toCsv = (rows: (string | number | null | undefined)[][]) => serializeCsv(rows, "\r\n");

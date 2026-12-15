@@ -83,7 +83,11 @@ Rules:
 Reply with the comment text only.`;
 }
 
-export async function groundedReply(projectId: string, ticketId: string, opts: { tone?: string } = {}): Promise<{ text: string | null; sources: KbHit[]; ai: boolean }> {
+/**
+ * Draft the next reply. `instruction` steers it ("shorter", "more formal", "mention the scholarship"); with a
+ * `draft`, the draft is rewritten following the instruction instead of starting over.
+ */
+export async function groundedReply(projectId: string, ticketId: string, opts: { tone?: string; instruction?: string; draft?: string } = {}): Promise<{ text: string | null; sources: KbHit[]; ai: boolean }> {
   const [t] = await query<{ subject: string; brand: string; channel_kind: string; thread: string | null; contact: string | null }>(
     "SELECT t.subject, p.name AS brand, t.channel_kind, t.external_thread_id AS thread, c.name AS contact FROM cx_tickets t JOIN projects p ON p.id=t.project_id LEFT JOIN cx_contacts c ON c.id=t.contact_id WHERE t.id=$1 AND t.project_id=$2",
     [ticketId, projectId],
@@ -104,7 +108,7 @@ export async function groundedReply(projectId: string, ticketId: string, opts: {
     isPublic
       ? socialVoice(t.brand, t.channel_kind)
       : `You are a support agent for ${t.brand}. Write the next reply to the customer (${opts.tone ?? "friendly, concise, helpful"}). Use the knowledge-base articles when relevant and do not invent policies, prices or facts beyond them and the conversation. If the articles don't cover the question, say you will check. Reply with the message text only; do not include citation markers.`,
-    `${isPublic && author ? `Author: ${author}\n\n` : ""}Knowledge base:\n${kb || "(no matching articles)"}\n\nConversation:\n${msgs.map((m) => `${m.direction === "in" ? (isPublic ? "Post / comment" : "Customer") : (isPublic ? "Our earlier reply" : "Agent")}: ${m.body.slice(0, 3000)}`).join("\n")}`,
+    `${opts.instruction?.trim() ? `INSTRUCTION FROM THE TEAM (follow it, within the rules above): ${opts.instruction.trim().slice(0, 500)}\n\n` : ""}${opts.draft?.trim() ? `CURRENT DRAFT (rewrite it following the instruction; keep any @mentions exactly as written):\n"""${opts.draft.trim().slice(0, 4000)}"""\n\n` : ""}${isPublic && author ? `Author: ${author}\n\n` : ""}Knowledge base:\n${kb || "(no matching articles)"}\n\nConversation:\n${msgs.map((m) => `${m.direction === "in" ? (isPublic ? "Post / comment" : "Customer") : (isPublic ? "Our earlier reply" : "Agent")}: ${m.body.slice(0, 3000)}`).join("\n")}`,
     700,
   );
   return { text, sources, ai: true };

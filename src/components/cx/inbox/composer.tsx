@@ -142,8 +142,17 @@ export function Composer(p: ComposerProps) {
     setText(""); setStatus(""); setPrivateReply(false); setTagged([]); uploads.clear(); p.onClearReplyTo();
     router.refresh();
   };
-  const ai = async (kind: "grammar" | "translate" | "suggest", lang?: string) => {
+  const ai = async (kind: "grammar" | "translate" | "suggest" | "custom", lang?: string) => {
     setBusy(kind); setError(null);
+    // Your own instruction: rewrites the current draft, or drafts a reply that follows it.
+    if (kind === "custom") {
+      const g = await groundedReplyAction(brand.id, t.id, { instruction: lang ?? "", draft: text });
+      setBusy(null);
+      if (!g.ok) return setError(g.error);
+      if (!g.data.text) return setError(g.data.ai ? "The AI provider returned nothing. Try again." : "Connect an AI key to use AI drafting.");
+      setText(g.data.text); setMode("reply");
+      return;
+    }
     if (kind === "suggest" && linkedinTagging && mode === "reply") {
       // LinkedIn: one draft in the brand's voice that greets the author and tags the PU people closest to the post.
       const r = await suggestLinkedInTagsAction(brand.id, t.id, { allowNoCandidates: true });
@@ -197,9 +206,11 @@ export function Composer(p: ComposerProps) {
         <button onClick={() => setMode("note")} className={cn("inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12.5px]", mode === "note" ? "bg-warning-soft font-medium text-warning-ink" : "text-text-2 hover:bg-surface-3")}><StickyNote className="h-3.5 w-3.5" />Note</button>
         <div className="ml-auto flex flex-wrap items-center gap-0.5">
           {p.ai ? (
-            <Menu floating align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><Sparkles className="h-3.5 w-3.5" />{busy && ["grammar", "translate", "suggest"].includes(busy) ? "Working…" : "AI"}</span>}>
+            <Menu floating align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><Sparkles className="h-3.5 w-3.5" />{busy && ["grammar", "translate", "suggest", "custom"].includes(busy) ? "Working…" : "AI"}</span>}>
               {(close) => (
-                <div className="scroll-thin max-h-[60vh] w-60 overflow-y-auto p-1 text-[12.5px]">
+                <div className="scroll-thin max-h-[60vh] w-72 overflow-y-auto p-1 text-[12.5px]">
+                  <AskAi hasDraft={!!text.trim()} onAsk={(instruction) => { close(); ai("custom", instruction); }} />
+                  <div className="my-1 border-t border-border" />
                   <AiItem icon={<Sparkles className="h-3.5 w-3.5" />} label="Suggest a reply" onClick={() => { close(); ai("suggest"); }} />
                   <AiItem icon={<SpellCheck className="h-3.5 w-3.5" />} label="Fix spelling & grammar" disabled={!text.trim()} onClick={() => { close(); ai("grammar"); }} />
                   <AiItem icon={<Languages className="h-3.5 w-3.5" />} label={`Translate to ${t.language && t.language !== "en" ? `customer language (${t.language.toUpperCase()})` : prefs.translateTo}`} disabled={!text.trim()} onClick={() => { close(); ai("translate", t.language && t.language !== "en" ? `the language with code "${t.language}"` : prefs.translateTo); }} />
@@ -407,5 +418,23 @@ function CannedPicker({ canned, onPick, brand }: { canned: Canned[]; onPick: (c:
         </div>
       )}
     </Menu>
+  );
+}
+
+/** Type what the AI should do ("shorter", "more formal", "mention the scholarship"), or pick a quick instruction. */
+export function AskAi({ hasDraft, onAsk }: { hasDraft: boolean; onAsk: (instruction: string) => void }) {
+  const [v, setV] = useState("");
+  const quick = hasDraft ? ["Make it shorter", "More formal", "Warmer and more personal", "Add a thank-you", "Simpler English"] : ["Short and warm", "Formal and detailed", "Congratulate them"];
+  return (
+    <div className="space-y-1.5 p-1.5">
+      <form onSubmit={(e) => { e.preventDefault(); if (v.trim()) onAsk(v.trim()); }} className="flex gap-1">
+        <input value={v} onChange={(e) => setV(e.target.value)} autoFocus placeholder={hasDraft ? "Tell AI how to change the draft…" : "Tell AI what to write…"} aria-label="Instruction for AI"
+          className="h-7 min-w-0 flex-1 rounded-md border border-border-strong bg-surface px-2 text-[12.5px] text-text outline-none focus:border-link" maxLength={500} />
+        <button type="submit" disabled={!v.trim()} className="inline-flex h-7 items-center rounded-md bg-brand px-2 text-[12px] font-medium text-white disabled:opacity-50">Go</button>
+      </form>
+      <div className="flex flex-wrap gap-1">
+        {quick.map((q) => <button key={q} type="button" onClick={() => onAsk(q)} className="rounded-full border border-border px-2 py-0.5 text-[11.5px] text-text-2 hover:bg-surface-3">{q}</button>)}
+      </div>
+    </div>
   );
 }

@@ -12,7 +12,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { BrandMeta, NoBrand, cxHref } from "@/components/cx/insights/common";
-import { ArticleButton, CategoryManager } from "@/components/cx/insights/kb-client";
+import { ArticleButton, CategoryManager, ImportButton } from "@/components/cx/insights/kb-client";
 
 export const metadata: Metadata = { title: "Knowledge base" };
 
@@ -49,7 +49,7 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/cx/kno
             {articles.some((a) => a.status === "draft") && <Badge tone="warning">{num(articles.filter((a) => a.status === "draft").length)} drafts</Badge>}
           </BrandMeta>
         }
-        actions={writer ? <ArticleButton brand={brand.id} cats={catsForClient} defaultCategory={cat || null} /> : undefined}
+        actions={writer ? <div className="flex gap-2"><ImportButton brand={brand.id} cats={catsForClient} defaultCategory={cat || null} /><ArticleButton brand={brand.id} cats={catsForClient} defaultCategory={cat || null} /></div> : undefined}
       />
       <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         <Card className="h-fit">

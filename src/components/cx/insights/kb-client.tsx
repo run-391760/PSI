@@ -1,6 +1,6 @@
 "use client";
 
-import { FolderTree, Pencil, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, FolderTree, Pencil, Plus, Trash2, Upload, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteArticleAction, deleteCategoryAction, saveArticleAction, saveCategoryAction } from "@/app/(app)/cx/knowledge/actions";
@@ -143,6 +143,82 @@ export function CategoryManager({ brand, cats }: { brand: string; cats: Cat[] })
         </div>
       </Dialog>
       {confirmDialog}
+    </>
+  );
+}
+
+type ImportResult = { source: string; ok: boolean; title?: string; error?: string };
+
+/**
+ * Import articles: PDF / Word / text files, a spreadsheet (.xlsx or .csv) whose cells hold document links, or
+ * links pasted one per line (Google Docs, Sheets, Slides, Drive files, web pages, PDFs). Every link is opened
+ * and its content becomes a published article.
+ */
+export function ImportButton({ brand, cats, defaultCategory }: { brand: string; cats: Cat[]; defaultCategory?: string | null }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  const [links, setLinks] = useState("");
+  const [category, setCategory] = useState(defaultCategory ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [results, setResults] = useState<ImportResult[] | null>(null);
+  const reset = () => { setFiles([]); setLinks(""); setResults(null); setError(null); };
+  const submit = async () => {
+    setBusy(true); setError(null); setResults(null);
+    const form = new FormData();
+    for (const f of files) form.append("file", f);
+    form.set("links", links);
+    form.set("category", category);
+    try {
+      const res = await fetch(`/api/cx/knowledge/import?brand=${encodeURIComponent(brand)}`, { method: "POST", body: form });
+      const j = (await res.json().catch(() => ({}))) as { results?: ImportResult[]; error?: string };
+      if (j.error) setError(j.error);
+      if (j.results) { setResults(j.results); router.refresh(); }
+    } catch {
+      setError("The import did not finish. Check your connection and try again.");
+    }
+    setBusy(false);
+  };
+  const ok = results?.filter((r) => r.ok).length ?? 0;
+  return (
+    <>
+      <Button variant="secondary" onClick={() => { reset(); setOpen(true); }}><Upload className="h-4 w-4" /> Import</Button>
+      <Dialog open={open} onClose={() => setOpen(false)} size="lg" title="Import articles" error={error}
+        description="Upload PDFs or Word files, a spreadsheet of document links, or paste links. Each document becomes a published article that agents and AI replies can use."
+        onSubmit={results ? undefined : submit}
+        footer={results ? <Button variant="primary" onClick={() => setOpen(false)}>Done</Button> : <><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" variant="primary" loading={busy} disabled={!files.length && !links.trim()}>{busy ? "Reading documents…" : "Import"}</Button></>}>
+        {results ? (
+          <div className="space-y-2">
+            <p className="text-[13px] text-text-2"><b className="text-text">{ok}</b> of {results.length} imported.</p>
+            <ul className="scroll-thin max-h-80 space-y-1 overflow-y-auto text-[12.5px]">
+              {results.map((r, i) => (
+                <li key={i} className="flex items-start gap-2 rounded border border-border px-2 py-1.5">
+                  {r.ok ? <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-good-ink" /> : <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-critical-ink" />}
+                  <span className="min-w-0 flex-1"><span className="block truncate font-medium text-text">{r.title ?? r.source}</span>{r.ok ? r.title !== r.source && <span className="block truncate text-text-3">{r.source}</span> : <span className="block text-critical-ink">{r.error}</span>}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <Field label="Files" htmlFor="kb-files" hint="PDF, Word (.docx), text, Markdown or HTML, up to 15 MB each. A spreadsheet (.xlsx or .csv) of document links is read link by link; optional columns “title” and “category” name and tag each article.">
+              <input id="kb-files" type="file" multiple accept=".pdf,.docx,.txt,.md,.html,.htm,.csv,.xlsx" onChange={(e) => setFiles([...(e.target.files ?? [])].slice(0, 10))}
+                className="block w-full text-[13px] text-text-2 file:mr-3 file:rounded-md file:border file:border-border-strong file:bg-surface file:px-3 file:py-1.5 file:text-[13px] file:text-text hover:file:bg-surface-3" />
+              {files.length > 0 && <p className="mt-1 text-[12px] text-text-3">{files.map((f) => f.name).join(", ")}</p>}
+            </Field>
+            <Field label="Links" htmlFor="kb-links" hint="One per line: Google Docs, Sheets or Slides, Google Drive files, web pages or PDF links (up to 60). Google files must be shared as “Anyone with the link can view”.">
+              <Textarea id="kb-links" rows={4} value={links} onChange={(e) => setLinks(e.target.value)} placeholder={"https://docs.google.com/document/d/…\nhttps://paruluniversity.ac.in/admissions/fees"} />
+            </Field>
+            <Field label="Category" htmlFor="kb-cat">
+              <Select id="kb-cat" value={category} onChange={(e) => setCategory(e.target.value)}>
+                <option value="">Uncategorized</option>
+                {catOptions(cats)}
+              </Select>
+            </Field>
+          </div>
+        )}
+      </Dialog>
     </>
   );
 }

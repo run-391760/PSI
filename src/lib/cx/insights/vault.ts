@@ -12,7 +12,7 @@ import { rankArticles, searchKb, type KbHit } from "./kb";
  */
 
 export const VAULT_LIMITS = { fileBytes: 10 * 1024 * 1024, docChars: 400_000, docs: 300 } as const;
-export const VAULT_TYPES = ".txt, .md, .csv, .html, .docx";
+export const VAULT_TYPES = ".pdf, .txt, .md, .csv, .html, .docx";
 
 // ------------------------------------------------------------------ text extraction
 

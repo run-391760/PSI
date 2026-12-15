@@ -84,10 +84,10 @@ export async function aiSignalAction(projectId: string, ticketId: string): Promi
 }
 
 /** For the inbox (WP1): KB-grounded reply suggestion with sources. `text` is null when AI is off. */
-export async function groundedReplyAction(projectId: string, ticketId: string): Promise<ActionResult<{ text: string | null; sources: KbHit[]; ai: boolean }>> {
+export async function groundedReplyAction(projectId: string, ticketId: string, opts: { instruction?: string; draft?: string } = {}): Promise<ActionResult<{ text: string | null; sources: KbHit[]; ai: boolean }>> {
   try {
     await brand(projectId, false);
-    return { ok: true, data: await groundedReply(projectId, ticketId) };
+    return { ok: true, data: await groundedReply(projectId, ticketId, { instruction: String(opts.instruction ?? "").slice(0, 500), draft: String(opts.draft ?? "").slice(0, 4000) }) };
   } catch (e) {
     return actionError(e);
   }

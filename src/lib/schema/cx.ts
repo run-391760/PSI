@@ -123,6 +123,21 @@ ALTER TABLE cx_mentions ADD COLUMN IF NOT EXISTS translation text;
 ALTER TABLE cx_mentions ADD COLUMN IF NOT EXISTS sentiment_source text;
 ALTER TABLE cx_tickets ADD COLUMN IF NOT EXISTS sentiment_source text;
 -- AI emotion and tone (same call as sentiment): the main emotion, and whether the text is sarcastic or humorous.
+-- An admin's review of how a closed ticket was handled (one per ticket; the agent is notified).
+CREATE TABLE IF NOT EXISTS cx_ticket_reviews (
+  id text PRIMARY KEY,
+  project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  ticket_id text NOT NULL UNIQUE REFERENCES cx_tickets(id) ON DELETE CASCADE,
+  agent_id text,
+  reviewer_id text,
+  reviewer_name text NOT NULL DEFAULT '',
+  rating integer NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  verdict text NOT NULL DEFAULT 'good',
+  comment text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS cx_ticket_reviews_project ON cx_ticket_reviews(project_id, updated_at DESC);
 ALTER TABLE cx_mentions ADD COLUMN IF NOT EXISTS emotion text;
 ALTER TABLE cx_mentions ADD COLUMN IF NOT EXISTS sarcasm boolean;
 ALTER TABLE cx_mentions ADD COLUMN IF NOT EXISTS humor boolean;

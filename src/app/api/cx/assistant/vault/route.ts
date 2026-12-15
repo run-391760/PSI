@@ -19,7 +19,8 @@ export async function POST(req: Request) {
     for (const f of files) {
       try {
         if (f.size > VAULT_LIMITS.fileBytes) throw new AppError(`Larger than ${VAULT_LIMITS.fileBytes / 1024 / 1024} MB.`);
-        const text = extractText(f.name, Buffer.from(await f.arrayBuffer()));
+        const bytes = Buffer.from(await f.arrayBuffer());
+        const text = /\.pdf$/i.test(f.name) ? await (await import("@/lib/cx/insights/kb-import")).pdfText(bytes) : extractText(f.name, bytes);
         const r = await addVaultDoc(brand.id, user.id, { title: f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "), text, filename: f.name });
         added.push({ name: f.name, chunks: r.chunks });
       } catch (e) {

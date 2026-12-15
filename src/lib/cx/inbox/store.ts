@@ -83,6 +83,8 @@ export type TicketFilters = {
   group?: string; media?: string; post?: string;
   /** WP-K2 "More Filters": language code, has attachments ("1"), classification id. */
   lang?: string; attach?: string; cls?: string;
+  /** "1": only tickets an admin has reviewed. */
+  reviewed?: string;
   /** WP-K1 Topic / Profile scope (`?scope=`, see ops/scope-model); `resolvedScope` skips re-resolving it. */
   scope?: string; resolvedScope?: ResolvedScope;
 };
@@ -176,6 +178,7 @@ async function ticketWhere(projectId: string, userId: string, f: TicketFilters, 
   if (media.length && !omit.has("media")) where.push(`${MEDIA_SQL} = ANY(${p(media)}::text[])`);
   if (f.post) where.push(`EXISTS (SELECT 1 FROM cx_ops_ticket_posts tp WHERE tp.ticket_id=t.id AND tp.post_key=${p(f.post)})`);
   if (f.lang && /^[a-z]{2,3}$/.test(f.lang)) where.push(`t.language=${p(f.lang)}`);
+  if (f.reviewed === "1") where.push("EXISTS (SELECT 1 FROM cx_ticket_reviews rv WHERE rv.ticket_id=t.id)");
   if (f.attach === "1") where.push("EXISTS (SELECT 1 FROM cx_messages ma WHERE ma.ticket_id=t.id AND ma.attachments <> '[]'::jsonb)");
   if (f.cls) where.push(`EXISTS (SELECT 1 FROM cx_admin_ticket_fields tf WHERE tf.ticket_id=t.id AND tf.classification_ids ? ${p(f.cls)})`);
   const SENT = "EXISTS (SELECT 1 FROM cx_inbox_emails e WHERE e.ticket_id=t.id AND e.status='sent')";
@@ -255,7 +258,7 @@ export async function listTickets(projectId: string, userId: string, f: TicketFi
 }
 
 export type PanelCounts = {
-  total: number; responded: number;
+  total: number; responded: number; reviewed: number;
   status: { open: number; assigned: number; wip: number; pending: number; closed: number; resolved: number; new: number };
   unassigned: number; agents: { id: string; name: string; n: number }[]; media: { id: string; n: number }[];
   /** PROFILE counter: connected profiles (key "ch:<channelId>") and listening topics ("topic:<topicId>"). */
@@ -271,9 +274,10 @@ export type PanelCounts = {
 export async function panelCounts(projectId: string, userId: string, f: TicketFilters, opts: { fieldKeys?: string[] } = {}): Promise<PanelCounts> {
   const { where, params } = await ticketWhere(projectId, userId, f, { ...opts, omit: ["view", "status", "assignee", "media", "profile"] });
   const w = where.join(" AND ");
-  const [r] = await query<{ total: number; responded: number; open: number; assigned: number; wip: number; pending: number; closed: number; resolved: number; new: number; unassigned: number }>(
+  const [r] = await query<{ total: number; responded: number; reviewed: number; open: number; assigned: number; wip: number; pending: number; closed: number; resolved: number; new: number; unassigned: number }>(
     `SELECT count(*)::int AS total,
             count(*) FILTER (WHERE x.crm='responded')::int AS responded,
+            count(*) FILTER (WHERE x.reviewed)::int AS reviewed,
             count(*) FILTER (WHERE x.status IN ('new','open'))::int AS open,
             count(*) FILTER (WHERE x.crm='assigned')::int AS assigned,
             count(*) FILTER (WHERE x.crm='wip')::int AS wip,
@@ -282,7 +286,7 @@ export async function panelCounts(projectId: string, userId: string, f: TicketFi
             count(*) FILTER (WHERE x.status='solved')::int AS resolved,
             count(*) FILTER (WHERE x.status='new')::int AS new,
             count(*) FILTER (WHERE x.assignee_id IS NULL AND x.status NOT IN ${DONE})::int AS unassigned
-       FROM (SELECT t.status, t.assignee_id, ${CRM_SQL} AS crm ${FROM_TICKETS} WHERE ${w}) x`,
+       FROM (SELECT t.status, t.assignee_id, ${CRM_SQL} AS crm, EXISTS (SELECT 1 FROM cx_ticket_reviews rv WHERE rv.ticket_id=t.id) AS reviewed ${FROM_TICKETS} WHERE ${w}) x`,
     params,
   );
   const agents = await query<{ id: string; name: string; n: number }>(
@@ -303,7 +307,7 @@ export async function panelCounts(projectId: string, userId: string, f: TicketFi
   );
   const crmRows = await query<{ crm: string; n: number }>(`SELECT ${CRM_SQL} AS crm, count(*)::int AS n ${FROM_TICKETS} WHERE ${w} GROUP BY 1`, params);
   const crm = Object.fromEntries(crmRows.map((x) => [x.crm, x.n]));
-  return { crm, total: r.total, responded: r.responded, status: { open: r.open, assigned: r.assigned, wip: r.wip, pending: r.pending, closed: r.closed, resolved: r.resolved, new: r.new }, unassigned: r.unassigned, agents, media, profiles };
+  return { crm, total: r.total, responded: r.responded, reviewed: r.reviewed, status: { open: r.open, assigned: r.assigned, wip: r.wip, pending: r.pending, closed: r.closed, resolved: r.resolved, new: r.new }, unassigned: r.unassigned, agents, media, profiles };
 }
 
 function normTicket<T extends Record<string, unknown>>(r: T) {
@@ -665,7 +669,9 @@ export async function getTicket(projectId: string, id: string) {
     [id],
   )).map((e) => ({ ...e, created_at: iso(e.created_at)! }));
   const fields = await getTicketFields(id).catch(() => ({ classificationIds: [] as string[], values: {} as Record<string, unknown> }));
+  const review = await import("./reviews").then((r) => r.getTicketReview(projectId, id)).catch(() => null);
   return {
+    review,
     ticket: { ...ticket, crm_status: effectiveStatus({ status: t.status, overlay: t.overlay, assignee_id: t.assignee_id, last_direction: t.last_direction }) },
     locked: isTicketLocked({ status: t.status, resolved_at: ticket.resolved_at }, settings.lockDays),
     messages, events, related, mentions,

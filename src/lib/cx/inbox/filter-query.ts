@@ -1,4 +1,4 @@
-const FILTER_KEYS = ["q", "view", "channel", "priority", "status", "team", "tag", "sentiment", "group", "media", "post", "from", "to", "profile", "topic", "scope", "lang", "attach", "cls", "severity", "escalated", "email", "assignee", "sort", "direction", "kind"] as const;
+const FILTER_KEYS = ["q", "view", "channel", "priority", "status", "team", "tag", "sentiment", "group", "media", "post", "from", "to", "profile", "topic", "scope", "lang", "attach", "cls", "severity", "escalated", "email", "assignee", "sort", "direction", "kind", "reviewed"] as const;
 const DEFAULT_VALUES: Record<string, string> = { view: "open", group: "all", sort: "latest" };
 
 export function activeInboxFilters(query: string) {
