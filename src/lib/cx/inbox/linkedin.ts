@@ -390,6 +390,11 @@ export async function pollLinkedIn(projectId: string, force = false) {
     }
     // Older mentions still showing "LinkedIn member": ask LinkedIn for their authors again (a few per check).
     for (const who of await backfillPostAuthors(projectId, token).catch(() => [] as LinkedInIdentity[])) identities.set(who.urn, who);
+    // Members still without a name: LinkedIn's member lookup by ID (works when LinkedIn approved the app for it).
+    const { backfillMemberNames, memberIdentities } = await import("./linkedin-members");
+    const unnamed = items.map((i) => i.senderId).filter((u) => u.startsWith("urn:li:person:") && !identities.has(u));
+    for (const who of await memberIdentities(projectId, unnamed, token).catch(() => [] as LinkedInIdentity[])) identities.set(who.urn, who);
+    for (const who of await backfillMemberNames(projectId, token).catch(() => [] as LinkedInIdentity[])) identities.set(who.urn, who);
     items.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
     // Everyone tagged in this content joins the brand's LinkedIn people; authors get their name when known.
     const { learnPeople, learnIdentities, identitiesFor } = await import("./linkedin-people");

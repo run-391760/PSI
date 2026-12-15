@@ -109,6 +109,9 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
               <div className="min-w-0 flex-1">
                 {detailHref ? <Link href={detailHref} className="block truncate text-[14px] font-semibold text-text hover:underline">{c.author}</Link> : <span className="block truncate text-[14px] font-semibold text-text">{c.author}</span>}
                 {c.handle && <span className="block truncate text-[12px] text-text-3">{c.handle}</span>}
+                {c.personUrn && /^LinkedIn (member|page)$/.test(c.author) && (
+                  <button type="button" onClick={() => void navigator.clipboard?.writeText(c.personUrn!)} className="block truncate font-mono text-[11.5px] text-text-3 hover:text-text" title="LinkedIn member ID (click to copy). LinkedIn sends the ID but not the name.">ID {c.personUrn.replace(/^urn:li:person:/, "")}</button>
+                )}
                 {c.personUrn && /^LinkedIn (member|page)$/.test(c.author) && !readOnly && <LinkedInNameFix brand={brand} urn={c.personUrn} postUrl={c.url} />}
               </div>
               <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
