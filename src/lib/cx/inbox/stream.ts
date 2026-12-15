@@ -187,6 +187,8 @@ export type CardItem = {
   sla: { status: string; first_response_due: string | null; resolution_due: string | null; first_response_at: string | null; resolved_at: string | null } | null;
   queued: { assigned: boolean; position: number | null } | null;
   mentionStatus: string | null;
+  /** People and pages tagged in the post (LinkedIn): shown bold, as LinkedIn does. */
+  tagged?: { name: string; urn: string }[];
 };
 
 type Att = { url?: string | null; type?: string | null; name?: string | null };
@@ -242,6 +244,7 @@ export function ticketCard(t: TicketCardRow, extra: { queued?: CardItem["queued"
   const sameAsFirst = t.messages <= 1 || (t.first_at != null && t.first_at === t.last_at) || (!firstText && !firstMedia.length);
   return {
     key: `t:${t.id}`, kind: "ticket", ticketId: t.id, number: t.number, messageId: null, mentionId: null, bookmarkId: extra.bookmarkId ?? null,
+    tagged: ((t as { rich_mentions?: { name: string; urn: string }[] | null }).rich_mentions ?? []).filter((x) => x?.name),
     author: t.contact_name || t.contact_email || "Unknown", handle: handleFor(t.contact_name || t.contact_email || "Unknown", t.contact_handle, t.contact_name ? t.contact_email : null), network: mediaNetwork(t.media_type) === "other" ? t.channel_kind : mediaNetwork(t.media_type),
     at: t.last_at ?? t.updated_at, body: latest || (lastMedia.length ? "" : t.subject), media: lastMedia,
     first: sameAsFirst ? null : { body: firstText, at: t.first_at, media: firstMedia },
@@ -258,13 +261,14 @@ export function ticketCard(t: TicketCardRow, extra: { queued?: CardItem["queued"
 export type MessageCardRow = {
   id: string; ticket_id: string; number: number; subject: string; direction: "in" | "out" | "note"; author_name: string; body: string; attachments: Att[] | null; created_at: string;
   channel_kind: string; channel_id: string | null; channel_name: string | null; topic_id?: string | null; topic_name?: string | null; media_type: string; contact_handle: string | null; contact_name?: string | null; crm_status: string; sentiment: string | null; bookmarked: boolean;
-  first_body: string | null; first_at: string | null; first_id: string | null; first_attachments?: Att[] | null; messages: number; url?: string | null; assignee_id?: string | null; assignee_name?: string | null; priority?: string | null;
+  first_body: string | null; first_at: string | null; first_id: string | null; first_attachments?: Att[] | null; messages: number; rich_mentions?: { name: string; urn: string }[] | null; url?: string | null; assignee_id?: string | null; assignee_name?: string | null; priority?: string | null;
 };
 export function messageCard(m: MessageCardRow, extra: { bookmarkId?: string | null; note?: string | null } = {}): CardItem {
   const body = stripThreadFooter(plain(m.body));
   const isFirst = !m.first_id || m.first_id === m.id;
   return {
     key: `m:${m.id}`, kind: "message", ticketId: m.ticket_id, number: m.number, messageId: m.id, mentionId: null, bookmarkId: extra.bookmarkId ?? null,
+    tagged: (m.rich_mentions ?? []).filter((x) => x?.name),
     author: m.author_name || "Unknown", // The contact's username only under the contact's own messages (others may reply in the same thread).
     handle: m.direction === "in" && (m.contact_name == null || m.contact_name === m.author_name) ? handleFor(m.author_name || "Unknown", m.contact_handle) : null, network: mediaNetwork(m.media_type) === "other" ? m.channel_kind : mediaNetwork(m.media_type),
     at: m.created_at, body, media: cardMedia(m.attachments),

@@ -4,7 +4,7 @@ import { AtSign, BookOpen, Braces, CornerDownRight, Languages, Link2, Lock, Mess
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { aiRewriteAction, cannedUsedAction, replyAction, searchLinkedInPeopleAction, suggestLinkedInTagsAction } from "@/app/(app)/cx/inbox/actions";
+import { aiRewriteAction, cannedUsedAction, linkedInPagesAction, replyAction, searchLinkedInPeopleAction, suggestLinkedInTagsAction } from "@/app/(app)/cx/inbox/actions";
 import { groundedReplyAction } from "@/app/(app)/cx/ask/actions";
 import type { KbHit } from "@/lib/cx/insights/kb";
 import { Button } from "@/components/ui/button";
@@ -81,6 +81,20 @@ export function Composer(p: ComposerProps) {
   // LinkedIn public replies: tag people from the brand's LinkedIn people ("@" picker or AI suggestion).
   const linkedinTagging = t.channel_kind === "linkedin" && /^(lic|lip)\|/.test(threadKey);
   const [tagged, setTagged] = useState<PersonLike[]>([]);
+  // LinkedIn: the brand's connected pages; a post that tags several of them can be answered by any (pages tagged first).
+  const [liPages, setLiPages] = useState<{ id: string; name: string; urn: string }[]>([]);
+  const [asPage, setAsPage] = useState<string>(t.channel_id ?? "");
+  useEffect(() => {
+    if (!linkedinTagging) return;
+    let live = true;
+    void linkedInPagesAction(brand.id).then((r) => {
+      if (!live || !r.ok) return;
+      const tagged = new Set(detail.messages.flatMap((m) => ((m as { rich?: { kind: string; urn?: string }[] | null }).rich ?? []).filter((x) => x.kind === "mention").map((x) => x.urn)));
+      setLiPages([...r.data].sort((x, y) => Number(tagged.has(y.urn)) - Number(tagged.has(x.urn))));
+    });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedinTagging, brand.id, t.id]);
   const [liQuery, setLiQuery] = useState<{ q: string; start: number } | null>(null);
   const [liPeople, setLiPeople] = useState<PersonLike[]>([]);
   useEffect(() => {
@@ -134,7 +148,7 @@ export function Composer(p: ComposerProps) {
     setBusy("send"); setError(null); setNotice(null);
     // Only people still written as "@Name" in the final text are tagged.
     const mentions = linkedinTagging && mode === "reply" ? tagged.filter((x) => text.includes(`@${x.name}`)).map(({ name, urn }) => ({ name, urn })) : [];
-    const r = await replyAction(brand.id, t.id, { mentions, body: text, note: mode === "note", status: mode === "reply" ? status || null : null, attachmentIds: uploads.ids, replyToId: mode === "reply" ? p.replyTo?.id ?? null : null, signature: isEmail && p.hasSignature ? signature : false, privateReply: mode === "reply" && privateOk && privateReply });
+    const r = await replyAction(brand.id, t.id, { mentions, asChannelId: linkedinTagging && asPage && asPage !== t.channel_id ? asPage : null, body: text, note: mode === "note", status: mode === "reply" ? status || null : null, attachmentIds: uploads.ids, replyToId: mode === "reply" ? p.replyTo?.id ?? null : null, signature: isEmail && p.hasSignature ? signature : false, privateReply: mode === "reply" && privateOk && privateReply });
     setBusy(null);
     if (!r.ok) return setError(r.error);
     if (r.data.delivery === "failed") setError(`Not delivered: ${r.data.note}`);
@@ -274,7 +288,14 @@ export function Composer(p: ComposerProps) {
         <p className="mb-2 flex flex-wrap items-center gap-1.5 text-[12px] text-text-3">
           <ChannelIcon kind={t.channel_kind} className="h-3.5 w-3.5" />
           <span>
-            Replying as <span className="font-medium text-text-2">{t.channel_name || channelLabel(t.channel_kind)}</span>
+            Replying as{" "}
+            {liPages.length > 1 && mode === "reply" ? (
+              <select value={asPage} onChange={(e) => setAsPage(e.target.value)} aria-label="Reply as page" className="h-6 rounded border border-border-strong bg-surface px-1 text-[12px] font-medium text-text-2">
+                {liPages.map((pg) => <option key={pg.id} value={pg.id}>{pg.name}</option>)}
+              </select>
+            ) : (
+              <span className="font-medium text-text-2">{t.channel_name || channelLabel(t.channel_kind)}</span>
+            )}
             {privateReply ? " · privately to the commenter" : publicReply ? " · publicly on the post" : ""}
           </span>
         </p>

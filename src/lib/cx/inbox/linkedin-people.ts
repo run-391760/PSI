@@ -220,3 +220,22 @@ export async function savePerson(projectId: string, urn: string, input: { name?:
   // A name given by the team also fixes that person's existing tickets and contact.
   await fixLinkedInBacklog(projectId, 0).catch(() => {});
 }
+
+/**
+ * Give a LinkedIn member their name (and profile link) from a ticket, when LinkedIn did not send it: only those two
+ * fields change (the team's notes and tags stay), and their contact and messages update at once.
+ */
+export async function nameLinkedInPerson(projectId: string, urn: string, name: string, profileUrl = "") {
+  if (!/^urn:li:person:[\w-]+$/.test(urn)) throw new AppError("Not a LinkedIn member.");
+  const n = name.trim().replace(/\s+/g, " ").slice(0, 120);
+  if (n.length < 2) throw new AppError("Enter their name as it appears on LinkedIn.");
+  const link = cleanLink(profileUrl, "profile");
+  await query(
+    `INSERT INTO cx_linkedin_people(project_id, urn, name, profile_url) VALUES($1,$2,$3,$4)
+     ON CONFLICT(project_id, urn) DO UPDATE SET name=$3, profile_url=CASE WHEN $4<>'' THEN $4 ELSE cx_linkedin_people.profile_url END`,
+    [projectId, urn, n, link],
+  );
+  // Replace the placeholder everywhere this member appears, including names set before.
+  await query("UPDATE cx_contacts SET name=$3 WHERE project_id=$1 AND handles->>'linkedin'=$2", [projectId, urn, n]);
+  await fixLinkedInBacklog(projectId, 0);
+}

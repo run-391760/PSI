@@ -22,7 +22,8 @@ import { buildCommentMentions } from "./linkedin-text";
  */
 export type Delivery = { delivery: "sent" | "stored" | "failed"; note: string | null };
 export type ReplyInput = { body: string; note?: boolean; status?: Status | CrmStatus | null; attachmentIds?: string[]; replyToId?: string | null; signature?: boolean; /** Facebook/Instagram comment threads: DM the commenter instead of replying in public. */ privateReply?: boolean;
-  /** LinkedIn: people tagged in the reply ("@Name" in the text), shown as mentions on LinkedIn. */ mentions?: { name: string; urn: string }[] };
+  /** LinkedIn: people tagged in the reply ("@Name" in the text), shown as mentions on LinkedIn. */ mentions?: { name: string; urn: string }[];
+  /** LinkedIn: reply as another connected page of the brand (a post that tags several of its pages). */ asChannelId?: string | null };
 
 export async function postReply(projectId: string, ticketId: string, user: { id: string; name: string }, input: ReplyInput): Promise<Delivery> {
   const body = input.body.trim();
@@ -63,7 +64,7 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
   let result: Delivery = { delivery: "stored", note: null };
   let externalId: string | null = null;
   try {
-    const r = await deliver(projectId, t, body, { files, replyTo, signatureUser: input.signature === false ? null : user.id, privateReply: !!input.privateReply, mentions: input.mentions });
+    const r = await deliver(projectId, t, body, { files, replyTo, signatureUser: input.signature === false ? null : user.id, privateReply: !!input.privateReply, mentions: input.mentions, asChannelId: input.asChannelId ?? null });
     result = r.result;
     externalId = r.externalId;
   } catch (e) {
@@ -98,7 +99,7 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
 }
 
 type T = { id: string; number: number; subject: string; channel_kind: string; channel_id: string | null; external_thread_id?: string | null; contact_email: string | null; contact_phone: string | null; handles: Record<string, string> | null };
-type Extra = { files?: FileRow[]; replyTo?: { external_id: string | null; author_name: string; created_at: string; body: string } | null; signatureUser?: string | null; privateReply?: boolean; mentions?: { name: string; urn: string }[] };
+type Extra = { files?: FileRow[]; replyTo?: { external_id: string | null; author_name: string; created_at: string; body: string } | null; signatureUser?: string | null; privateReply?: boolean; mentions?: { name: string; urn: string }[]; asChannelId?: string | null };
 
 /** Which Meta messaging mode a DM reply may use, given hours since the customer's last message (pure). */
 export function messagingTag(ageHours: number | null, humanAgent: boolean): "response" | "human_agent" | "closed" {
@@ -197,7 +198,14 @@ async function deliver(projectId: string, t: T, body: string, extra: Extra = {})
     const { sendLinkedInReply } = await import("./linkedin");
     // Tagged people: "@Name" becomes "Name" plus a LinkedIn mention attribute at its position.
     const { text, attributes } = buildCommentMentions(plain, extra.mentions ?? []);
-    const externalId = await sendLinkedInReply(projectId, t.channel_id, t.external_thread_id ?? null, text, attributes);
+    // Another connected LinkedIn page of this brand may answer (checked here, not trusted from the browser).
+    let channelId = t.channel_id;
+    if (extra.asChannelId && extra.asChannelId !== t.channel_id) {
+      const [ok] = await query<{ id: string }>("SELECT id FROM cx_channels WHERE id=$1 AND project_id=$2 AND kind='linkedin' AND status<>'paused'", [extra.asChannelId, projectId]);
+      if (!ok) throw new AppError("That LinkedIn page is not connected to this brand.", 400);
+      channelId = ok.id;
+    }
+    const externalId = await sendLinkedInReply(projectId, channelId, t.external_thread_id ?? null, text, attributes);
     if (externalId === null) return { result: { delivery: "stored", note: "Replying on LinkedIn needs an access token on the channel (or LinkedIn connected in Publishing). The reply was stored only." }, externalId: null };
     return { result: { delivery: "sent", note: null }, externalId };
   }

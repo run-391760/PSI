@@ -206,3 +206,20 @@ export async function deleteTicketReviewAction(brand: string, ticketId: string):
     return null;
   });
 }
+
+/** The brand's connected LinkedIn pages, for "Replying as" on a post that tags several of them. */
+export async function linkedInPagesAction(brand: string): Promise<ActionResult<{ id: string; name: string; urn: string }[]>> {
+  return run(brand, async () => {
+    const { query } = await import("@/lib/db");
+    return query<{ id: string; name: string; urn: string }>("SELECT id, name, COALESCE(config->>'accountId','') AS urn FROM cx_channels WHERE project_id=$1 AND kind='linkedin' AND status<>'paused' ORDER BY name", [brand]);
+  }, { write: false, revalidate: false });
+}
+
+/** Name a LinkedIn member from their ticket (LinkedIn does not send names for posts that mention the page). */
+export async function nameLinkedInPersonAction(brand: string, urn: string, name: string, profileUrl = ""): Promise<ActionResult<null>> {
+  return run(brand, async () => {
+    const { nameLinkedInPerson } = await import("@/lib/cx/inbox/linkedin-people");
+    await nameLinkedInPerson(brand, urn, name, profileUrl);
+    return null;
+  });
+}

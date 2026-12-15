@@ -117,7 +117,7 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
               </div>
             </div>
             {/* body */}
-            <Body text={c.body} media={c.media} />
+            <Body text={c.body} media={c.media} tagged={c.tagged} />
             {tr && !tr.busy && (
               <div className="mt-2 rounded border-l-2 border-link bg-surface-2 px-3 py-2 text-[13.5px] leading-6 text-text">
                 <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-text-3 uppercase"><Languages className="h-3.5 w-3.5" />Translated to English
@@ -131,7 +131,7 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
               <div className="relative mt-4 rounded bg-surface-3 px-3 pt-8 pb-3 sm:px-5">
                 <span className={cn("absolute top-2.5 -left-2 rounded-sm px-3 py-1 text-[10.5px] font-semibold tracking-wider uppercase shadow-card", ACCENT_BG)}>First conversation</span>
                 <Ago iso={c.first.at} className="absolute top-3 right-3 text-[11.5px] font-semibold tracking-wider text-text-2 uppercase sm:right-4" />
-                <Body text={c.first.body} media={c.first.media} small />
+                <Body text={c.first.body} media={c.first.media} small tagged={c.tagged} />
               </div>
             )}
             {/* footer */}
@@ -184,9 +184,28 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
 
 // ---------------------------------------------------------------- body
 
-function Body({ text: raw, media, small }: { text: string; media: CardMedia[]; small?: boolean }) {
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, (c) => `\\${c}`);
+
+/** Split plain text so tagged people / pages (LinkedIn mentions) stand out, as LinkedIn shows them. */
+function withTags(text: string, tagged: { name: string; urn: string }[], key: string) {
+  const names = [...new Map(tagged.filter((x) => x.name.trim().length > 1).map((x) => [x.name, x])).values()].sort((a, b) => b.name.length - a.name.length);
+  if (!names.length) return [<span key={key}>{text}</span>];
+  const re = new RegExp(`(${names.map((x) => escapeRe(x.name)).join("|")})`, "g");
+  return text.split(re).map((part, i) => {
+    const hit = names.find((x) => x.name === part);
+    if (!hit) return <span key={`${key}.${i}`}>{part}</span>;
+    const org = /^urn:li:(?:organization|company):(\d+)$/.exec(hit.urn)?.[1];
+    return org
+      ? <a key={`${key}.${i}`} href={`https://www.linkedin.com/company/${org}/`} target="_blank" rel="noreferrer noopener" className={cn("font-semibold hover:underline", ACCENT_TEXT)}>{part}</a>
+      : <span key={`${key}.${i}`} className={cn("font-semibold", ACCENT_TEXT)}>{part}</span>;
+  });
+}
+
+function Body({ text: raw, media, small, tagged = [] }: { text: string; media: CardMedia[]; small?: boolean; tagged?: { name: string; urn: string }[] }) {
   // LinkedIn markup still in a stored message: show it the way LinkedIn does.
-  const text = hasLittleMarkup(raw) ? parseLittleText(raw).text : raw;
+  const parsed = hasLittleMarkup(raw) ? parseLittleText(raw) : null;
+  const text = parsed?.text ?? raw;
+  const tags = parsed ? [...tagged, ...parsed.spans.flatMap((x) => (x.kind === "mention" ? [{ name: x.name, urn: x.urn }] : []))] : tagged;
   const { href } = useStreamHref();
   const [open, setOpen] = useState(false);
   const clamp = needsClamp(text) || media.length > 3;
@@ -196,9 +215,9 @@ function Body({ text: raw, media, small }: { text: string; media: CardMedia[]; s
       <div className={cn("break-words whitespace-pre-line text-text", small ? "text-[13.5px] leading-6" : "text-[14px] leading-6", clamp && !open && "line-clamp-3")}>
         {richSegments(text).map((s, i) =>
           s.kind === "link" ? <a key={i} href={s.href} target="_blank" rel="noreferrer noopener" className={cn("hover:underline", ACCENT_TEXT)}>{s.text}</a>
-          : s.kind === "hashtag" ? <Link key={i} href={href({ q: `#${s.tag}`, t: null })} className={cn("hover:underline", ACCENT_TEXT)} scroll={false}>{s.text}</Link>
+          : s.kind === "hashtag" ? <Link key={i} href={href({ q: `#${s.tag}`, t: null })} className={cn("font-semibold hover:underline", ACCENT_TEXT)} scroll={false}>{s.text}</Link>
           : s.kind === "handle" ? <span key={i} className={ACCENT_TEXT}>{s.text}</span>
-          : <span key={i}>{s.text}</span>,
+          : withTags(s.text, tags, String(i)),
         )}
       </div>
       {media.length > 0 && (

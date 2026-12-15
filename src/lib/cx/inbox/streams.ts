@@ -40,6 +40,7 @@ export async function messageCardsByIds(userId: string, ids: string[], projectId
             t.status AS crm_status, t.sentiment, t.priority, t.assignee_id, COALESCE(NULLIF(u.name,''),u.email) AS assignee_name,
             EXISTS (SELECT 1 FROM cx_ops_bookmarks b WHERE b.message_id=m.id AND b.user_id=$2) AS bookmarked,
             fm.id AS first_id, fm.body AS first_body, fm.created_at AS first_at, fm.attachments AS first_attachments,
+            (SELECT jsonb_agg(DISTINCT jsonb_build_object('name', x->>'name', 'urn', x->>'urn')) FROM cx_inbox_message_meta mx, jsonb_array_elements(COALESCE(mx.rich,'[]'::jsonb)) x WHERE mx.message_id IN (m.id, fm.id) AND x->>'kind'='mention') AS rich_mentions,
             (SELECT count(*)::int FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note') AS messages,
             (SELECT mn.url FROM cx_mentions mn WHERE mn.ticket_id=t.id AND mn.url IS NOT NULL LIMIT 1) AS url,
             tpc.topic_id, tpc.topic_name

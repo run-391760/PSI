@@ -155,6 +155,54 @@ export function actorIdentity(c: Obj): LinkedInIdentity | null {
   return name || username ? { urn, name, username, photo } : null;
 }
 
+/**
+ * A post, asking LinkedIn to decorate its author (name, username, photo) the way it decorates commenters. If
+ * LinkedIn refuses the decoration, the plain post is fetched; null when the post itself is not available.
+ */
+async function postWithAuthor(postUrn: string, token: string): Promise<Obj | null> {
+  const path = `posts/${encodeURIComponent(postUrn)}`;
+  if (Date.now() > decorateOffUntil) {
+    try {
+      return (await li(`${path}?projection=(*,author~(localizedFirstName,localizedLastName,localizedName,vanityName,profilePicture(displayImage~:playableStreams)))`, token)).json;
+    } catch {
+      /* decoration refused: plain post below */
+    }
+  }
+  try {
+    return (await li(path, token)).json;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Names for "LinkedIn member" authors of mentions already stored: their posts are asked for again, decorated, a
+ * few per check (LinkedIn only sends the name with the post when it decorates it).
+ */
+export async function backfillPostAuthors(projectId: string, token: string, limit = 15): Promise<LinkedInIdentity[]> {
+  const rows = await query<{ post: string }>(
+    `SELECT DISTINCT substring(t.external_thread_id from 5) AS post FROM cx_tickets t JOIN cx_contacts c ON c.id=t.contact_id
+      WHERE t.project_id=$1 AND t.channel_kind='linkedin' AND t.external_thread_id LIKE 'lip|urn:li:%' AND c.name IN ('','LinkedIn member')
+        AND NOT COALESCE((c.attributes->>'li_name_asked')::boolean, false)
+      LIMIT $2`,
+    [projectId, limit],
+  );
+  const found: LinkedInIdentity[] = [];
+  for (const r of rows) {
+    if (!/^urn:li:(share|ugcPost):/.test(r.post)) continue;
+    const p = await postWithAuthor(r.post, token);
+    const who = p ? actorIdentity({ actor: p.author, "actor~": p["author~"] }) : null;
+    if (who) found.push(who);
+    // Asked once: a post LinkedIn won't decorate is not asked for again on every check.
+    await query(
+      `UPDATE cx_contacts c SET attributes=COALESCE(c.attributes,'{}'::jsonb) || '{"li_name_asked":true}'::jsonb FROM cx_tickets t
+        WHERE t.contact_id=c.id AND t.project_id=$1 AND t.external_thread_id=$2`,
+      [projectId, `lip|${r.post}`],
+    );
+  }
+  return found;
+}
+
 /** LinkedIn page names and usernames by organization URN (organizationsLookup needs no admin access). */
 export async function organizationIdentities(urns: string[], token: string): Promise<Map<string, LinkedInIdentity>> {
   const ids = [...new Set(urns.map((u) => /^urn:li:organization:(\d+)$/.exec(u)?.[1]).filter(Boolean) as string[])].slice(0, 50);
@@ -309,11 +357,9 @@ export async function pollLinkedIn(projectId: string, force = false) {
         // (for example a member's post it does not expose), the mention is still recorded with its link.
         let p: Obj | null = null;
         if (/^urn:li:(share|ugcPost):/.test(postUrn)) {
-          try {
-            p = (await li(`posts/${encodeURIComponent(postUrn)}`, token)).json;
-          } catch {
-            p = null;
-          }
+          p = await postWithAuthor(postUrn, token);
+          const who = p ? actorIdentity({ actor: p.author, "actor~": p["author~"] }) : null;
+          if (who) identities.set(who.urn, who);
         }
         items.push(p
           ? { platform: "linkedin", accountId: orgUrn, senderId: String(p.author ?? ""), senderName: author(String(p.author ?? "")), messageId: postUrn, ...(({ text, spans }) => ({ text, rich: spans }))(richOf(p)),
@@ -325,6 +371,8 @@ export async function pollLinkedIn(projectId: string, force = false) {
     } catch (e) {
       fail("mentions", e);
     }
+    // Older mentions still showing "LinkedIn member": ask LinkedIn for their authors again (a few per check).
+    for (const who of await backfillPostAuthors(projectId, token).catch(() => [] as LinkedInIdentity[])) identities.set(who.urn, who);
     items.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
     // Everyone tagged in this content joins the brand's LinkedIn people; authors get their name when known.
     const { learnPeople, learnIdentities, identitiesFor } = await import("./linkedin-people");

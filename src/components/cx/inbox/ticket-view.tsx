@@ -1,6 +1,7 @@
 "use client";
 
 import { Copy, Download, ExternalLink, Inbox, Mail, Phone, Printer, Tag } from "lucide-react";
+import { LinkedInNameFix } from "./linkedin-name";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { NetworkIcon } from "@/components/cx/network-icon";
@@ -86,6 +87,9 @@ function ContactPanel({ detail, brand }: { detail: TicketDetail; brand: string }
           <div className="min-w-0">
             {t.contact_id ? <Link href={`/cx/contacts/${t.contact_id}?brand=${brand}`} className="block truncate text-[14px] font-semibold text-link hover:underline">{t.contact_name || t.contact_email || "Unnamed contact"}</Link> : <span className="text-[14px] font-semibold text-text">Unknown contact</span>}
             {(t.contact_attributes?.username || handles[0]) && <span className="block truncate text-[12px] text-text-3">{t.contact_attributes?.username ? `@${String(t.contact_attributes.username).replace(/^@/, "")}` : showHandle(handles[0][0], handles[0][1])}</span>}
+            {t.channel_kind === "linkedin" && /^(LinkedIn member)?$/.test(t.contact_name ?? "") && /^urn:li:person:/.test(t.contact_handles?.linkedin ?? "") && (
+              <LinkedInNameFix brand={brand} urn={t.contact_handles!.linkedin} postUrl={(t.external_thread_id ?? "").startsWith("lip|") ? `https://www.linkedin.com/feed/update/${(t.external_thread_id ?? "").slice(4)}/` : null} />
+            )}
           </div>
         </div>
         <ul className="mt-3 space-y-1.5 text-[12.5px]">

@@ -36,6 +36,8 @@ export type TicketListRow = {
   crm_status: CrmStatus; overlay: string | null; severity: string | null; parent_id: string | null; children: number; escalated_at: string | null;
   has_attachment: boolean; next_reminder: string | null; emails_sent: number;
   media_type: string; first_body: string | null; first_at: string | null; first_author: string | null; contact_handle: string | null;
+  /** People and pages tagged in the first / latest message (LinkedIn), to show them bold on cards. */
+  rich_mentions?: { name: string; urn: string }[] | null;
   post_key: string | null; post_url: string | null; post_tickets: number; bookmarked: boolean; tasks_open: number;
   /** Card view (WP-K2): attachments of the latest and first message, the listening mention URL. */
   last_attachments: Attachment[]; first_attachments: Attachment[]; mention_url: string | null;
@@ -231,13 +233,14 @@ export async function listTickets(projectId: string, userId: string, f: TicketFi
             (SELECT mn.url FROM cx_mentions mn WHERE mn.ticket_id=t.id AND mn.url IS NOT NULL ORDER BY mn.published_at NULLS LAST LIMIT 1) AS mention_url,
             COALESCE(NULLIF(c.attributes->>'username',''), (SELECT value FROM jsonb_each_text(COALESCE(c.handles,'{}'::jsonb)) LIMIT 1)) AS contact_handle,
             tp.post_key, tp.post_url,
+            (SELECT jsonb_agg(DISTINCT jsonb_build_object('name', x->>'name', 'urn', x->>'urn')) FROM cx_inbox_message_meta mx, jsonb_array_elements(COALESCE(mx.rich,'[]'::jsonb)) x WHERE mx.message_id IN (lm.id, fm.id) AND x->>'kind'='mention') AS rich_mentions,
             (CASE WHEN tp.post_key IS NULL THEN 0 ELSE (SELECT count(*)::int FROM cx_ops_ticket_posts tq WHERE tq.project_id=t.project_id AND tq.post_key=tp.post_key) END) AS post_tickets,
             EXISTS (SELECT 1 FROM cx_ops_bookmarks b WHERE b.ticket_id=t.id AND b.user_id=$2 AND b.message_id IS NULL) AS bookmarked,
             (SELECT count(*)::int FROM cx_ops_tasks k WHERE k.ticket_id=t.id AND k.status NOT IN ('done','cancelled')) AS tasks_open
        ${FROM_TICKETS}
        LEFT JOIN cx_ops_ticket_posts tp ON tp.ticket_id=t.id
-       LEFT JOIN LATERAL (SELECT body,direction,created_at,attachments FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction<>'note' ORDER BY created_at DESC LIMIT 1) lm ON true
-       LEFT JOIN LATERAL (SELECT body,created_at,author_name,attachments FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction<>'note' ORDER BY created_at, id LIMIT 1) fm ON true
+       LEFT JOIN LATERAL (SELECT id,body,direction,created_at,attachments FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction<>'note' ORDER BY created_at DESC LIMIT 1) lm ON true
+       LEFT JOIN LATERAL (SELECT id,body,created_at,author_name,attachments FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction<>'note' ORDER BY created_at, id LIMIT 1) fm ON true
       WHERE ${where.join(" AND ")}
       ORDER BY ${order}
       LIMIT ${lim}`,
