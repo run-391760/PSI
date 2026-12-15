@@ -31,24 +31,31 @@ export type SocialProfile = {
   createdAt: string;
   fetchable: boolean;
   needs: string | null;
+  /** Account stats from the network (Instagram: followers, posts, engagement), when it gives them. */
+  stats: import("@/lib/cx/listening/instagram-discovery").ProfileStats | null;
 };
 
-const keys = () => ({ reddit: !!process.env.REDDIT_CLIENT_ID && !!process.env.REDDIT_CLIENT_SECRET, youtubeKey: !!process.env.YOUTUBE_API_KEY });
+const keys = async (projectId: string) => ({
+  reddit: !!process.env.REDDIT_CLIENT_ID && !!process.env.REDDIT_CLIENT_SECRET,
+  youtubeKey: !!process.env.YOUTUBE_API_KEY,
+  // Instagram profiles are read through the brand's own connected IG business account.
+  instagram: !!(await query("SELECT 1 FROM cx_channels WHERE project_id=$1 AND kind='instagram' AND status<>'paused' AND COALESCE(config->>'accountId','')<>'' LIMIT 1", [projectId])).length,
+});
 
 export async function listSocialProfiles(projectId: string): Promise<SocialProfile[]> {
-  const rows = await query<{ id: string; network: string; handle: string; name: string; url: string; relation: string; color: string; active: boolean; posts: number; last_fetched_at: string | null; last_error: string | null; creator: string | null; created_at: string; external_id: string; avatar_url: string }>(
-    `SELECT s.id,s.network,s.handle,s.name,s.url,s.relation,s.color,s.active,s.external_id,s.avatar_url,
+  const rows = await query<{ id: string; network: string; handle: string; name: string; url: string; relation: string; color: string; active: boolean; posts: number; last_fetched_at: string | null; last_error: string | null; creator: string | null; created_at: string; external_id: string; avatar_url: string; stats: SocialProfile["stats"] }>(
+    `SELECT s.id,s.network,s.handle,s.name,s.url,s.relation,s.color,s.active,s.external_id,s.avatar_url,s.stats,
             (SELECT count(*)::int FROM cx_settings_profile_mentions pm WHERE pm.profile_id=s.id) AS posts,
             s.last_fetched_at,s.last_error,COALESCE(NULLIF(u.name,''),u.email) AS creator,s.created_at
        FROM cx_settings_social_profiles s LEFT JOIN users u ON u.id=s.created_by WHERE s.project_id=$1 ORDER BY s.network, lower(s.name)`,
     [projectId],
   );
-  const k = keys();
+  const k = await keys(projectId);
   return rows.map((r) => {
     const f = profileFetchable(r.network, k, r.external_id || r.handle);
     return {
       id: r.id, network: r.network, handle: r.handle, name: r.name, url: r.url, relation: r.relation, color: isHexColor(r.color) ? r.color : colorFor(r.id), active: r.active, avatar: r.avatar_url || null,
-      posts: r.posts, lastFetchedAt: iso(r.last_fetched_at), lastError: r.last_error, creator: r.creator, createdAt: iso(r.created_at)!, fetchable: f.ok, needs: f.reason,
+      posts: r.posts, lastFetchedAt: iso(r.last_fetched_at), lastError: r.last_error, creator: r.creator, createdAt: iso(r.created_at)!, fetchable: f.ok, needs: f.reason, stats: r.stats ?? null,
     };
   });
 }
@@ -99,11 +106,14 @@ const NO_FILTER = { keywords: [], excluded: [], languages: [] };
 export async function fetchSocialProfile(projectId: string, id: string) {
   const [p] = await query<{ id: string; network: string; handle: string; external_id: string }>("SELECT id,network,handle,external_id FROM cx_settings_social_profiles WHERE id=$1 AND project_id=$2", [id, projectId]);
   if (!p) throw new AppError("Profile not found.", 404);
-  const f = profileFetchable(p.network, keys(), p.external_id || p.handle);
+  const f = profileFetchable(p.network, await keys(projectId), p.external_id || p.handle);
   if (!f.ok) throw new AppError(f.reason ?? "This network needs its API.");
   const source = socialNetwork(p.network)!.source as ListenSource;
   try {
-    const { posts, externalId } = await fetchProfileFeed(p.network, p.handle, p.external_id);
+    // Instagram: Business Discovery through the brand's own IG account also returns the account's stats.
+    const ig = p.network === "instagram" ? await import("@/lib/cx/listening/instagram").then((m) => m.fetchInstagramProfile(projectId, p.handle)) : null;
+    if (ig) await query("UPDATE cx_settings_social_profiles SET stats=$2::jsonb, avatar_url=COALESCE($3, avatar_url), avatar_at=CASE WHEN $3 IS NULL THEN avatar_at ELSE now() END, name=CASE WHEN name='' THEN $4 ELSE name END WHERE id=$1", [p.id, JSON.stringify(ig.stats), ig.avatar, ig.stats.name ?? ""]);
+    const { posts, externalId } = ig ? { posts: ig.posts, externalId: ig.externalId || p.external_id } : await fetchProfileFeed(p.network, p.handle, p.external_id);
     // Profile feeds are the author's own posts: no keyword matching, every post is kept.
     const rows = prepareMentions(posts, NO_FILTER, source, { keepAll: true });
     const { inserted, ids } = await storeMentions(projectId, null, source, rows);

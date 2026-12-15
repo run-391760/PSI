@@ -73,6 +73,7 @@ export function SocialClient({ brand, profiles, keys, canEdit }: { brand: string
                             )}
                           </div>
                           {(p.lastError || (!p.fetchable && p.needs)) && <p className={cn("pt-2 text-[12px]", p.lastError ? "text-critical-ink" : "text-text-3")}>{p.lastError ?? p.needs}</p>}
+                          {p.stats && <ProfileStatsGrid s={p.stats} />}
                           <dl className="grid grid-cols-[1fr_1.3fr_auto] gap-x-3 pt-2.5 text-[12.5px]">
                             <dt className="font-semibold text-text">Created by</dt><dt className="font-semibold text-text">Created On</dt><dt className="text-right font-semibold text-text">Color</dt>
                             <dd className="truncate text-text-2">{p.creator ?? "n/a"}</dd><dd className="text-text-2"><KDate iso={p.createdAt} /></dd><dd className="flex justify-end pt-1"><ColorDot color={p.color} label={`Color ${p.color}`} /></dd>
@@ -122,5 +123,38 @@ function ProfileDialog({ brand, p, keys, onClose }: { brand: string; p: SocialPr
         <Callout tone={net.access === "free" && keyed ? "good" : net.access === "api" ? "warning" : keyed ? "good" : "info"} title={net.access === "free" && keyed ? "Free: fetched with listening" : net.access === "api" ? "Needs an API" : keyed ? "Ready" : "Needs keys"}>{net.note}</Callout>
       </div>
     </Dialog>
+  );
+}
+
+const compactNum = (n: number | null | undefined) => (n == null ? "n/a" : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 10_000 ? `${Math.round(n / 1000)}K` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(Math.round(n * 10) / 10));
+
+/** Competitor / page analysis from the network: audience, activity and how well their posts land. */
+function ProfileStatsGrid({ s }: { s: NonNullable<SocialProfile["stats"]> }) {
+  const cells: [string, string, string?][] = [
+    ["Followers", compactNum(s.followers)],
+    ["Posts", compactNum(s.mediaCount)],
+    ["Posts / week", s.postsPerWeek == null ? "n/a" : String(s.postsPerWeek), `Over their last ${s.sample} posts`],
+    ["Avg likes", compactNum(s.avgLikes), `Per post, last ${s.sample} posts`],
+    ["Avg comments", compactNum(s.avgComments), `Per post, last ${s.sample} posts`],
+    ["Engagement", s.engagementRate == null ? "n/a" : `${s.engagementRate}%`, "(Avg likes + avg comments) ÷ followers"],
+  ];
+  return (
+    <div className="mt-2.5 rounded-md border border-border bg-surface-2 p-2.5">
+      <div className="grid grid-cols-3 gap-x-3 gap-y-2">
+        {cells.map(([label, value, hint]) => (
+          <div key={label} title={hint}>
+            <div className="text-[11px] font-semibold tracking-wide text-text-3 uppercase">{label}</div>
+            <div className="text-[15px] font-semibold text-text tabular-nums">{value}</div>
+          </div>
+        ))}
+      </div>
+      {s.topPost && (
+        <p className="mt-2 truncate border-t border-border pt-2 text-[12px] text-text-2">
+          <span className="font-semibold text-text">Top recent post:</span> {compactNum(s.topPost.likes)} likes · {compactNum(s.topPost.comments)} comments
+          {s.topPost.url && <> · <a href={s.topPost.url} target="_blank" rel="noreferrer noopener" className="text-link hover:underline">open</a></>}
+        </p>
+      )}
+      <p className="mt-1 text-[11px] text-text-3">Updated <KDate iso={s.at} />{s.lastPostAt ? <> · last post <KDate iso={s.lastPostAt} /></> : null}</p>
+    </div>
   );
 }

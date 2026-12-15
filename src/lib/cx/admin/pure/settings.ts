@@ -278,7 +278,7 @@ export const SOCIAL_NETWORKS: SocialNetwork[] = [
   { id: "reddit", name: "Reddit", access: "keyed", source: "reddit", placeholder: "u/name or r/subreddit", note: "Needs REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET (free script app)." },
   { id: "x", name: "X (Twitter)", access: "api", source: null, placeholder: "@handle", note: "Needs a paid X API tier (Basic or higher)." },
   { id: "facebook", name: "Facebook", access: "api", source: null, placeholder: "page name or URL", note: "Public Page content needs a Meta app with Page Public Content Access (App Review)." },
-  { id: "instagram", name: "Instagram", access: "api", source: null, placeholder: "@handle", note: "Other accounts' posts need Instagram Business Discovery via a reviewed Meta app." },
+  { id: "instagram", name: "Instagram", access: "keyed", source: "instagram", placeholder: "@handle", note: "Read through your connected Instagram business account (Business Discovery): public Business and Creator accounts only; personal and private accounts can't be read." },
   { id: "linkedin", name: "LinkedIn", access: "api", source: null, placeholder: "company/name", note: "LinkedIn has no public API for other companies' posts (partner programs only)." },
   { id: "tiktok", name: "TikTok", access: "api", source: null, placeholder: "@handle", note: "Needs TikTok Research API approval." },
   { id: "threads", name: "Threads", access: "api", source: null, placeholder: "@handle", note: "Needs a Meta app with Threads keyword/profile access." },
@@ -355,10 +355,11 @@ export function parseSocialHandle(network: string, raw: string): { ok: true; han
 }
 
 /** Whether a tracked profile can be fetched now (free source, or keyed source with keys set). */
-export function profileFetchable(network: string, keys: { reddit: boolean; youtubeKey: boolean }, handle: string): { ok: boolean; reason: string | null } {
+export function profileFetchable(network: string, keys: { reddit: boolean; youtubeKey: boolean; instagram?: boolean }, handle: string): { ok: boolean; reason: string | null } {
   const n = socialNetwork(network);
   if (!n) return { ok: false, reason: "Unknown network." };
   if (n.access === "api") return { ok: false, reason: n.note };
+  if (network === "instagram" && !keys.instagram) return { ok: false, reason: "Connect the brand's Instagram business account in Omni-Channel Setup: competitor profiles are read through it (Business Discovery)." };
   if (network === "reddit" && !keys.reddit) return { ok: false, reason: n.note };
   if (network === "youtube" && !/^UC[\w-]{22}$/.test(handle) && !keys.youtubeKey) return { ok: false, reason: "Enter the channel id (UC…) or set YOUTUBE_API_KEY to resolve the @handle." };
   return { ok: true, reason: null };

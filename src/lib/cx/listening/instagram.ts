@@ -55,3 +55,29 @@ export async function fetchInstagramHashtags(projectId: string, tags: string[], 
   }
   return out;
 }
+
+/**
+ * Another Instagram account's public profile and recent posts, read "as" the brand's connected IG business account
+ * through Business Discovery. Works for Business and Creator accounts only; personal and private accounts can't
+ * be read by any app. Needs the connected account's token with instagram_basic and pages_read_engagement.
+ */
+export async function fetchInstagramProfile(projectId: string, handle: string) {
+  const username = handle.replace(/^@/, "").replace(/^https?:\/\/(www\.)?instagram\.com\//i, "").replace(/[/?#].*$/, "").trim();
+  if (!/^[A-Za-z0-9._]{1,30}$/.test(username)) throw new Error("Enter the Instagram username, e.g. @paruluniversity.");
+  const auth = await resolveIgListening(projectId);
+  if (!auth) throw new Error("Connect the brand's Instagram business account in Settings → Omni-Channel Setup: competitor profiles are read through it.");
+  const fields = `business_discovery.username(${username}){id,username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count,media.limit(25){id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count}}`;
+  const { mapInstagramBusinessDiscovery } = await import("./instagram-discovery");
+  try {
+    const json = await graph(`${encodeURIComponent(auth.igUserId)}?fields=${encodeURIComponent(fields)}`, auth.token);
+    return mapInstagramBusinessDiscovery(json);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    // Meta answers a personal / private / unknown username with a generic "invalid user id" error.
+    if (/110|invalid user id|cannot be found|does not exist|business_discovery/i.test(msg))
+      throw new Error(`Instagram can't read @${username}: only public Business or Creator accounts can be analysed (this one is personal, private, or the username is wrong).`);
+    if (/permission|OAuthException|\(#10\)|\(#200\)/i.test(msg))
+      throw new Error(`Instagram refused: the connected account's token needs instagram_basic and pages_read_engagement. ${msg}`.slice(0, 300));
+    throw e;
+  }
+}

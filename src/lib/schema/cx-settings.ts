@@ -69,6 +69,8 @@ export const cxSettingsSchema = [
     ["avatar_url", "text NOT NULL DEFAULT ''"],
     // When the photo was last looked up (CDN links expire, so it is refreshed every few days).
     ["avatar_at", "timestamptz"],
+    // Account stats from the network (Instagram Business Discovery): followers, posts, engagement, cadence.
+    ["stats", "jsonb"],
     ["posts", "integer NOT NULL DEFAULT 0"],
     ["last_fetched_at", "timestamptz"],
     ["last_error", "text"],
