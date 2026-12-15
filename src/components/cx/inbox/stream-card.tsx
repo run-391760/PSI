@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { ACCENT_BG, ACCENT_TEXT, useStream, useStreamHref } from "./stream-ui";
 import { Ago } from "./time";
 import { Avatar, SentimentBadge, StatusBadge } from "./ui";
+import { LinkedInNameFix } from "./linkedin-name";
 
 export type CardVariant = "ticket" | "queued" | "message" | "bookmark";
 const DONE = new Set(["solved", "closed", "ignored"]);
@@ -95,7 +96,7 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
       <article data-ui="conversation-card" className={cn("rounded-md border border-border bg-surface shadow-card", align ? "w-full max-w-[88%]" : "w-full", c.direction === "note" && "border-warning/40", bubbleRight && c.direction === "out" && "bg-brand-soft/40")} aria-label={`${mention ? "Mention" : c.kind === "message" ? "Message" : "Ticket"} from ${c.author}`}>
         <div className="flex gap-3 px-3 pt-3 sm:gap-3.5 sm:px-5 sm:pt-4">
           <span className="relative h-fit shrink-0">
-            <Avatar name={c.author} className="h-10 w-10 bg-surface-3 text-text-2" />
+            <Avatar name={c.author} src={c.avatar} className="h-10 w-10 bg-surface-3 text-text-2" />
             <span className="absolute -bottom-1 -left-1 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-surface" title={c.profile ?? c.network}>
               <NetworkIcon kind={c.network} className="h-[18px] w-[18px] text-text" />
             </span>
@@ -106,6 +107,7 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
               <div className="min-w-0 flex-1">
                 {detailHref ? <Link href={detailHref} className="block truncate text-[14px] font-semibold text-text hover:underline">{c.author}</Link> : <span className="block truncate text-[14px] font-semibold text-text">{c.author}</span>}
                 {c.handle && <span className="block truncate text-[12px] text-text-3">{c.handle}</span>}
+                {c.personUrn && /^LinkedIn (member|page)$/.test(c.author) && !readOnly && <LinkedInNameFix brand={brand} urn={c.personUrn} postUrl={c.url} />}
               </div>
               <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
                 {c.direction === "out" && <span className="rounded bg-surface-3 px-1.5 text-[10.5px] font-semibold tracking-wide text-text-2 uppercase">Reply</span>}

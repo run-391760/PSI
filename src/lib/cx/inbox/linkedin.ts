@@ -403,6 +403,8 @@ export async function pollLinkedIn(projectId: string, force = false) {
       const k = known.get(i.senderId);
       if (k?.name) i.senderName = k.name;
       if (k?.username) i.senderUsername = k.username;
+      const photo = identities.get(i.senderId)?.photo;
+      if (photo) i.senderAvatar = photo;
     }
     stored += await storeSocial(items);
     await setChannelResult(ch.id, errors.length ? `LinkedIn ${errors.join("; ")}`.slice(0, 600) : null, { liCheckedAt: new Date().toISOString(), liLast: { at: new Date().toISOString(), ...stats, newestMention: stats.newestMention ? new Date(stats.newestMention).toISOString() : null, since: new Date(since).toISOString(), errors }, ...(errors.length ? {} : { liSyncedAt: startedAt }) });

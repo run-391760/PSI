@@ -36,6 +36,8 @@ export type TicketListRow = {
   crm_status: CrmStatus; overlay: string | null; severity: string | null; parent_id: string | null; children: number; escalated_at: string | null;
   has_attachment: boolean; next_reminder: string | null; emails_sent: number;
   media_type: string; first_body: string | null; first_at: string | null; first_author: string | null; contact_handle: string | null;
+  /** The contact's profile photo (https), when the network gave one. */
+  contact_avatar?: string | null;
   /** People and pages tagged in the first / latest message (LinkedIn), to show them bold on cards. */
   rich_mentions?: { name: string; urn: string }[] | null;
   /** AI emotion and tone. */
@@ -234,6 +236,7 @@ export async function listTickets(projectId: string, userId: string, f: TicketFi
             lm.attachments AS last_attachments, fm.attachments AS first_attachments,
             (SELECT mn.url FROM cx_mentions mn WHERE mn.ticket_id=t.id AND mn.url IS NOT NULL ORDER BY mn.published_at NULLS LAST LIMIT 1) AS mention_url,
             COALESCE(NULLIF(c.attributes->>'username',''), (SELECT value FROM jsonb_each_text(COALESCE(c.handles,'{}'::jsonb)) LIMIT 1)) AS contact_handle,
+            NULLIF(c.avatar_url,'') AS contact_avatar,
             tp.post_key, tp.post_url,
             (SELECT jsonb_agg(DISTINCT jsonb_build_object('name', x->>'name', 'urn', x->>'urn')) FROM cx_inbox_message_meta mx, jsonb_array_elements(COALESCE(mx.rich,'[]'::jsonb)) x WHERE mx.message_id IN (lm.id, fm.id) AND x->>'kind'='mention') AS rich_mentions,
             (CASE WHEN tp.post_key IS NULL THEN 0 ELSE (SELECT count(*)::int FROM cx_ops_ticket_posts tq WHERE tq.project_id=t.project_id AND tq.post_key=tp.post_key) END) AS post_tickets,

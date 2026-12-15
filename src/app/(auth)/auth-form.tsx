@@ -35,6 +35,9 @@ export function AuthForm({ mode, next, inviteRequired, google, initialError }: {
       <Field label="Password" htmlFor="password" hint={mode === "register" ? "At least 10 characters." : undefined}>
         <PasswordInput mode={mode} />
       </Field>
+      {mode === "login" && (
+        <p className="-mt-2 text-right text-[12.5px]"><Link href="/forgot-password" className="text-link hover:underline">Forgot password?</Link></p>
+      )}
       {mode === "register" && inviteRequired && (
         <Field label="Invite code" htmlFor="invite" hint="Sign-ups are invite-only. Ask your workspace admin for the code.">
           <Input id="invite" name="invite" autoComplete="off" required />

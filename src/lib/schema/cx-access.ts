@@ -1,0 +1,24 @@
+/**
+ * Account access and agent presence:
+ * - auth_otps: one-time email codes for "forgot password" and for changing a password without the current one
+ *   (hashed; 10 minutes; 5 attempts);
+ * - cx_admin_agents.presence: 'auto' (Available while the agent is active in the app, Offline when they leave)
+ *   or 'manual' (the status they picked stays); last_seen_at is the browser's last heartbeat;
+ * - cx_contacts.avatar_at: when the contact's profile photo was last looked up.
+ */
+export const cxAccessSchema = `
+CREATE TABLE IF NOT EXISTS auth_otps (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose text NOT NULL,
+  code_hash text NOT NULL,
+  attempts integer NOT NULL DEFAULT 0,
+  expires_at timestamptz NOT NULL,
+  used_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS auth_otps_user ON auth_otps(user_id, purpose, created_at DESC);
+ALTER TABLE cx_admin_agents ADD COLUMN IF NOT EXISTS presence text NOT NULL DEFAULT 'auto';
+ALTER TABLE cx_admin_agents ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
+ALTER TABLE cx_contacts ADD COLUMN IF NOT EXISTS avatar_at timestamptz;
+`;

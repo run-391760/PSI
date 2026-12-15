@@ -26,6 +26,8 @@ export const jobs: Record<string, JobHandler> = {
     const { deliverDue } = await import("./webhooks");
     const { syncConnector } = await import("./connectors");
     await step("catchUp", () => catchUp(projectId));
+    // Automatic presence: agents whose browser stopped reporting go Offline before tickets are handed out.
+    await step("presence", () => import("./presence").then((p) => p.sweepPresence(projectId)));
     await step("queue", () => runQueue(projectId));
     await step("breaks", () => checkBreaks(projectId));
     await step("sla", () => slaTick(projectId));

@@ -19,7 +19,12 @@ export const saveTeamZoneAction = async (brand: string, teamId: string, z: { tim
 
 export const pauseAgentAction = async (brand: string, userId: string, paused: boolean) => manage(brand, (u) => pauseAgent(brand, userId, paused, u));
 export const resetAgentQueueAction = async (brand: string, userId: string) => manage(brand, (u) => resetQueue(brand, userId, `${u.name} (reset queue)`));
-export const setAgentStatusAction = async (brand: string, userId: string, status: string) => manage(brand, (u) => setAgentStatus(brand, userId, status, u.name));
+export const setAgentStatusAction = async (brand: string, userId: string, status: string) => manage(brand, async (u) => {
+  // An admin setting someone's status pins it (automatic presence would undo it at their next heartbeat).
+  await setAgentStatus(brand, userId, status, u.name);
+  const { query } = await import("@/lib/db");
+  await query("UPDATE cx_admin_agents SET presence='manual' WHERE project_id=$1 AND user_id=$2", [brand, userId]);
+});
 export const setAgentSettingsAction = async (brand: string, userId: string, p: { capacity?: number | null; officeStart?: string | null; officeEnd?: string | null; timezone?: string | null }) =>
   manage(brand, (u) => setAgentSettings(brand, userId, p, u));
 export const runQueueNowAction = async (brand: string) => manage(brand, () => runQueue(brand));

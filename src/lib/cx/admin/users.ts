@@ -286,3 +286,37 @@ export async function userIdsForUserGroup(projectId: string, groupId: string | n
   const [r] = await query<{ member_ids: string[] }>("SELECT member_ids FROM cx_settings_user_groups WHERE id=$1 AND project_id=$2", [groupId, projectId]);
   return r?.member_ids ?? [];
 }
+
+export type CreateUserInput = InviteInput & { name: string; password: string };
+/**
+ * ADD NEW USER with a password the administrator sets (and shares with them): the account is created and joins
+ * the brand right away; a welcome email (Parul University's mail API) tells them how to sign in and how to set
+ * their own password with an email code. An email that already has an account is simply added to the brand.
+ */
+export async function createUserWithPassword(projectId: string, actor: { id: string; name: string }, input: CreateUserInput, origin: string, brandName: string) {
+  const email = input.email.trim().toLowerCase();
+  const name = input.name.trim().slice(0, 80);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError("Enter a valid email address.");
+  if (!name) throw new AppError("Enter the person's name.");
+  if (!ROLE_SET.has(input.role)) throw new AppError("Choose a role.");
+  if (input.password.length < 10 || input.password.length > 128) throw new AppError("Use 10 to 128 characters for the password.");
+  const [existing] = await query<{ id: string }>("SELECT id FROM users WHERE lower(email)=$1", [email]);
+  if (existing) throw new AppError("That email already has a Nerve Signal account. Use “Send an invite link” to add them; they keep their own password.");
+  const { passwordHash } = await import("@/lib/auth");
+  await query("INSERT INTO users(id,email,name,password_hash) VALUES($1,$2,$3,$4)", [randomUUID(), email, name, await passwordHash(input.password)]);
+  await inviteMember(projectId, actor.id, email, input.role, input.teamId || null);
+  const [u] = await query<{ id: string }>("SELECT id FROM users WHERE lower(email)=$1", [email]);
+  if (u) await setCustomRole(projectId, u.id, input.customRoleId ?? null);
+  await audit(projectId, actor, "member.create", email, input.role);
+  const { mailConfigured, sendTransactional, welcomeEmail } = await import("@/lib/mail/transactional");
+  let emailed = false, emailError: string | null = null;
+  if (mailConfigured()) {
+    try {
+      await sendTransactional({ to: email, ...welcomeEmail({ name, email, brand: brandName, role: input.role, by: actor.name, loginUrl: `${origin}/login`, resetUrl: `${origin}/forgot-password?email=${encodeURIComponent(email)}` }) });
+      emailed = true;
+    } catch (e) {
+      emailError = e instanceof Error ? e.message : String(e);
+    }
+  } else emailError = "Email isn't set up on the server (TRADAI_API_KEY), so no welcome email was sent.";
+  return { emailed, emailError };
+}

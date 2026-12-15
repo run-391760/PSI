@@ -11,7 +11,7 @@ import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import type { UserGroup, UserRow } from "@/lib/cx/admin/users";
 import { GearMenu, KAvatar, KButton, KDate, KSection, runOk } from "../_admin/k-ui";
 import { Field, FileButton, useRun } from "../_admin/ui";
-import { addExistingUsersAction, changeUserRoleAction, deleteUserGroupAction, inviteUserAction, removeUserAction, revokeInviteAction, saveUserGroupAction, uploadUsersAction } from "./actions";
+import { addExistingUsersAction, changeUserRoleAction, deleteUserGroupAction, inviteUserAction, createUserAction, removeUserAction, revokeInviteAction, saveUserGroupAction, uploadUsersAction } from "./actions";
 
 type Role = "admin" | "supervisor" | "agent" | "viewer";
 type Opt = { id: string; name: string };
@@ -173,26 +173,46 @@ function NewUserDialog({ brand, roles, teams, onClose }: { brand: string; roles:
   const [custom, setCustom] = useState("");
   const [team, setTeam] = useState("");
   const [link, setLink] = useState<{ url: string; emailed: boolean; err: string | null } | null>(null);
+  const [mode, setMode] = useState<"password" | "invite">("password");
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [created, setCreated] = useState<{ emailed: boolean; err: string | null } | null>(null);
   const invite = async () => {
     if (busy === "inv") return;
+    if (mode === "password") {
+      const r = await run("inv", createUserAction(brand, { email, name, password, role, customRoleId: custom || null, teamId: team || null }));
+      if (r) setCreated({ emailed: r.emailed, err: r.emailError });
+      return;
+    }
     const r = await run("inv", inviteUserAction(brand, { email, role, customRoleId: custom || null, teamId: team || null }), (d) => (d.added ? `${email} added to the brand.` : undefined));
     if (r?.added) onClose();
     else if (r?.link) setLink({ url: r.link, emailed: r.emailed, err: r.emailError });
   };
   return (
     // Once the invite link shows, only Done closes the dialog, so the link isn't lost to Esc or a stray click.
-    <Dialog open onClose={onClose} title="Add new user" error={link ? null : error} dismissible={!link} onSubmit={link ? undefined : invite}
-      footer={link ? <Button variant="primary" onClick={onClose}>Done</Button> : <><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" loading={busy === "inv"}>Add user</Button></>}>
+    <Dialog open onClose={onClose} title="Add new user" error={link || created ? null : error} dismissible={!link && !created} onSubmit={link || created ? undefined : invite}
+      footer={link || created ? <Button variant="primary" onClick={onClose}>Done</Button> : <><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" loading={busy === "inv"}>Add user</Button></>}>
       <div className="space-y-3">
-        {link ? (
+        {created ? (
+          <Callout tone={created.emailed ? "good" : "info"} title={`${name || email} can sign in now`}>
+            {created.emailed ? `We emailed ${email} a welcome note with the sign-in link. ` : `${created.err ?? ""} `}Share the password you set with them; they can change it any time with a code sent to their email (Account settings → Password, or “Forgot password?” on the sign-in page).
+          </Callout>
+        ) : link ? (
           <>
             <Callout tone={link.emailed ? "good" : "info"} title={link.emailed ? "Invite emailed" : "Share this invite link"}>{link.emailed ? `We emailed the link to ${email}. You can also share it yourself:` : `${link.err ?? "No email channel is connected."} Send this link to ${email}:`}</Callout>
             <CopyLink value={link.url} />
           </>
         ) : (
           <>
-            <p className="text-[12.5px] text-text-2">People who already have an account are added right away. Everyone else gets an invite link, valid for 14 days, to create an account with this email and join.</p>
+            <div className="inline-flex rounded-md border border-border p-0.5 text-[12.5px]" role="tablist">
+              {([["password", "Set a password now"], ["invite", "Send an invite link"]] as const).map(([k, label]) => (
+                <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setMode(k)} className={mode === k ? "rounded bg-brand-soft px-3 py-1 font-medium text-link" : "px-3 py-1 text-text-2"}>{label}</button>
+              ))}
+            </div>
+            <p className="text-[12.5px] text-text-2">{mode === "password" ? "Create the account with a password you share with them. They get a welcome email and can change the password with a code sent to their email." : "People who already have an account are added right away. Everyone else gets an invite link, valid for 14 days, to create an account with this email and join."}</p>
+            {mode === "password" && <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" autoComplete="off" /></Field>}
             <Field label="Email"><Input type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" autoComplete="off" /></Field>
+            {mode === "password" && <Field label="Password" hint="At least 10 characters. Share it with them privately."><Input type="text" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={10} maxLength={128} /></Field>}
             <RoleFields role={role} setRole={setRole} custom={custom} setCustom={setCustom} roles={roles} />
             <Field label="Team (optional)"><Select value={team} onChange={(e) => setTeam(e.target.value)}><option value="">No team</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
           </>

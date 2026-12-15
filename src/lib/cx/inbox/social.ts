@@ -83,6 +83,8 @@ async function saveRich(projectId: string, m: InboundSocial) {
  */
 async function saveIdentity(projectId: string, m: InboundSocial) {
   if (!m.senderId) return;
+  if (m.senderAvatar && /^https:\/\//.test(m.senderAvatar))
+    await query("UPDATE cx_contacts SET avatar_url=$4, avatar_at=now() WHERE project_id=$1 AND handles->>$2=$3", [projectId, m.platform, m.senderId, m.senderAvatar.slice(0, 2000)]);
   const username = (m.senderUsername ?? "").replace(/^@/, "").trim().slice(0, 100);
   const placeholder = /^(LinkedIn member|LinkedIn page)$/.test(m.senderName) || !m.senderName;
   if (!username && placeholder) return;

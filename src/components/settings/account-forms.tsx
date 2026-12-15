@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import { Checkbox, Field, Input } from "@/components/ui/input";
+import { EmailCodePassword } from "./email-code-password";
 
 type Status = { tone: "good" | "critical"; text: string } | null;
 const Msg = ({ s }: { s: Status }) => (s ? <Callout tone={s.tone}>{s.text}</Callout> : null);
@@ -52,7 +53,8 @@ export function ProfileForm({ name, email }: { name: string; email: string }) {
 
 // ------------------------------------------------------------------------------------ password
 
-export function PasswordForm() {
+export function PasswordForm({ email = "" }: { email?: string } = {}) {
+  const [byCode, setByCode] = useState(false);
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -73,10 +75,11 @@ export function PasswordForm() {
       setStatus({ tone: "good", text: `Password changed.${res.data.signedOut ? ` Signed out ${res.data.signedOut} other session${res.data.signedOut === 1 ? "" : "s"}.` : ""}` });
     });
   };
+  if (byCode) return <EmailCodePassword email={email} onBack={() => setByCode(false)} />;
   return (
     <form onSubmit={submit} className="space-y-3.5">
       <Msg s={status} />
-      <Field label="Current password" htmlFor="pw-current">
+      <Field label="Current password" htmlFor="pw-current" hint={<button type="button" onClick={() => setByCode(true)} className="text-link hover:underline">Don't know it? Use an email code instead</button>}>
         <Input id="pw-current" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required />
       </Field>
       <div className="grid gap-3.5 sm:grid-cols-2">

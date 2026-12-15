@@ -13,6 +13,8 @@ export type InboundSocial = {
   rich?: import("./linkedin-text").LinkedInSpan[];
   /** The sender's public username when the network gives one (Instagram username, LinkedIn vanity name…), without "@". */
   senderUsername?: string;
+  /** The sender's profile photo (https) when the network gives one. */
+  senderAvatar?: string | null;
 };
 
 /**

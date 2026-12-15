@@ -3,7 +3,7 @@
 import type { Role } from "@/lib/cx/insights/team";
 import { currentIp, saveIpSettings } from "@/lib/cx/admin/ip";
 import { settingsAction } from "@/lib/cx/admin/settings-guard";
-import { addExistingUsers, changeUserRole, deleteUserGroup, inviteUser, removeUser, revokeInvite, saveUserGroup, uploadUsers, type InviteInput } from "@/lib/cx/admin/users";
+import { addExistingUsers, changeUserRole, createUserWithPassword, deleteUserGroup, inviteUser, removeUser, revokeInvite, saveUserGroup, uploadUsers, type CreateUserInput, type InviteInput } from "@/lib/cx/admin/users";
 import { requestOrigin } from "../_admin/settings-page";
 
 /** Settings → Users: members, invites, CSV upload, user groups (Settings: team permission) and IP allowlist (roles & security). */
@@ -12,6 +12,8 @@ const TEAM = "page:settings.team" as const;
 
 export const inviteUserAction = async (brand: string, input: InviteInput) =>
   settingsAction(brand, TEAM, PATHS, async (u, p) => inviteUser(brand, u, input, await requestOrigin(), p.name));
+export const createUserAction = async (brand: string, input: CreateUserInput) =>
+  settingsAction(brand, TEAM, PATHS, async (u, p) => createUserWithPassword(brand, u, input, await requestOrigin(), p.name));
 export const revokeInviteAction = async (brand: string, inviteId: string) => settingsAction(brand, TEAM, PATHS, async (u) => { await revokeInvite(brand, inviteId, u); return null; });
 export const addExistingUsersAction = async (brand: string, userIds: string[], role: Role, customRoleId: string | null) => settingsAction(brand, TEAM, PATHS, (u) => addExistingUsers(brand, u, userIds, role, customRoleId));
 export const changeUserRoleAction = async (brand: string, userId: string, role: Role, customRoleId: string | null) => settingsAction(brand, TEAM, PATHS, async (u) => { await changeUserRole(brand, u, userId, role, customRoleId); return null; });

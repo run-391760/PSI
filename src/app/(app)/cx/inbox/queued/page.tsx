@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { BrandSwitcher } from "@/components/cx/brand-switcher";
 import { CardStream } from "@/components/cx/inbox/stream-page";
 import { NoBrand } from "@/components/cx/inbox/ui";
@@ -23,6 +24,13 @@ export const metadata: Metadata = { title: "Queued tickets" };
 export default async function QueuedPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requirePageUser();
   const sp = await searchParams;
+  // The queue holds tickets of any age (oldest first): no date window unless one is picked. Without this, the
+  // inbox's default "last 7 days" hid every queued ticket older than a week, so the page looked empty.
+  if (sp.from === undefined && sp.to === undefined) {
+    const q = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : Array.isArray(v) ? v.map((x) => [k, x]) : [])));
+    q.set("from", "all");
+    redirect(`/cx/inbox/queued?${q}`);
+  }
   const { brand, switcher } = await cxContext(user.id, sp);
   const crumbs = [{ label: "CX" }, { label: "Omni-channel tickets" }, { label: "Queued tickets" }];
   if (!brand) return <NoBrand title="Queued tickets" breadcrumbs={crumbs} redirect="/cx/inbox/queued" />;

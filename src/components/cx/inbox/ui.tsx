@@ -1,4 +1,5 @@
 import { NetworkIcon } from "@/components/cx/network-icon";
+import { AvatarPhoto } from "./avatar-photo";
 import type { ReactNode } from "react";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/feedback";
@@ -37,8 +38,9 @@ export function NoBrand({ title, breadcrumbs, redirect }: { title: string; bread
   );
 }
 
-export function Avatar({ name, className }: { name: string; className?: string }) {
+export function Avatar({ name, className, src }: { name: string; className?: string; src?: string | null }) {
   const initials = (name || "?").split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
+  if (src && /^https:\/\//.test(src)) return <AvatarPhoto src={src} initials={initials} className={className} />;
   return <span className={cn("inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[12px] font-semibold text-link", className)} aria-hidden>{initials}</span>;
 }
 

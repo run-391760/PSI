@@ -77,7 +77,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             <Card>
               <CardHeader title="Password" description="You'll need your current password to set a new one." />
               <CardBody>
-                <PasswordForm />
+                <PasswordForm email={user.email} />
               </CardBody>
             </Card>
             <Card>

@@ -53,6 +53,8 @@ export const jobs: Record<string, JobHandler> = {
     await import("./linkedin").then((l) => l.pollLinkedIn(job.project_id!)).catch((e) => console.error("[cx] linkedin", e));
     // Google Business Profile reviews (no push notifications without Pub/Sub; polled, throttled to 15 minutes).
     await import("@/lib/cx/google/gbp").then((g) => g.pollGbpReviews(job.project_id!)).catch((e) => console.error("[cx] gbp reviews", e));
+    // Profile photos of Instagram / Facebook contacts (comments and messages arrive without one), a few per run.
+    await import("./contact-photos").then((p) => p.refreshContactPhotos(job.project_id!)).catch((e) => console.error("[cx] contact photos", e));
     const rows = await query<{ id: string; number: number; subject: string; kind: "first_response" | "resolution" }>(
       `WITH due AS (
          SELECT t.id,t.number,t.subject,'first_response' AS kind FROM cx_tickets t

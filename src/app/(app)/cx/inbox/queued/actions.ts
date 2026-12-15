@@ -2,7 +2,7 @@
 
 import { AppError } from "@/lib/domain";
 import { requirePermission } from "@/lib/cx/admin/roles";
-import { runQueue, setAgentStatus } from "@/lib/cx/admin/queue";
+import { runQueue } from "@/lib/cx/admin/queue";
 import { updateTickets } from "@/lib/cx/inbox/store";
 import { runOps } from "@/lib/cx/ops/run";
 import { markQueueAssigned, queueAllUnassigned, removeFromQueue } from "@/lib/cx/ops/queued";
@@ -34,7 +34,7 @@ export const queueUnassignedAction = async (brand: string) =>
 
 /** The signed-in agent's own availability (available / offline / custom status id). */
 export const setMyStatusAction = async (brand: string, status: string) =>
-  runOps(brand, async (u) => { if (!status) throw new AppError("Pick a status."); await setAgentStatus(brand, u.id, status, u.name); return null; }, { paths: PATHS });
+  runOps(brand, async (u) => { if (!status) throw new AppError("Pick a status."); const { pickStatus } = await import("@/lib/cx/admin/presence"); await pickStatus(brand, u.id, u.name, status); return null; }, { paths: PATHS });
 
 /** "Remove From Queue" on a queued ticket card (agents may remove their own tickets; others need "manage_queue"). */
 export const removeFromQueueAction = async (brand: string, ids: string[]) =>
