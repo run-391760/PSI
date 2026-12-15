@@ -13,14 +13,14 @@ import { requirePageUser } from "@/lib/auth";
 import { cxContext } from "@/lib/cx/context";
 import { comparison, listAccounts, readRange } from "@/lib/cx/social-analytics/data";
 import { ensureSocialAnalytics } from "@/lib/cx/social-analytics/jobs";
-import type { Network } from "@/lib/cx/social-analytics/model";
+import { isNetwork, type Network } from "@/lib/cx/social-analytics/model";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Comparison" };
 type SP = Record<string, string | string[] | undefined>;
 const fmt = (v: number | null | undefined) => (v == null ? "–" : v >= 1_000_000 ? `${(v / 1_000_000).toFixed(2)}M` : v >= 100_000 ? `${(v / 1000).toFixed(1)}K` : v.toLocaleString("en-IN"));
 const dmy = (d: string) => d.split("-").reverse().join("/");
-const NAME: Record<string, string> = { instagram: "Instagram", linkedin: "LinkedIn" };
+const NAME: Record<string, string> = { instagram: "Instagram", linkedin: "LinkedIn", facebook: "Facebook", youtube: "YouTube" };
 
 function Delta({ v }: { v: number | null }) {
   if (v == null) return null;
@@ -31,7 +31,7 @@ function Delta({ v }: { v: number | null }) {
 export default async function ComparePage({ params, searchParams }: { params: Promise<{ network: string }>; searchParams: Promise<SP> }) {
   const user = await requirePageUser();
   const [{ network: net }, sp] = await Promise.all([params, searchParams]);
-  if (net !== "instagram" && net !== "linkedin") notFound();
+  if (!isNetwork(net)) notFound();
   const network = net as Network;
   const { brand } = await cxContext(user.id, sp);
   if (!brand) return <NoBrand title="Comparison" />;
@@ -57,7 +57,7 @@ export default async function ComparePage({ params, searchParams }: { params: Pr
         <a href={csv} className="inline-flex h-8 items-center gap-1 rounded-md border border-border-strong px-2.5 text-[12.5px] text-text hover:bg-surface-3"><Download className="h-3.5 w-3.5" /> CSV</a>
         <CollectButtons brand={brand.id} />
       </div>
-      {network === "linkedin" && <Callout tone="info" className="mb-4">LinkedIn doesn't let apps read other companies' pages, so this compares the brand's own connected LinkedIn pages.</Callout>}
+      {network !== "instagram" && <Callout tone="info" className="mb-4">{network === "linkedin" ? "LinkedIn doesn't let apps read other companies' pages, so this compares the brand's own connected LinkedIn pages." : `This compares the brand's own connected ${NAME[network]} ${network === "youtube" ? "channels" : "Pages"}.`}</Callout>}
       {!c.rows.length ? (
         <Callout tone="info">No {NAME[network]} accounts collected yet. Connect them in Omni-Channel Setup{network === "instagram" ? ", and add competitors in More Social Profiles" : ""}; the first collection starts automatically.</Callout>
       ) : (

@@ -18,8 +18,8 @@ type SP = Record<string, string | string[] | undefined>;
 const NETWORKS: { id: string; name: string; built: boolean; needs?: string }[] = [
   { id: "instagram", name: "Instagram analytics", built: true },
   { id: "linkedin", name: "LinkedIn analytics", built: true },
-  { id: "facebook", name: "Facebook insights", built: false, needs: "Connected. The Facebook Page dashboard (reach, engagement, posts) is being built next." },
-  { id: "youtube", name: "YouTube analytics", built: false, needs: "Connected. The YouTube channel dashboard (views, watch time, subscribers) is being built next." },
+  { id: "facebook", name: "Facebook insights", built: true },
+  { id: "youtube", name: "YouTube analytics", built: true },
   { id: "x", name: "X analytics", built: false, needs: "Needs a paid X API plan for account metrics." },
 ];
 
@@ -30,12 +30,14 @@ export default async function BrandAnalyticsPage({ searchParams }: { searchParam
   const { brand } = await cxContext(user.id, sp);
   if (!brand) return <NoBrand title="Brand analytics" />;
   if (brand.role !== "viewer") await ensureSocialAnalytics(brand.id, user.id).catch(() => {});
-  const [ig, li, chans] = await Promise.all([
+  const [ig, li, fbA, ytA, chans] = await Promise.all([
     listAccounts(brand.id, "instagram"),
     listAccounts(brand.id, "linkedin"),
+    listAccounts(brand.id, "facebook"),
+    listAccounts(brand.id, "youtube"),
     query<{ kind: string; id: string; name: string; config: Record<string, unknown> }>("SELECT kind, id, name, config FROM cx_channels WHERE project_id=$1 AND status<>'paused' ORDER BY name", [brand.id]),
   ]);
-  const byNet: Record<string, typeof ig> = { instagram: ig, linkedin: li };
+  const byNet: Record<string, typeof ig> = { instagram: ig, linkedin: li, facebook: fbA, youtube: ytA };
   const connected = (k: string) => chans.filter((c) => c.kind === k).length;
   // Networks without a dashboard yet still list the brand's connected profiles.
   const profilesOf = (k: string) => chans.filter((c) => c.kind === k);

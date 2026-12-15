@@ -2,7 +2,7 @@ import { requireUser } from "@/lib/auth";
 import { getCxBrand } from "@/lib/cx/context";
 import { query } from "@/lib/db";
 import { comparison, drillPosts } from "@/lib/cx/social-analytics/data";
-import { engagementOf, KIND_LABEL, toCsv } from "@/lib/cx/social-analytics/model";
+import { engagementOf, isNetwork, KIND_LABEL, toCsv } from "@/lib/cx/social-analytics/model";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,8 @@ export async function GET(req: Request) {
     const r = { from: from!, to: to! };
     const accounts = (sp.get("accounts") ?? "").split(",").filter(Boolean).slice(0, 20);
     const kind = sp.get("kind") ?? "posts";
-    const network = sp.get("network") === "linkedin" ? "linkedin" : "instagram";
+    const n = sp.get("network");
+    const network = isNetwork(n) ? n : "instagram";
     let csv = "";
     if (kind === "compare") {
       const c = await comparison(project.id, r, accounts.length ? accounts : undefined, network);

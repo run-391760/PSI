@@ -6,7 +6,7 @@ export const GOOGLE_PURPOSES: Record<GooglePurpose, { label: string; scope: stri
   youtube: {
     label: "YouTube",
     scope: "https://www.googleapis.com/auth/youtube.force-ssl",
-    why: "Like videos, reply to comments and upload videos as the brand's channel.",
+    why: "Like videos, reply to comments and upload videos as the brand's channel, and read its YouTube Analytics.",
   },
   gbp: {
     label: "Google Business Profile",
@@ -15,7 +15,8 @@ export const GOOGLE_PURPOSES: Record<GooglePurpose, { label: string; scope: stri
   },
 };
 export const isPurpose = (v: unknown): v is GooglePurpose => v === "youtube" || v === "gbp";
-export const scopesFor = (p: GooglePurpose) => ["openid", "email", GOOGLE_PURPOSES[p].scope];
+/** YouTube also asks for read-only YouTube Analytics (daily views, watch time, subscribers on the dashboard). */
+export const scopesFor = (p: GooglePurpose) => ["openid", "email", GOOGLE_PURPOSES[p].scope, ...(p === "youtube" ? ["https://www.googleapis.com/auth/yt-analytics.readonly"] : [])];
 
 /** OAuth state provider value: `google-brand:<purpose>:<projectId>`. */
 export const stateProvider = (p: GooglePurpose, projectId: string) => `google-brand:${p}:${projectId}`;

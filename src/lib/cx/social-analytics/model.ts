@@ -21,11 +21,17 @@ export type DailyRow = {
   accounts_engaged: number | null; interactions: number | null; profile_views: number | null; followers_gained: number | null;
   impressions?: number | null; clicks?: number | null; likes?: number | null; comments?: number | null; shares?: number | null; extra?: Record<string, number> | null;
 };
-export type Network = "instagram" | "linkedin";
+export type Network = "instagram" | "linkedin" | "facebook" | "youtube";
+export const NETWORKS: Network[] = ["instagram", "linkedin", "facebook", "youtube"];
+export const isNetwork = (v: unknown): v is Network => NETWORKS.includes(v as Network);
+/** What engagement rate is measured against: impressions (LinkedIn), views (YouTube), reach (Instagram, Facebook). */
+export const rateBase = (network: Network) => (network === "linkedin" ? "impressions" : network === "youtube" ? "views" : "reach") as "impressions" | "views" | "reach";
 export type Range = { from: string; to: string };
 
 const n = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const sum = <T>(rows: T[], f: (r: T) => number | null | undefined) => rows.reduce((a, r) => a + n(f(r)), 0);
+/** Sum of a metric the network may refuse (insights): null (shown "–") when no row has it, not a misleading 0. */
+const known = <T>(rows: T[], f: (r: T) => number | null | undefined) => (rows.some((r) => f(r) != null) ? sum(rows, f) : null);
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
 const inRange = (iso: string | null, r: Range) => { const d = day(iso); return !!d && d >= r.from && d <= r.to; };
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 10000) / 100 : null);
@@ -33,7 +39,7 @@ const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 10000) / 100
 /** Engagement of one post: likes + comments + saves + shares, plus clicks on LinkedIn (saves stay null there). */
 export const engagementOf = (p: Pick<PostRow, "likes" | "comments" | "saves" | "shares"> & { clicks?: number | null }) => n(p.likes) + n(p.comments) + n(p.saves) + n(p.shares) + n(p.clicks);
 export const isStory = (p: Pick<PostRow, "kind">) => p.kind === "story";
-export const KIND_LABEL: Record<string, string> = { image: "Photo", carousel: "Carousel", reel: "Reel", video: "Video", story: "Story", text: "Text", article: "Article", document: "Document", poll: "Poll" };
+export const KIND_LABEL: Record<string, string> = { image: "Photo", carousel: "Carousel", reel: "Reel", video: "Video", story: "Story", short: "Short", text: "Text", article: "Article", document: "Document", poll: "Poll" };
 
 /** Days of a range, oldest first (inclusive). */
 export function daysOf(r: Range): string[] {
@@ -68,9 +74,9 @@ export function instagramDashboard(postsAll: PostRow[], daily: DailyRow[], r: Ra
   const stories = inR.filter(isStory);
   const reels = posts.filter((p) => p.kind === "reel" || p.kind === "video");
   const engagement = sum(posts, engagementOf);
-  const reach = sum(posts, (p) => p.reach);
-  const views = sum(posts, (p) => p.views);
-  const impressions = sum(posts, (p) => p.impressions);
+  const reach = known(posts, (p) => p.reach);
+  const views = known(posts, (p) => p.views);
+  const impressions = known(posts, (p) => p.impressions);
   const f = followerStats(daily, r);
   const dRows = daily.filter((d) => d.day >= r.from && d.day <= r.to);
   const top = [...posts].sort((a, b) => engagementOf(b) - engagementOf(a))[0] ?? null;
@@ -93,7 +99,7 @@ export function instagramDashboard(postsAll: PostRow[], daily: DailyRow[], r: Ra
       engagement,
       views,
       reach,
-      engagementRate: pct(engagement, network === "linkedin" ? impressions : reach),
+      engagementRate: pct(engagement, n({ impressions, views, reach }[rateBase(network)])),
       impressions,
       followers: f.followers,
       followersAdded: f.added,
@@ -103,7 +109,7 @@ export function instagramDashboard(postsAll: PostRow[], daily: DailyRow[], r: Ra
     // LinkedIn page views by section (sum of each day's breakdown).
     pageViews: (() => {
       const out: Record<string, number> = {};
-      for (const d of dRows) for (const [k, v] of Object.entries(d.extra ?? {})) out[k] = (out[k] ?? 0) + n(v);
+      for (const d of dRows) for (const [k, v] of Object.entries(d.extra ?? {})) if (k !== "totalViews") out[k] = (out[k] ?? 0) + n(v);
       return out;
     })(),
     profile: {
@@ -116,16 +122,16 @@ export function instagramDashboard(postsAll: PostRow[], daily: DailyRow[], r: Ra
       profileViews: dRows.some((d) => d.profile_views != null) ? sum(dRows, (d) => d.profile_views) : null,
     },
     postsOverview: {
-      posts: posts.length, comments: sum(posts, (p) => p.comments), likes: sum(posts, (p) => p.likes), saves: sum(posts, (p) => p.saves),
-      clicks: sum(posts, (p) => p.clicks), impressions,
-      engagement, engagementRate: pct(engagement, network === "linkedin" ? impressions : reach), views, reach, reels: reels.length, reelViews: sum(reels, (p) => p.views),
-      interactions: sum(posts, (p) => p.interactions), shares: sum(posts, (p) => p.shares),
+      posts: posts.length, comments: sum(posts, (p) => p.comments), likes: sum(posts, (p) => p.likes), saves: known(posts, (p) => p.saves),
+      clicks: known(posts, (p) => p.clicks), impressions,
+      engagement, engagementRate: pct(engagement, n({ impressions, views, reach }[rateBase(network)])), views, reach, reels: reels.length, reelViews: known(reels, (p) => p.views),
+      interactions: known(posts, (p) => p.interactions), shares: known(posts, (p) => p.shares),
     },
     storiesOverview: {
-      stories: stories.length, replies: sum(stories, (p) => p.replies), views: sum(stories, (p) => p.views), reach: sum(stories, (p) => p.reach),
-      tapsForward: sum(stories, (p) => p.taps_forward), tapsBack: sum(stories, (p) => p.taps_back), exits: sum(stories, (p) => p.exits),
-      follows: sum(stories, (p) => p.follows), profileVisits: sum(stories, (p) => p.profile_visits), shares: sum(stories, (p) => p.shares),
-      interactions: sum(stories, (p) => p.interactions),
+      stories: stories.length, replies: known(stories, (p) => p.replies), views: known(stories, (p) => p.views), reach: known(stories, (p) => p.reach),
+      tapsForward: known(stories, (p) => p.taps_forward), tapsBack: known(stories, (p) => p.taps_back), exits: known(stories, (p) => p.exits),
+      follows: known(stories, (p) => p.follows), profileVisits: known(stories, (p) => p.profile_visits), shares: known(stories, (p) => p.shares),
+      interactions: known(stories, (p) => p.interactions),
     },
     topPost: top,
     bestType: bestType ? { kind: bestType[0], label: KIND_LABEL[bestType[0]] ?? bestType[0], engagement: bestType[1].engagement, posts: bestType[1].posts } : null,
@@ -146,6 +152,9 @@ export function dailySeries(rows: PostRow[], daily: DailyRow[], r: Range) {
       photos: feed.filter((p) => p.kind === "image").length,
       carousels: feed.filter((p) => p.kind === "carousel").length,
       reels: feed.filter((p) => p.kind === "reel" || p.kind === "video").length,
+      videos: feed.filter((p) => p.kind === "video").length,
+      shorts: feed.filter((p) => p.kind === "short").length,
+      other: feed.filter((p) => ["text", "article", "document", "poll"].includes(String(p.kind))).length,
       stories: ps.filter(isStory).length,
       engagement: sum(feed, engagementOf),
       postReach: sum(feed, (p) => p.reach),

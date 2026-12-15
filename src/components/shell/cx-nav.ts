@@ -176,7 +176,8 @@ export const CX_NAV: CxNavGroup[] = [
     id: "analytics-facebook",
     label: "Facebook",
     items: [
-      { href: "/cx/analytics/facebook", label: "Facebook insights", icon: BarChart3, description: "The brand's connected Facebook Pages.", match: ["/cx/analytics/facebook/"] },
+      { href: "/cx/analytics/facebook", label: "Facebook insights", icon: BarChart3, description: "Every Facebook Page: posts, views, viewers, engagement and followers.", match: ["/cx/analytics/facebook/"] },
+      { href: "/cx/analytics/facebook/compare", label: "Facebook Comparison", icon: GitCompare, description: "Your Facebook Pages side by side." },
     ],
   },
   {
@@ -184,7 +185,8 @@ export const CX_NAV: CxNavGroup[] = [
     id: "analytics-youtube",
     label: "YouTube",
     items: [
-      { href: "/cx/analytics/youtube", label: "YouTube analytics", icon: BarChart3, description: "The brand's connected YouTube channels.", match: ["/cx/analytics/youtube/"] },
+      { href: "/cx/analytics/youtube", label: "YouTube analytics", icon: BarChart3, description: "Every YouTube channel: videos, views, watch time and subscribers.", match: ["/cx/analytics/youtube/"] },
+      { href: "/cx/analytics/youtube/compare", label: "YouTube Comparison", icon: GitCompare, description: "Your YouTube channels side by side." },
     ],
   },
   {

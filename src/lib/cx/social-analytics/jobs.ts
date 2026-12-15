@@ -31,20 +31,25 @@ export const jobs: Record<string, JobHandler> = {
     };
     const { collectInstagram } = await import("./collect");
     const { collectLinkedIn } = await import("./linkedin");
+    const { collectFacebook } = await import("./facebook");
+    const { collectYouTube } = await import("./youtube");
     // 1. Every account's recent data first (dashboards fill within minutes), Instagram and LinkedIn side by side.
     label = "Collecting recent data for every account";
     await ctx.progress(0, 2, label);
-    const [ig, li] = await Promise.all([collectInstagram(projectId, { beat }), collectLinkedIn(projectId, { beat })]);
+    const [ig, li, fb, yt] = await Promise.all([collectInstagram(projectId, { beat }), collectLinkedIn(projectId, { beat }), collectFacebook(projectId, { beat }), collectYouTube(projectId, { beat })]);
     // 2. Archived history: every post and the longest daily history each network keeps, for accounts without it
     // yet (all of them when "Fetch full history" was clicked).
     step = 1;
     label = "Fetching archived history";
     await ctx.progress(1, 2, label);
     const force = !!payload.history;
-    const [igH, liH] = await Promise.all([collectInstagram(projectId, { beat, history: true, force, competitors: false }), collectLinkedIn(projectId, { beat, history: true, force })]);
+    const [igH, liH, fbH, ytH] = await Promise.all([
+      collectInstagram(projectId, { beat, history: true, force, competitors: false }), collectLinkedIn(projectId, { beat, history: true, force }),
+      collectFacebook(projectId, { beat, history: true, force }), collectYouTube(projectId, { beat, history: true, force }),
+    ]);
     const tag = (n: string) => (r: { account: string; ok: boolean; error?: string }) => ({ ...r, network: n });
-    const report = [...ig.map(tag("instagram")), ...li.map(tag("linkedin")), ...igH.map(tag("instagram-history")), ...liH.map(tag("linkedin-history"))];
-    await ctx.progress(2, 2, `${[...ig, ...li].filter((r) => r.ok).length} of ${ig.length + li.length} accounts collected`);
+    const report = [...ig.map(tag("instagram")), ...li.map(tag("linkedin")), ...fb.map(tag("facebook")), ...yt.map(tag("youtube")), ...igH.map(tag("instagram-history")), ...liH.map(tag("linkedin-history")), ...fbH.map(tag("facebook-history")), ...ytH.map(tag("youtube-history"))];
+    await ctx.progress(2, 2, `${[...ig, ...li, ...fb, ...yt].filter((r) => r.ok).length} of ${ig.length + li.length + fb.length + yt.length} accounts collected`);
     return { report };
   },
 };

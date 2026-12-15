@@ -43,7 +43,7 @@ export async function accountDashboard(projectId: string, accountId: string, r: 
   if (!acc) throw new AppError("This account isn't collected for this brand yet.", 404);
   const prev = previousRange(r);
   const [p, pp, d] = await Promise.all([posts(projectId, [accountId], r, network), posts(projectId, [accountId], prev, network), daily(projectId, [accountId], { from: prev.from, to: r.to }, network)]);
-  return { account: acc, network, range: r, previous: prev, now: instagramDashboard(p, d, r, network), before: instagramDashboard(pp, d, prev, network), posts: p };
+  return { account: acc, network, range: r, previous: prev, now: instagramDashboard(p, d, r, network), before: instagramDashboard(pp, d, prev, network), posts: p, daily: d };
 }
 
 /** Instagram Comparison: every collected account (own and competitors) side by side. */
@@ -64,7 +64,9 @@ export async function comparison(projectId: string, r: Range, accountIds?: strin
 export async function drillPosts(projectId: string, accountIds: string[], r: Range, f: { day?: string; kind?: string; stories?: boolean; sort?: string; q?: string }, network: Network = "instagram") {
   let list = await posts(projectId, accountIds, f.day ? { from: f.day, to: f.day } : r, network);
   if (f.stories) list = list.filter((p) => p.kind === "story");
-  else if (f.kind) list = list.filter((p) => (f.kind === "reel" ? p.kind === "reel" || p.kind === "video" : p.kind === f.kind));
+  // Chart segments: "reel" covers Instagram videos (and Facebook videos), "other" text / link posts, "posts" every post.
+  else if (f.kind && f.kind !== "posts") list = list.filter((p) => (f.kind === "reel" ? p.kind === "reel" || p.kind === "video" : f.kind === "other" ? ["text", "article", "document", "poll"].includes(String(p.kind)) : p.kind === f.kind));
+  else if (f.kind === "posts") list = list.filter((p) => p.kind !== "story");
   else list = list.filter((p) => p.kind !== "story");
   if (f.q) { const q = f.q.toLowerCase(); list = list.filter((p) => p.caption.toLowerCase().includes(q) || p.tags.some((t) => t.toLowerCase().includes(q))); }
   const key = f.sort ?? "date";

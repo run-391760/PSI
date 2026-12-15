@@ -19,8 +19,8 @@ type SP = Record<string, string | string[] | undefined>;
 const NETS: Record<string, { name: string; built: boolean; soon?: string }> = {
   instagram: { name: "Instagram analytics", built: true },
   linkedin: { name: "LinkedIn analytics", built: true },
-  facebook: { name: "Facebook insights", built: false, soon: "The Facebook Page dashboard (reach, engagement, posts) is being built next." },
-  youtube: { name: "YouTube analytics", built: false, soon: "The YouTube channel dashboard (views, watch time, subscribers) is being built next." },
+  facebook: { name: "Facebook insights", built: true },
+  youtube: { name: "YouTube analytics", built: true },
 };
 const fmt = (v: number | null | undefined) => (v == null ? "–" : v.toLocaleString("en-IN"));
 
@@ -76,7 +76,7 @@ export default async function NetworkPage({ params, searchParams }: { params: Pr
   return (
     <Page wide>
       {head}
-      {!accounts.length ? <Callout tone="info">No {network === "linkedin" ? "LinkedIn page" : "Instagram account"} connected. Add it in Settings → Omni-Channel Setup; collection starts automatically.</Callout> : (
+      {!accounts.length ? <Callout tone="info">No {({ linkedin: "LinkedIn page", facebook: "Facebook Page", youtube: "YouTube channel" } as Record<string, string>)[network] ?? "Instagram account"} connected. Add it in Settings → Omni-Channel Setup; collection starts automatically.</Callout> : (
         <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {accounts.map((a) => {
             const l = latest.get(a.account_id);
@@ -94,7 +94,7 @@ export default async function NetworkPage({ params, searchParams }: { params: Pr
                     </span>
                     <span className="block truncate text-[12px] text-text-3">{a.username ? `@${a.username}` : ""}</span>
                     <span className="mt-1 block text-[12px] text-text-2">
-                      {fmt(l?.followers)} followers · {fmt(l?.posts)} posts ·{" "}
+                      {fmt(l?.followers)} {network === "youtube" ? "subscribers" : "followers"} · {fmt(l?.posts)} {network === "youtube" ? "videos" : "posts"} ·{" "}
                       {a.last_error ? <span className="text-critical-ink">needs attention</span> : a.last_collected_at ? `updated ${new Date(a.last_collected_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : "collecting…"}
                     </span>
                   </span>

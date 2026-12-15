@@ -1,5 +1,7 @@
 "use server";
 
+import { isNetwork } from "@/lib/cx/social-analytics/model";
+
 import { revalidatePath } from "next/cache";
 import { actionError, type ActionResult } from "@/app/(app)/projects/actions";
 import { requireUser } from "@/lib/auth";
@@ -27,7 +29,7 @@ export async function socialDrillAction(brandId: string, q: { network?: string; 
     const ok = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
     if (!ok(q.from) || !ok(q.to)) throw new Error("Choose a period.");
     const { drillPosts } = await import("@/lib/cx/social-analytics/data");
-    const rows = await drillPosts(project.id, (q.accounts ?? []).slice(0, 20), { from: q.from, to: q.to }, { day: ok(q.day) ? q.day : undefined, kind: q.kind?.slice(0, 20), stories: !!q.stories, sort: q.sort?.slice(0, 20), q: q.q?.slice(0, 100) }, q.network === "linkedin" ? "linkedin" : "instagram");
+    const rows = await drillPosts(project.id, (q.accounts ?? []).slice(0, 20), { from: q.from, to: q.to }, { day: ok(q.day) ? q.day : undefined, kind: q.kind?.slice(0, 20), stories: !!q.stories, sort: q.sort?.slice(0, 20), q: q.q?.slice(0, 100) }, isNetwork(q.network) ? q.network : "instagram");
     return { ok: true, data: rows.slice(0, 300) };
   } catch (e) {
     return actionError(e);

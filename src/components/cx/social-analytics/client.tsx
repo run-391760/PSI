@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { socialCollectAction, socialDrillAction, socialTagsAction } from "@/app/(app)/cx/analytics/actions";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/feedback";
-import { engagementOf, KIND_LABEL, type PostRow } from "@/lib/cx/social-analytics/model";
+import { engagementOf, KIND_LABEL, rateBase, type Network, type PostRow } from "@/lib/cx/social-analytics/model";
 import { cn } from "@/lib/utils";
 
 const fmt = (v: number | null | undefined) => (v == null ? "–" : v >= 1_000_000 ? `${(v / 1_000_000).toFixed(2)}M` : v >= 10_000 ? `${(v / 1000).toFixed(1)}K` : v.toLocaleString("en-IN"));
@@ -129,7 +129,7 @@ export function TopPosts({ brand, network, accounts, from, to, posts, title = "T
     const v = (p: PostRow) => (sort === "engagement" ? engagementOf(p) : sort === "likes" ? p.likes ?? 0 : sort === "comments" ? p.comments ?? 0 : sort === "reach" ? p.reach ?? p.impressions ?? 0 : Date.parse(p.published_at ?? "") || 0);
     return [...l].sort((a, b) => v(b) - v(a));
   }, [posts, q, type, sort, tags]);
-  const reachOf = (p: PostRow) => (network === "linkedin" ? p.impressions : p.reach);
+  const reachOf = (p: PostRow) => p[rateBase(network as Network)];
   const csv = `/api/cx/analytics/export?${new URLSearchParams({ brand, network, accounts: accounts.join(","), from, to, kind: "posts", sort, ...(type ? { type } : {}), ...(q ? { q } : {}) })}`;
   const saveTags = async (id: string, raw: string) => {
     const next = raw.split(",").map((t) => t.trim()).filter(Boolean);
@@ -154,7 +154,7 @@ export function TopPosts({ brand, network, accounts, from, to, posts, title = "T
       <div className="scroll-thin max-h-[640px] overflow-auto">
         <table className="w-full min-w-[960px] text-left text-[13px]">
           <thead className="sticky top-0 bg-surface-2 text-[11.5px] font-semibold tracking-wide text-text-3 uppercase">
-            <tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Caption</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Media</th><th className="px-3 py-2 text-right">Likes</th><th className="px-3 py-2 text-right">Comments</th><th className="px-3 py-2 text-right">Engagement</th><th className="px-3 py-2 text-right">{network === "linkedin" ? "Impressions" : "Reach"}</th><th className="px-3 py-2 text-right">Eng. %</th><th className="px-3 py-2">Content bucket</th></tr>
+            <tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Caption</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Media</th><th className="px-3 py-2 text-right">Likes</th><th className="px-3 py-2 text-right">Comments</th><th className="px-3 py-2 text-right">Engagement</th><th className="px-3 py-2 text-right">{{ impressions: "Impressions", views: "Views", reach: "Reach" }[rateBase(network as Network)]}</th><th className="px-3 py-2 text-right">Eng. %</th><th className="px-3 py-2">Content bucket</th></tr>
           </thead>
           <tbody className="divide-y divide-border">
             {list.map((p) => {
