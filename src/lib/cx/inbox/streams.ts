@@ -120,3 +120,21 @@ export async function queuedStream(projectId: string, userId: string, f: ScopeF)
   const cards = sortCards(filterCards(facetBase, f), f.sort === "latest" || f.sort === "oldest" ? f.sort : "oldest");
   return { cards, facets, users, settings: q.settings, agents: q.agents, rows: q.rows, total: all.length };
 }
+
+/**
+ * Listening mentions that never became tickets, as cards (inbox "All" view and Type → Listening): newest first,
+ * in the date range, matching the search text, sentiment and topic when set.
+ */
+export async function listeningCards(projectId: string, f: { from?: string | null; to?: string | null; q?: string | null; sentiment?: string | null; topic?: string | null }, limit = 300): Promise<CardItem[]> {
+  const params: unknown[] = [projectId];
+  const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
+  const where = ["mn.project_id=$1", "mn.ticket_id IS NULL"];
+  if (f.from) where.push(`COALESCE(mn.published_at, mn.fetched_at) >= ${p(f.from)}::date`);
+  if (f.to) where.push(`COALESCE(mn.published_at, mn.fetched_at) < ${p(f.to)}::date + 1`);
+  if (f.q?.trim()) where.push(`(mn.body ILIKE ${p(`%${f.q.trim()}%`)} OR mn.title ILIKE $${params.length} OR mn.author ILIKE $${params.length})`);
+  if (f.sentiment) where.push(`mn.sentiment = ANY(${p(f.sentiment.split(","))})`);
+  if (f.topic) where.push(`mn.topic_id = ${p(f.topic)}`);
+  const ids = await query<{ id: string }>(`SELECT mn.id FROM cx_mentions mn WHERE ${where.join(" AND ")} ORDER BY COALESCE(mn.published_at, mn.fetched_at) DESC LIMIT ${Math.min(500, limit)}`, params);
+  const cards = await mentionCardsByIds(projectId, ids.map((r) => r.id));
+  return cards.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+}

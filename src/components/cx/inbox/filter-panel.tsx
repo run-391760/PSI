@@ -18,8 +18,10 @@ export type ViewKind = "cards" | "split" | "left";
 export type MoreConfig = {
   sentiment?: boolean; status?: [string, string][]; assignees?: [string, string][]; priority?: boolean; tags?: string[]; languages?: [string, string][];
   attach?: boolean; classifications?: [string, string][]; direction?: boolean; kind?: [string, string][];
+  /** Inbox Type: all (tickets + listening), actionable tickets, non-actionable tickets, listening mentions. */
+  types?: [string, string][];
 };
-const MORE_KEYS = ["sentiment", "status", "assignee", "priority", "tag", "lang", "attach", "cls", "direction", "kind"] as const;
+const MORE_KEYS = ["type", "sentiment", "status", "assignee", "priority", "tag", "lang", "attach", "cls", "direction", "kind"] as const;
 
 /**
  * Konnect right-hand FILTER panel: CHANGE VIEW, Topic / Profile scope, date range (dd/mm/yyyy), media-type
@@ -186,6 +188,7 @@ function MoreFilters({ more }: { more: MoreConfig }) {
   const active = MORE_KEYS.filter((k) => search.get(k));
   return (
     <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-surface p-2.5">
+      {more.types && sel("type", "Type", more.types)}
       {more.sentiment && sel("sentiment", "Sentiment", [["positive", "Positive"], ["neutral", "Neutral"], ["negative", "Negative"], ["mixed", "Mixed"]])}
       {more.status && sel("status", "Status", more.status)}
       {more.assignees && sel("assignee", "Assignee", more.assignees)}

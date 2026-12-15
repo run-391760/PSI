@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { listeningCards } from "@/lib/cx/inbox/streams";
 import { BrandSwitcher } from "@/components/cx/brand-switcher";
 import { InboxClient } from "@/components/cx/inbox/inbox-client";
 import { NoBrand } from "@/components/cx/inbox/ui";
@@ -46,6 +47,10 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     // Legacy profile-group links (?group=<id>) still work; the Topic / Profile picker writes ?scope=.
     group: s("group"), media: s("media"), post: s("post"), scope: s("scope"), lang: s("lang"), attach: s("attach"), cls: s("cls"),
   };
+  // Type: everything (the All view's default: tickets, non-actionable tickets and listening mentions), actionable
+  // tickets only (other views' default), non-actionable (ignored / spam) tickets, or listening mentions only.
+  const TYPES = ["all", "actionable", "nonactionable", "listening"] as const;
+  const type = (TYPES as readonly string[]).includes(s("type") ?? "") ? (s("type") as (typeof TYPES)[number]) : view === "all" ? "all" : "actionable";
   const channels = await listChannels(brand.id);
   await ensureInboxJobs(brand.id, user.id, channels.some((c) => c.kind === "email" && c.status !== "paused")).catch(() => {});
   await fireDueReminders(brand.id).catch(() => 0);
@@ -54,9 +59,12 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     import("@/lib/cx/inbox/linkedin-people").then((p) => p.fixLinkedInBacklog(brand.id, 100)).catch(() => 0)]);
   const [defs, tree] = await Promise.all([getFieldDefs(brand.id).catch(() => []), getClassificationTree(brand.id).catch(() => [])]);
   const fieldDefs = defs.filter((d) => d.scope === "ticket");
-  const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group };
+  const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group, actionable: type === "actionable" || type === "nonactionable" ? type : undefined };
+  const listening = type === "all" || type === "listening"
+    ? await listeningCards(brand.id, { from: filters.from ?? null, to: filters.to ?? null, q: filters.q ?? null, sentiment: filters.sentiment ?? null, topic: filters.topic ?? null }).catch(() => [])
+    : [];
   const [tickets, counts, stats, agents, teams, tags, canned, policies, prefs, settings, signature, usedSeverities, suggestions, mailCh, topics] = await Promise.all([
-    listTickets(brand.id, user.id, listFilters, 300, { fieldKeys: fieldDefs.map((d) => d.key) }),
+    type === "listening" ? Promise.resolve([]) : listTickets(brand.id, user.id, listFilters, 300, { fieldKeys: fieldDefs.map((d) => d.key) }),
     viewCounts(brand.id, user.id, listFilters),
     inboxStats(brand.id),
     listAgents(brand.id),
@@ -132,7 +140,9 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
         act={s("act") ?? null}
         scopeOptions={sd.scope}
         agentStates={sd.ctx.agentStates}
-        more={{ sentiment: true, status: SETTABLE_STATUSES.map((x) => [x.id, x.label] as [string, string]), assignees: sd.options.assignees, priority: true, tags: sd.options.tags, languages: sd.options.languages, attach: true, classifications: sd.options.classifications }}
+        listening={listening}
+        type={type}
+        more={{ types: [["all", "All (tickets + listening)"], ["actionable", "Actionable tickets"], ["nonactionable", "Non-actionable (ignored / spam)"], ["listening", "Listening mentions"]], sentiment: true, status: SETTABLE_STATUSES.map((x) => [x.id, x.label] as [string, string]), assignees: sd.options.assignees, priority: true, tags: sd.options.tags, languages: sd.options.languages, attach: true, classifications: sd.options.classifications }}
       />
     </Page>
   );

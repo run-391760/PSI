@@ -93,6 +93,8 @@ export type TicketFilters = {
   lang?: string; attach?: string; cls?: string;
   /** "1": only tickets an admin has reviewed. */
   reviewed?: string;
+  /** Type: "actionable" leaves out non-actionable (ignored / spam) tickets, "nonactionable" keeps only them. */
+  actionable?: "actionable" | "nonactionable";
   /** WP-K1 Topic / Profile scope (`?scope=`, see ops/scope-model); `resolvedScope` skips re-resolving it. */
   scope?: string; resolvedScope?: ResolvedScope;
 };
@@ -187,6 +189,9 @@ async function ticketWhere(projectId: string, userId: string, f: TicketFilters, 
   if (f.post) where.push(`EXISTS (SELECT 1 FROM cx_ops_ticket_posts tp WHERE tp.ticket_id=t.id AND tp.post_key=${p(f.post)})`);
   if (f.lang && /^[a-z]{2,3}$/.test(f.lang)) where.push(`t.language=${p(f.lang)}`);
   if (f.reviewed === "1") where.push("EXISTS (SELECT 1 FROM cx_ticket_reviews rv WHERE rv.ticket_id=t.id)");
+  // Non-actionable: tickets marked ignored / spam (stored as closed with the "ignored" CRM status).
+  if (f.actionable === "nonactionable") where.push("(tm.crm_status='ignored' AND t.status='closed')");
+  else if (f.actionable === "actionable") where.push("NOT (COALESCE(tm.crm_status,'')='ignored' AND t.status='closed')");
   if (f.attach === "1") where.push("EXISTS (SELECT 1 FROM cx_messages ma WHERE ma.ticket_id=t.id AND ma.attachments <> '[]'::jsonb)");
   if (f.cls) where.push(`EXISTS (SELECT 1 FROM cx_admin_ticket_fields tf WHERE tf.ticket_id=t.id AND tf.classification_ids ? ${p(f.cls)})`);
   const SENT = "EXISTS (SELECT 1 FROM cx_inbox_emails e WHERE e.ticket_id=t.id AND e.status='sent')";

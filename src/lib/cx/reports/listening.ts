@@ -87,3 +87,53 @@ export async function sentimentView(ctx: ReportCtx, sp: SP) {
     emotions: emotionCounts(rows),
   };
 }
+
+/**
+ * Emotion Analysis: conversations (listening mentions and tickets) bifurcated by the AI-read emotion (joy, pride,
+ * gratitude… concern, frustration, anger…), with sarcasm and humor. Only conversations the AI has read carry
+ * an emotion; the rest are counted as "not read yet".
+ */
+export async function emotionView(ctx: ReportCtx, sp: SP) {
+  const { range, interval } = ctx.filters;
+  const prev = previousRange(range);
+  const span: Range = { from: prev.from, to: range.to };
+  const { raw, rows: all } = await base(ctx, span);
+  const inR = (r: RRow, x: Range) => r.at.slice(0, 10) >= x.from && r.at.slice(0, 10) <= x.to;
+  const rows = all.filter((r) => inR(r, range));
+  const prevRows = all.filter((r) => inR(r, prev));
+  const entities = visibleEntities(ctx, rows);
+  const scored = rows.filter((r) => r.emotion);
+  const cur = emotionCounts(rows), before = emotionCounts(prevRows);
+  const beforeBy = new Map(before.emotions.map((e) => [e.emotion, e.count]));
+  // Emotions present this period, most frequent first (the charts' series).
+  const keys = cur.emotions.map((e) => e.emotion);
+  const sel = (k: string) => pickEntity(one(sp[k]), entities);
+  const ot = sel("ot"), tp = sel("tp");
+  // Top posts default to the most frequent emotion other than neutral (the one worth reading).
+  const top = one(sp.em) && keys.includes(one(sp.em)) ? one(sp.em) : keys.find((k) => k !== "neutral") ?? keys[0] ?? "";
+  const name = (id: string) => (id ? entities.find((e) => e.id === id)!.name : ctx.scope.label);
+  const byEntity = entities.map((e) => {
+    const er = scored.filter((r) => r.entities.includes(e.id));
+    return { key: e.id, name: e.name, total: er.length, ...Object.fromEntries(keys.map((k) => [k, er.filter((r) => r.emotion === k).length])) } as { key: string; name: string; total: number } & Record<string, number>;
+  });
+  const mediaTypes = [...new Set(scored.map((r) => r.mediaType))];
+  const byMedia = mediaTypes.map((m) => {
+    const mr = scored.filter((r) => r.mediaType === m);
+    return { key: m, total: mr.length, ...Object.fromEntries(keys.map((k) => [k, mr.filter((r) => r.emotion === k).length])) } as { key: string; total: number } & Record<string, number>;
+  }).sort((a, b) => b.total - a.total).slice(0, 10);
+  const postsOf = (e: string, entity: string) => of(scored, entity).filter((r) => r.emotion === e)
+    .sort((a, b) => Math.abs(b.score ?? 0) - Math.abs(a.score ?? 0) || (b.engagement ?? -1) - (a.engagement ?? -1) || b.at.localeCompare(a.at)).slice(0, 25).map(post);
+  return {
+    empty: rows.length === 0,
+    mediaOptions: mediaOptions(raw, range),
+    entities,
+    keys,
+    totals: { conversations: rows.length, scored: cur.scored, unscored: cur.unscored, sarcasm: cur.sarcasm, humor: cur.humor, sarcasmBefore: before.sarcasm, humorBefore: before.humor },
+    emotions: cur.emotions.map((e) => ({ ...e, change: pctChange(e.count, beforeBy.get(e.emotion) ?? 0) })),
+    overTime: { entity: ot, name: name(ot), data: timeSeries(of(scored, ot), range, interval, (r) => [r.emotion!], keys) },
+    byEntity,
+    byMedia,
+    top: { entity: tp, emotion: top, posts: top ? postsOf(top, tp) : [] },
+    sarcastic: scored.filter((r) => r.sarcasm).sort((a, b) => (b.engagement ?? -1) - (a.engagement ?? -1) || b.at.localeCompare(a.at)).slice(0, 15).map(post),
+  };
+}

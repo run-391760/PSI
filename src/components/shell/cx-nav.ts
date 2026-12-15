@@ -278,6 +278,7 @@ export const CX_REPORTS_PANEL: SectionPanelData = {
       items: [
         { href: "/cx/reports/share-of-voice", label: "Share of Voice" },
         { href: "/cx/reports/sentiment", label: "Sentiment Analysis" },
+        { href: "/cx/reports/emotions", label: "Emotion Analysis" },
         { href: "/cx/reports/media-type", label: "Media Type Analysis" },
         { href: "/cx/reports/twitter", label: "Twitter Report" },
         { href: "/cx/reports/instagram", label: "Instagram Report" },

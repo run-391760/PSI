@@ -29,7 +29,7 @@ import { StreamCard } from "./stream-card";
 import { StreamProvider, type AgentState } from "./stream-ui";
 import type { ScopeOptions } from "@/lib/cx/ops/scope-model";
 import { MEDIA_TYPES } from "@/lib/cx/ops/model";
-import { profilePatch, sameStatusList, selectedProfileKey, statusBuckets, ticketCard, ticketHref, TICKET_SORT_OPTIONS, toggleListValue } from "@/lib/cx/inbox/stream";
+import { type CardItem, profilePatch, sameStatusList, selectedProfileKey, statusBuckets, ticketCard, ticketHref, TICKET_SORT_OPTIONS, toggleListValue } from "@/lib/cx/inbox/stream";
 import { playAlert, PrefsProvider, useNewItems, usePrefs } from "./prefs";
 import { SettingsDialog } from "./ticket-dialogs";
 import { Ago, SlaChip } from "./time";
@@ -84,6 +84,10 @@ export type InboxProps = {
   scopeOptions: ScopeOptions;
   agentStates: AgentState[];
   more: MoreConfig;
+  /** Listening mentions that never became tickets (All view / Type → Listening), newest first. */
+  listening?: CardItem[];
+  /** Inbox Type in effect: all, actionable, nonactionable, listening. */
+  type?: string;
 };
 
 export function InboxClient(props: InboxProps) {
@@ -96,6 +100,14 @@ export function InboxClient(props: InboxProps) {
 
 function InboxInner(props: InboxProps) {
   const { brand, filters, tickets, counts, stats, selected } = props;
+  const listening = props.listening ?? [];
+  // Cards view: tickets and listening mentions together, in the chosen time order.
+  const mixedCards = useMemo(() => {
+    const all = [...tickets.map((t) => ticketCard(t)), ...listening];
+    if (!listening.length) return all;
+    const dir = filters.sort === "oldest" ? 1 : -1;
+    return all.sort((a, b) => dir * (a.at ?? "").localeCompare(b.at ?? ""));
+  }, [tickets, listening, filters.sort]);
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
@@ -317,7 +329,7 @@ function InboxInner(props: InboxProps) {
   const listToolbar = (
     <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[12px] text-text-3">
       {superAdmin && <Checkbox checked={tickets.length > 0 && checked.size === tickets.length} onChange={(e) => setChecked(e.target.checked ? new Set(tickets.map((t) => t.id)) : new Set())} aria-label="Select all" title="Select all (Super Admin)" />}
-      <span className="flex-1">{tickets.length} ticket{tickets.length === 1 ? "" : "s"}{tickets.length >= 300 ? " (first 300)" : ""}</span>
+      <span className="flex-1">{tickets.length} ticket{tickets.length === 1 ? "" : "s"}{tickets.length >= 300 ? " (first 300)" : ""}{listening.length ? ` + ${listening.length} listening` : ""}</span>
       <Segmented value={prefs.layout} onChange={(v) => setPrefs({ layout: v })} options={[{ value: "ticket", label: "List" }, { value: "chat", label: "Chat" }]} />
       <button type="button" onClick={() => setView("cards")} className="inline-flex h-6 items-center rounded px-1.5 text-[12px] text-link hover:bg-surface-3" title="Ticket view (Konnect cards)">Cards</button>
       <Menu align="right" trigger={() => <span className="inline-flex h-6 items-center rounded px-1 hover:bg-surface-3" title="Export"><Download className="h-3.5 w-3.5" /></span>}>
@@ -355,10 +367,10 @@ function InboxInner(props: InboxProps) {
             <section aria-label="Tickets">
               {cardHeader}
               {error && <Callout tone="critical" className="mb-2">{error}</Callout>}
-              {tickets.length === 0 ? <div className="rounded-md border border-border bg-surface">{empty}</div> : (
+              {tickets.length === 0 && !listening.length ? <div className="rounded-md border border-border bg-surface">{empty}</div> : (
                 <StreamProvider value={streamCtx}>
                   <ul className="space-y-3">
-                    {tickets.map((t) => <StreamCard key={t.id} c={ticketCard(t)} variant="ticket" />)}
+                    {mixedCards.map((c) => <StreamCard key={c.key} c={c} variant={c.kind === "mention" ? "message" : "ticket"} />)}
                   </ul>
                   {tickets.length >= 300 && <p className="mt-3 text-center text-[12.5px] text-text-3">Showing the first 300 tickets. Narrow the date range or filters to see others.</p>}
                 </StreamProvider>
@@ -372,7 +384,7 @@ function InboxInner(props: InboxProps) {
                 {bulkBar}
                 {error && <Callout tone="critical" className="m-2">{error}</Callout>}
                 <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
-                  {tickets.length === 0 ? empty : (
+                  {tickets.length === 0 && !listening.length ? empty : (
                     <>
                       {listToolbar}
                       <ul>
@@ -381,6 +393,25 @@ function InboxInner(props: InboxProps) {
                           return prefs.layout === "chat" ? <ChatItem key={t.id} {...p} /> : <TicketItem key={t.id} {...p} />;
                         })}
                       </ul>
+                      {listening.length > 0 && (
+                        <div className="border-t border-border">
+                          <div className="bg-surface-2 px-3 py-1.5 text-[11px] font-semibold tracking-[0.1em] text-text-3 uppercase">Listening · {listening.length} not ticketed</div>
+                          <ul className="divide-y divide-border">
+                            {listening.map((m) => (
+                              <li key={m.key}>
+                                <a href={m.url ?? `/cx/listening?brand=${brand.id}&q=${encodeURIComponent(m.author)}`} target={m.url ? "_blank" : undefined} rel="noreferrer noopener" className="flex items-start gap-2 px-3 py-2 hover:bg-surface-2">
+                                  <ChannelIcon kind={m.network} className="mt-0.5 h-4 w-4 shrink-0 text-text-3" />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex items-center gap-1.5"><span className="truncate text-[13px] font-medium text-text">{m.author}</span>{m.sentiment && <span className="text-[11px] text-text-3">· {m.sentiment}</span>}</span>
+                                    <span className="line-clamp-2 text-[12.5px] text-text-2">{m.body}</span>
+                                    <span className="text-[11.5px] text-text-3">{m.profile ?? "Listening"}{m.at ? ` · ${new Date(m.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}</span>
+                                  </span>
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
