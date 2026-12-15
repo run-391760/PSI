@@ -10,7 +10,7 @@ import { ClustersClient, type PickItem } from "./clusters-client";
 export const metadata: Metadata = { title: "Clusters" };
 
 export default async function ClustersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { el, ctx } = await settingsPage(await searchParams, { title: "Clusters", path: "/cx/settings/clusters", perm: null });
+  const { el, ctx } = await settingsPage(await searchParams, { title: "Clusters", path: "/cx/settings/clusters", perm: null, agentEdit: true });
   if (!ctx) return el;
   const id = ctx.brand.id;
   const [groups, channels, topics, used] = await Promise.all([
@@ -25,7 +25,7 @@ export default async function ClustersPage({ searchParams }: { searchParams: Pro
     ...topics.map((t) => ({ id: t.id, name: t.name, network: "topic", type: "topic" as const })),
     ...sources.map((s) => ({ id: `source:${s}`, name: `${sourceLabel(s)} (all mentions)`, network: s, type: "source" as const })),
   ];
-  const canEdit = ctx.canEdit && ctx.perms.includes("page:settings.channels");
+  const canEdit = ctx.canEdit;
   return (
     <Page>
       <SettingsHeader title="Clusters" ctx={ctx} description="Named groups of profiles and topics, for example “Overall” or one per campus. Pick a cluster in Tickets, All Messages and Reports to scope every list, counter and chart to it."

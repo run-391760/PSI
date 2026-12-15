@@ -17,7 +17,8 @@ type SP = Record<string, string | string[] | undefined>;
  * Loader for the WP-K3 settings pages: brand context, the brand's IP allowlist and (optionally) a page
  * permission. Returns the element to render instead (no brand / blocked / no access) or the context.
  */
-export async function settingsPage(sp: SP, opts: { title: string; path: string; perm?: PagePerm | null }) {
+/** agentEdit: agents may edit this page too (Topics, Clusters); elsewhere they only view. */
+export async function settingsPage(sp: SP, opts: { title: string; path: string; perm?: PagePerm | null; agentEdit?: boolean }) {
   const user = await requirePageUser();
   const { brand, switcher } = await cxContext(user.id, sp);
   const crumbs = [{ label: "CX", href: brand ? `/cx?brand=${brand.id}` : "/cx" }, { label: "Settings", href: brand ? `/cx/settings?brand=${brand.id}` : "/cx/settings" }, { label: opts.title }];
@@ -34,8 +35,10 @@ export async function settingsPage(sp: SP, opts: { title: string; path: string; 
       ctx: null,
     };
   const { perms, base } = await permissionsFor(brand.id, user.id);
-  // CX Settings is for this brand's Super Admin (owner) and Admins only, whatever a custom role grants.
-  if ((brand.role !== "owner" && brand.role !== "admin") || (opts.perm && !perms.includes(opts.perm)))
+  // Everyone in the brand can view Settings. Agents and viewers can't change it, except Topics and Clusters for
+  // agents; supervisors and admins change what their role permits. Admin-only pages stay closed to the rest.
+  const lead = brand.role === "owner" || brand.role === "admin" || brand.role === "supervisor";
+  if (opts.perm && !perms.includes(opts.perm) && lead)
     return {
       el: (
         <Page>
@@ -45,7 +48,9 @@ export async function settingsPage(sp: SP, opts: { title: string; path: string; 
       ),
       ctx: null,
     };
-  return { el: null, ctx: { user, brand, switcher, crumbs, perms, base, canEdit: !opts.perm || perms.includes(opts.perm) } };
+  const permitted = !opts.perm || perms.includes(opts.perm);
+  const canEdit = brand.role !== "viewer" && (lead ? permitted : !!opts.agentEdit);
+  return { el: null, ctx: { user, brand, switcher, crumbs, perms, base, canEdit } };
 }
 
 /** Konnect-style page title row: title (+ brand), actions on the right, brand switcher. */

@@ -7,7 +7,7 @@ import { TopicsTable } from "./topics-table";
 export const metadata: Metadata = { title: "Topics" };
 
 export default async function SettingsTopicsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { el, ctx } = await settingsPage(await searchParams, { title: "Topics", path: "/cx/settings/topics", perm: "page:listening" });
+  const { el, ctx } = await settingsPage(await searchParams, { title: "Topics", path: "/cx/settings/topics", perm: "page:listening", agentEdit: true });
   if (!ctx) return el;
   const topics = await listTopics(ctx.brand.id);
   return (

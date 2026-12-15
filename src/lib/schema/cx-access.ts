@@ -25,6 +25,9 @@ ALTER TABLE cx_contacts ADD COLUMN IF NOT EXISTS avatar_at timestamptz;
 -- Last real activity (clicks, typing, scrolling) of a session: idle sessions are refused (SESSION_IDLE_MINUTES).
 -- Tabs a member may open (null = every tab), chosen when the user is added or their role changes.
 ALTER TABLE cx_members ADD COLUMN IF NOT EXISTS tabs jsonb;
+-- Left-menu pages a member may open (null = every page of their tabs).
+ALTER TABLE cx_members ADD COLUMN IF NOT EXISTS items jsonb;
+ALTER TABLE cx_settings_invites ADD COLUMN IF NOT EXISTS items jsonb;
 ALTER TABLE cx_settings_invites ADD COLUMN IF NOT EXISTS tabs jsonb;
 ALTER TABLE cx_settings_invites ADD COLUMN IF NOT EXISTS seo boolean NOT NULL DEFAULT false;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_active_at timestamptz NOT NULL DEFAULT now();

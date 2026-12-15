@@ -60,7 +60,7 @@ export function CxHeader({ user, unread, onMenu, logoutAction }: { user: { name:
           <AlertsBell unread={unread} href={keepParams("/cx/notifications", params)} label="Notifications" />
           <LiveNotices />
           <PresenceHeartbeat />
-          <AccountMenu user={user} logoutAction={logoutAction} extra={<><AgentStatusSection brand={params.get("brand")} />{access.cxAdmin && <MenuItem href={keepParams("/cx/settings", params)} icon={<Settings className="h-4 w-4 text-text-3" />}>CX settings</MenuItem>}{access.seo && <MenuItem href="/dashboard" icon={<ChartNoAxesCombined className="h-4 w-4 text-text-3" />}>SEO workspace</MenuItem>}</>} />
+          <AccountMenu user={user} logoutAction={logoutAction} extra={<><AgentStatusSection brand={params.get("brand")} />{<MenuItem href={keepParams("/cx/settings", params)} icon={<Settings className="h-4 w-4 text-text-3" />}>CX settings</MenuItem>}{access.seo && <MenuItem href="/dashboard" icon={<ChartNoAxesCombined className="h-4 w-4 text-text-3" />}>SEO workspace</MenuItem>}</>} />
         </div>
       </div>
       <div className="cx-mobile-tabs flex items-center gap-2 border-t border-border px-3 pb-2 pt-1.5 lg:hidden">

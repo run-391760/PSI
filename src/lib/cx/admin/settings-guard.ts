@@ -20,8 +20,9 @@ export async function settingsAction<T>(
 ): Promise<ActionResult<T>> {
   try {
     const { user, project } = await brandUser(brand);
-    // Settings changes: this brand's Super Admin (owner) and Admins only (listening topics opt out).
-    if (!opts.anyRole && project.role !== "owner" && project.role !== "admin") throw new AppError("Only the Super Admin or an Admin can change settings.", 403);
+    // Settings changes: not for agents and viewers (they view only), except actions open to every role (topics,
+    // clusters); supervisors and admins then need the page permission.
+    if (!opts.anyRole && (project.role === "agent" || project.role === "viewer")) throw new AppError("Agents can view settings but not change them. Ask an Admin.", 403);
     if (perm) await requirePermission(brand, user.id, perm, "change these settings");
     await assertIpAllowed(brand, user.id);
     const data = await fn(user, project);

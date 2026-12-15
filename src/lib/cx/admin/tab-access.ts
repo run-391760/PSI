@@ -32,3 +32,40 @@ export function allowedCxTabs(memberships: { role: string; tabs: unknown }[], ow
   }
   return [...out];
 }
+
+/** Keep only known page hrefs; none or every page means "every page of the allowed tabs" (null). Pure. */
+export function cleanItems(v: unknown, known: string[]): string[] | null {
+  if (!Array.isArray(v)) return null;
+  const set = new Set(known);
+  const items = [...new Set(v.map(String).filter((h) => set.has(h)))];
+  return items.length === 0 || items.length === set.size ? null : items;
+}
+
+/** Pages the user may open over all memberships; null = every page of their tabs. Pure. */
+export function allowedCxItems(memberships: { role: string; items: unknown }[], ownsABrand: boolean): string[] | null {
+  if (ownsABrand || !memberships.length) return null;
+  const out = new Set<string>();
+  for (const m of memberships) {
+    if (m.role === "admin" || !Array.isArray(m.items) || !m.items.length) return null;
+    (m.items as unknown[]).forEach((x) => out.add(String(x)));
+  }
+  return [...out];
+}
+
+type NavLike = { href: string; match?: string[]; exact?: boolean };
+const pathOf = (href: string) => href.split("?")[0]!;
+/**
+ * Whether a path is open to a user limited to `allowed` page hrefs: the sidebar pages the path belongs to (longest
+ * matching prefix) must include an allowed one. Paths that aren't a sidebar page (a ticket, a dashboard) are open.
+ * Pure.
+ */
+export function pathAllowedFor(pathname: string, allowed: string[], items: NavLike[]): boolean {
+  const scored = items.flatMap((i) => {
+    const prefixes = [pathOf(i.href), ...(i.match ?? [])].filter((p, k) => p === pathname || (!(k === 0 && i.exact) && pathname.startsWith(`${p}/`)));
+    return prefixes.length ? [{ i, len: Math.max(...prefixes.map((p) => p.length)) }] : [];
+  });
+  if (!scored.length) return true;
+  const best = Math.max(...scored.map((s) => s.len));
+  const ok = new Set(allowed.map(pathOf));
+  return scored.filter((s) => s.len === best).some((s) => ok.has(pathOf(s.i.href)));
+}

@@ -31,7 +31,9 @@ export async function adminPage(sp: SP, opts: { title: string; path: string; per
       ctx: null,
     };
   const { perms } = await permissionsFor(brand.id, user.id);
-  if (!perms.includes(opts.perm))
+  // Agents and viewers may look at every settings page (changes are refused); supervisors follow their permissions.
+  const viewOnly = brand.role === "agent" || brand.role === "viewer";
+  if (!perms.includes(opts.perm) && !viewOnly)
     return {
       el: (
         <Page>
@@ -42,7 +44,7 @@ export async function adminPage(sp: SP, opts: { title: string; path: string; per
       ctx: null,
     };
   const tab = typeof sp.tab === "string" ? sp.tab : undefined;
-  return { el: null, ctx: { user, brand, switcher, crumbs, perms, tab } };
+  return { el: null, ctx: { user, brand, switcher, crumbs, perms, tab, readOnly: viewOnly || !perms.includes(opts.perm) } };
 }
 
 export function AdminHeader({ title, brand, switcher, crumbs, description, meta, actions }: { title: string; brand: { id: string; name: string }; switcher: { id: string; name: string; domain: string }[]; crumbs: { label: string }[]; description: ReactNode; meta?: ReactNode; actions?: ReactNode }) {

@@ -9,7 +9,9 @@ import { parseCsv } from "./pure/fields";
 import { parseUserImport } from "./pure/permissions";
 import { listRoles } from "./roles";
 import { iso } from "./util";
-import { cleanTabs } from "./tab-access";
+import { cleanItems, cleanTabs } from "./tab-access";
+import { CX_ALL_PAGES } from "@/components/shell/cx-nav";
+const PAGE_HREFS = [...new Set(CX_ALL_PAGES.map((p) => p.href))];
 
 /**
  * Settings → Users (WP-K3): brand members, pending email invites (for people without an account yet),
@@ -34,6 +36,8 @@ export type UserRow = {
   expiresAt: string | null;
   /** CX tabs this member may open; null = every tab. */
   tabs?: string[] | null;
+  /** Left-menu pages this member may open; null = every page of their tabs. */
+  items?: string[] | null;
 };
 
 const ROLE_SET = new Set(["admin", "supervisor", "agent", "viewer"]);
@@ -47,7 +51,7 @@ export async function listUsers(projectId: string): Promise<UserRow[]> {
   const [members, roles, creators, invites] = await Promise.all([
     listMembers(projectId),
     query<{ user_id: string; role_id: string; name: string }>("SELECT mr.user_id, mr.role_id, r.name FROM cx_admin_member_roles mr JOIN cx_admin_roles r ON r.id=mr.role_id WHERE mr.project_id=$1", [projectId]),
-    query<{ user_id: string; by: string | null; tabs: string[] | null }>("SELECT m.user_id, COALESCE(NULLIF(u.name,''),u.email) AS by, m.tabs FROM cx_members m LEFT JOIN users u ON u.id=m.invited_by WHERE m.project_id=$1", [projectId]),
+    query<{ user_id: string; by: string | null; tabs: string[] | null; items: string[] | null }>("SELECT m.user_id, COALESCE(NULLIF(u.name,''),u.email) AS by, m.tabs, m.items FROM cx_members m LEFT JOIN users u ON u.id=m.invited_by WHERE m.project_id=$1", [projectId]),
     query<{ id: string; email: string; role: string; custom_role_id: string | null; created_at: string; expires_at: string; by: string | null }>(
       "SELECT i.id,i.email,i.role,i.custom_role_id,i.created_at,i.expires_at,COALESCE(NULLIF(u.name,''),u.email) AS by FROM cx_settings_invites i LEFT JOIN users u ON u.id=i.invited_by WHERE i.project_id=$1 AND i.accepted_at IS NULL ORDER BY i.created_at",
       [projectId],
@@ -66,6 +70,7 @@ export async function listUsers(projectId: string): Promise<UserRow[]> {
       customRole: cr?.name ?? null,
       customRoleId: cr?.role_id ?? null,
       tabs: m.owner ? null : cleanTabs(creators.find((c) => c.user_id === m.user_id)?.tabs),
+      items: m.owner ? null : cleanItems(creators.find((c) => c.user_id === m.user_id)?.items, PAGE_HREFS),
       team: m.team_name,
       verified: true,
       createdBy: m.owner ? null : creators.find((c) => c.user_id === m.user_id)?.by ?? null,
@@ -104,7 +109,7 @@ async function setCustomRole(projectId: string, userId: string, customRoleId: st
 }
 
 /** tabs: CX tabs the user may open (null = all); seo: also give SEO workspace access (SEO managers only). */
-export type InviteInput = { email: string; role: Role; customRoleId?: string | null; teamId?: string | null; tabs?: string[] | null; seo?: boolean };
+export type InviteInput = { email: string; role: Role; customRoleId?: string | null; teamId?: string | null; tabs?: string[] | null; items?: string[] | null; seo?: boolean };
 
 /**
  * ADD NEW USER: people with an account are added right away; others get a pending invite whose link
@@ -128,8 +133,8 @@ export async function inviteUser(projectId: string, actor: { id: string; name: s
   await query("DELETE FROM cx_settings_invites WHERE project_id=$1 AND lower(email)=$2 AND accepted_at IS NULL", [projectId, email]);
   checkTabs(input.tabs);
   const canSeo = input.seo ? await canGrantSeo(actor.id) : false;
-  await query("INSERT INTO cx_settings_invites(id,project_id,email,role,custom_role_id,team_id,token_hash,invited_by,tabs,seo) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)", [
-    randomUUID(), projectId, email, input.role, input.customRoleId || null, input.teamId || null, tokenHash(token), actor.id, JSON.stringify(cleanTabs(input.tabs)), canSeo,
+  await query("INSERT INTO cx_settings_invites(id,project_id,email,role,custom_role_id,team_id,token_hash,invited_by,tabs,seo,items) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::jsonb)", [
+    randomUUID(), projectId, email, input.role, input.customRoleId || null, input.teamId || null, tokenHash(token), actor.id, JSON.stringify(cleanTabs(input.tabs)), canSeo, JSON.stringify(cleanItems(input.items, PAGE_HREFS)),
   ]);
   const link = `${origin}/cx/settings/users/accept?token=${token}`;
   const mail = await sendAdminEmail(projectId, {
@@ -144,8 +149,8 @@ export async function inviteUser(projectId: string, actor: { id: string; name: s
 /** Accept an invite as the signed-in user (the account email must match the invited address). */
 export async function acceptInvite(token: string, user: { id: string; email: string }) {
   if (!/^[\w-]{20,64}$/.test(token)) throw new AppError("This invite link is not valid.", 404);
-  const [i] = await query<{ id: string; project_id: string; email: string; role: Role; custom_role_id: string | null; team_id: string | null; invited_by: string | null; expires_at: string; accepted_at: string | null; tabs: string[] | null; seo: boolean }>(
-    "SELECT id,project_id,email,role,custom_role_id,team_id,invited_by,expires_at,accepted_at,tabs,seo FROM cx_settings_invites WHERE token_hash=$1",
+  const [i] = await query<{ id: string; project_id: string; email: string; role: Role; custom_role_id: string | null; team_id: string | null; invited_by: string | null; expires_at: string; accepted_at: string | null; tabs: string[] | null; seo: boolean; items: string[] | null }>(
+    "SELECT id,project_id,email,role,custom_role_id,team_id,invited_by,expires_at,accepted_at,tabs,seo,items FROM cx_settings_invites WHERE token_hash=$1",
     [tokenHash(token)],
   );
   if (!i) throw new AppError("This invite link is not valid or was revoked.", 404);
@@ -158,7 +163,7 @@ export async function acceptInvite(token: string, user: { id: string; email: str
     [randomUUID(), i.project_id, user.id, ROLE_SET.has(i.role) ? i.role : "agent", team?.id ?? null, i.invited_by],
   );
   if (i.custom_role_id) await setCustomRole(i.project_id, user.id, i.custom_role_id).catch(() => {});
-  await query("UPDATE cx_members SET tabs=$3::jsonb WHERE project_id=$1 AND user_id=$2", [i.project_id, user.id, JSON.stringify(cleanTabs(i.tabs))]);
+  await query("UPDATE cx_members SET tabs=$3::jsonb, items=$4::jsonb WHERE project_id=$1 AND user_id=$2", [i.project_id, user.id, JSON.stringify(cleanTabs(i.tabs)), JSON.stringify(cleanItems(i.items, PAGE_HREFS))]);
   if (i.seo) await grantSeo(user.id, i.invited_by);
   await query("UPDATE cx_settings_invites SET accepted_at=now(), accepted_by=$2 WHERE id=$1", [i.id, user.id]);
   await audit(i.project_id, { id: user.id, name: user.email }, "member.accept", user.email);
@@ -205,7 +210,7 @@ export async function addExistingUsers(projectId: string, actor: { id: string; n
   return ids.length;
 }
 
-export async function changeUserRole(projectId: string, actor: { id: string; name: string }, userId: string, role: Role, customRoleId: string | null, access?: { tabs?: string[] | null; seo?: boolean }) {
+export async function changeUserRole(projectId: string, actor: { id: string; name: string }, userId: string, role: Role, customRoleId: string | null, access?: { tabs?: string[] | null; items?: string[] | null; seo?: boolean }) {
   if (!ROLE_SET.has(role)) throw new AppError("Choose a role.");
   const [owner] = await query("SELECT 1 FROM projects WHERE id=$1 AND owner_id=$2", [projectId, userId]);
   if (owner) throw new AppError("The brand owner's role can't be changed.");
@@ -350,9 +355,9 @@ async function grantSeo(userId: string, by: string | null) {
   await query("INSERT INTO seo_members(user_id,role,tabs,added_by) VALUES($1,'member',$2::jsonb,$3) ON CONFLICT(user_id) DO NOTHING", [userId, JSON.stringify(SEO_TAB_HREFS), by]);
 }
 /** A member's CX tabs, and SEO workspace access when the actor may grant it. */
-async function setAccess(projectId: string, actor: { id: string }, userId: string, input: { tabs?: string[] | null; seo?: boolean }) {
+async function setAccess(projectId: string, actor: { id: string }, userId: string, input: { tabs?: string[] | null; items?: string[] | null; seo?: boolean }) {
   checkTabs(input.tabs);
-  await query("UPDATE cx_members SET tabs=$3::jsonb WHERE project_id=$1 AND user_id=$2", [projectId, userId, JSON.stringify(cleanTabs(input.tabs))]);
+  await query("UPDATE cx_members SET tabs=$3::jsonb, items=$4::jsonb WHERE project_id=$1 AND user_id=$2", [projectId, userId, JSON.stringify(cleanTabs(input.tabs)), JSON.stringify(cleanItems(input.items, PAGE_HREFS))]);
   if (input.seo === undefined || !(await canGrantSeo(actor.id))) return;
   if (input.seo) await grantSeo(userId, actor.id);
   else await query("DELETE FROM seo_members WHERE user_id=$1 AND role='member'", [userId]);

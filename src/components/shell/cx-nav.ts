@@ -417,3 +417,11 @@ export const CX_SEARCH: { href: string; label: string; description: string; grou
   ...CX_SETTINGS_PANEL.groups.flatMap((g) => g.items.map((i) => ({ href: i.href, label: i.label, description: "Settings", group: "Settings" }))),
   ...CX_SETTINGS.flatMap((s) => s.items.filter((i) => !i.pending).map((i) => ({ href: i.href, label: i.label, description: i.description, group: "Settings" }))),
 ].filter((v, i, a) => a.findIndex((x) => x.href === v.href) === i);
+
+/** The sidebar pages of a top tab (unique by href), for choosing a user's page access. */
+export function cxTabPages(tab: CxTab): { href: string; label: string; group: string }[] {
+  const seen = new Set<string>();
+  return CX_NAV.filter((g) => g.tab === tab).flatMap((g) => g.items.filter((i) => !seen.has(i.href) && seen.add(i.href) && i.href !== "/cx/activity").map((i) => ({ href: i.href, label: i.label, group: g.label })));
+}
+/** Every sidebar page (all tabs), for matching a path to its page. */
+export const CX_ALL_PAGES = CX_NAV.flatMap((g) => g.items.map((i) => ({ href: i.href, match: i.match, exact: i.exact })));

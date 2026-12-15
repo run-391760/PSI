@@ -7,12 +7,14 @@ export type CxBrand = Project & { role: CxRole };
 
 const SELECT = `SELECT p.*, COALESCE((SELECT json_agg(c.domain ORDER BY c.created_at) FROM project_competitors c
   WHERE c.project_id=p.id), '[]'::json) AS competitors FROM projects p`;
+/** The same, for brands the user was invited to: also their role (cx_members m, joined by the caller). */
+const SELECT_MEMBER = SELECT.replace(" FROM projects p", ", m.role AS role FROM projects p");
 
 /** Brands the user can open in CX: projects they own plus brands they were invited to (cx_members). */
 export async function listCxBrands(userId: string): Promise<CxBrand[]> {
   const owned = (await listProjects(userId)).map((p) => ({ ...p, role: "owner" as CxRole }));
   const member = await query<Project & { role: CxRole }>(
-    `${SELECT} JOIN cx_members m ON m.project_id=p.id WHERE m.user_id=$1 AND p.owner_id<>$1 ORDER BY p.created_at DESC`,
+    `${SELECT_MEMBER} JOIN cx_members m ON m.project_id=p.id WHERE m.user_id=$1 AND p.owner_id<>$1 ORDER BY p.created_at DESC`,
     [userId],
   );
   return [...owned, ...member];
@@ -23,7 +25,7 @@ export async function findCxBrand(userId: string, brandId: string | null | undef
   if (!brandId) return null;
   const own = await findProject(userId, brandId);
   if (own) return { ...own, role: "owner" };
-  const [row] = await query<Project & { role: CxRole }>(`${SELECT} JOIN cx_members m ON m.project_id=p.id WHERE p.id=$1 AND m.user_id=$2`, [brandId, userId]);
+  const [row] = await query<Project & { role: CxRole }>(`${SELECT_MEMBER} JOIN cx_members m ON m.project_id=p.id WHERE p.id=$1 AND m.user_id=$2`, [brandId, userId]);
   return row ?? null;
 }
 

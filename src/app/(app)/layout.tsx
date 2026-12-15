@@ -12,8 +12,8 @@ import { pathAllowed } from "@/lib/seo/access/pure";
 import { demoAllowed, providerStatus } from "@/lib/data-mode";
 import { listCxBrands } from "@/lib/cx/context";
 import { isUngatedPath } from "@/lib/seo/access/pure";
-import { allowedCxTabs } from "@/lib/cx/admin/tab-access";
-import { CX_TABS, cxTabFor } from "@/components/shell/cx-nav";
+import { allowedCxItems, allowedCxTabs, pathAllowedFor } from "@/lib/cx/admin/tab-access";
+import { CX_ALL_PAGES, CX_NAV, CX_TABS, cxTabFor } from "@/components/shell/cx-nav";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requirePageUser();
@@ -30,8 +30,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // CX Settings: Super Admin (brand owner) or Admin of at least one brand.
   const cxAdmin = brands.some((b) => b.role === "owner" || b.role === "admin");
   // CX tabs the user may open (chosen when they were added); the others redirect to the first allowed tab.
-  const memberships = await query<{ role: string; tabs: unknown }>("SELECT role, tabs FROM cx_members WHERE user_id=$1", [user.id]);
+  const memberships = await query<{ role: string; tabs: unknown; items: unknown }>("SELECT role, tabs, items FROM cx_members WHERE user_id=$1", [user.id]);
   const cxTabs = allowedCxTabs(memberships, brands.some((b) => b.role === "owner"));
+  const cxItems = allowedCxItems(memberships, brands.some((b) => b.role === "owner"));
+  if (cxItems) {
+    // Left-menu pages chosen when the user was added: other pages redirect to the first allowed one.
+    const path = (await headers()).get("x-pathname") ?? "";
+    if (path.startsWith("/cx") && !pathAllowedFor(path, cxItems, CX_ALL_PAGES)) {
+      const first = CX_NAV.flatMap((g) => g.items).find((i) => cxItems.includes(i.href) && (!cxTabs || cxTabs.includes(cxTabFor(i.href.split("?")[0]!))));
+      if (first && !pathAllowedFor(path, [first.href], CX_ALL_PAGES)) redirect(first.href);
+    }
+  }
   if (cxTabs) {
     const path = (await headers()).get("x-pathname") ?? "";
     const gated = (path === "/cx" || path.startsWith("/cx/")) && !path.startsWith("/cx/settings") && !path.startsWith("/cx/activity") && !path.startsWith("/cx/ticket");
@@ -50,7 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const allowedTools = access.tabs === "all" ? null : access.tabs;
 
   return (
-    <AppShell user={{ name: user.name, email: user.email }} unread={count} cxUnread={cx_count} logoutAction={logoutAction} available={demoAllowed() ? undefined : providerStatus()} allowedTools={allowedTools} access={{ seo: access.seo, cxAdmin, cxTabs }}>
+    <AppShell user={{ name: user.name, email: user.email }} unread={count} cxUnread={cx_count} logoutAction={logoutAction} available={demoAllowed() ? undefined : providerStatus()} allowedTools={allowedTools} access={{ seo: access.seo, cxAdmin, cxTabs, cxItems, brandRoles: brands.map((b) => [b.id, b.role] as [string, string]) }}>
       <IdleLogout action={logoutAction} />
       {children}
     </AppShell>

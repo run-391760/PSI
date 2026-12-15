@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { cxTabPages } from "@/components/shell/cx-nav";
+import { CX_TAB_OPTIONS } from "@/lib/cx/admin/tab-access";
 import Link from "next/link";
 import { Page } from "@/components/shell/page";
 import { Leaderboard } from "@/components/cx/insights/leaderboard";
@@ -39,6 +41,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         candidates={candidates}
         canEdit={ctx.canEdit}
         canGrantSeo={await canGrantSeo(ctx.user.id)}
+        tabPages={Object.fromEntries(CX_TAB_OPTIONS.map((t) => [t.id, cxTabPages(t.id)]))}
       />
       <Leaderboard rows={leaders} days={lb} href={(d) => `/cx/settings/users?brand=${id}&lb=${d}#leaderboard`} />
     </Page>

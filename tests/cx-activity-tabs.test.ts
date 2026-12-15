@@ -28,3 +28,21 @@ test("tab access: all or none ticked means every tab; owners and admins always g
   assert.deepEqual(allowedCxTabs([{ role: "agent", tabs: ["monitor"] }, { role: "agent", tabs: ["publish"] }], false), ["monitor", "publish"]);
   assert.equal(allowedCxTabs([{ role: "agent", tabs: ["monitor"] }, { role: "agent", tabs: null }], false), null);
 });
+
+test("left-menu page access: chosen pages, union over brands, and which paths they open", async () => {
+  const { allowedCxItems, cleanItems, pathAllowedFor } = await import("../src/lib/cx/admin/tab-access");
+  const known = ["/cx/inbox", "/cx/inbox/queued", "/cx/crisis", "/cx/tasks?view=mine", "/cx/tasks?view=all"];
+  assert.equal(cleanItems(known, known), null);
+  assert.equal(cleanItems([], known), null);
+  assert.deepEqual(cleanItems(["/cx/inbox", "/nope"], known), ["/cx/inbox"]);
+  assert.equal(allowedCxItems([{ role: "agent", items: ["/cx/inbox"] }], true), null);
+  assert.equal(allowedCxItems([{ role: "agent", items: ["/cx/inbox"] }, { role: "agent", items: null }], false), null);
+  assert.deepEqual(allowedCxItems([{ role: "agent", items: ["/cx/inbox"] }, { role: "agent", items: ["/cx/crisis"] }], false), ["/cx/inbox", "/cx/crisis"]);
+  const pages = [{ href: "/cx/inbox", match: ["/cx/ticket"] }, { href: "/cx/inbox/queued" }, { href: "/cx/crisis" }, { href: "/cx/tasks?view=mine" }, { href: "/cx/tasks?view=all" }];
+  assert.equal(pathAllowedFor("/cx/inbox", ["/cx/inbox"], pages), true);
+  assert.equal(pathAllowedFor("/cx/inbox/queued", ["/cx/inbox"], pages), false); // its own page wins over /cx/inbox
+  assert.equal(pathAllowedFor("/cx/ticket/123", ["/cx/inbox"], pages), true);
+  assert.equal(pathAllowedFor("/cx/crisis/playbooks", ["/cx/inbox"], pages), false);
+  assert.equal(pathAllowedFor("/cx/tasks", ["/cx/tasks?view=mine"], pages), true);
+  assert.equal(pathAllowedFor("/cx/dashboards/abc", ["/cx/inbox"], pages), true); // not a sidebar page
+});

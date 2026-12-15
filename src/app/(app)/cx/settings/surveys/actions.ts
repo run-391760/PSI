@@ -12,7 +12,9 @@ import type { z } from "zod";
 
 async function brand(projectId: string) {
   const user = await requireUser();
-  await getCxBrand(user.id, projectId);
+  const b = await getCxBrand(user.id, projectId);
+  // Agents view these settings but don't change them.
+  if (b.role === "agent" || b.role === "viewer") throw new AppError("Agents can view settings but not change them. Ask an Admin.", 403);
   return user;
 }
 async function syncSchedule(projectId: string) {

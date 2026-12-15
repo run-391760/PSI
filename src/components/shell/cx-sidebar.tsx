@@ -45,7 +45,7 @@ export function useCxSidebar() {
   const search = useSearchParams();
   const params = useMemo(() => new URLSearchParams(search.toString()), [search]);
   const { prefs } = useUiPrefs();
-  const { cxAdmin } = useShellAccess();
+  const { cxAdmin, cxItems } = useShellAccess();
   const tab: CxTab = cxTabFor(pathname);
   const brand = params.get("brand");
   const [dashboards, setDashboards] = useState<{ brand: string | null; items: { id: string; name: string }[] } | null>(null);
@@ -63,13 +63,15 @@ export function useCxSidebar() {
   const groups = useMemo<Group[]>(() => {
     const ids = new Set(CX_NAV.filter((g) => g.tab === tab).map((g) => g.id));
     const out = (applyNavPrefs(CX_NAV, prefs.nav).filter((g) => g.id === PINNED_GROUP_ID || ids.has(g.id)) as Group[])
-      // CX Settings and Tool activity are for the Super Admin and Admins only.
-      .map((g) => (cxAdmin ? g : { ...g, items: g.items.filter((i) => !i.href.startsWith("/cx/settings") && !i.href.startsWith("/cx/activity")) }))
+      // Tool activity is for the Super Admin and Admins only (Settings: everyone views, agents can't change it).
+      .map((g) => (cxAdmin ? g : { ...g, items: g.items.filter((i) => !i.href.startsWith("/cx/activity")) }))
+      // Left-menu pages chosen for the user (Settings → Users → Tab access).
+      .map((g) => (cxItems && g.id !== PINNED_GROUP_ID ? { ...g, items: g.items.filter((i) => cxItems.includes(i.href)) } : g))
       .filter((g) => g.items.length);
     if (tab === "dashboard" && dashboards?.brand === brand && dashboards.items.length)
       out.push({ id: "dashboard-saved", label: "Saved dashboards", items: dashboards.items.map((d) => ({ href: `/cx/dashboards/${d.id}`, label: d.name, icon: LayoutGrid, description: "Saved dashboard" })) });
     return out;
-  }, [tab, prefs.nav, dashboards, brand, cxAdmin]);
+  }, [tab, prefs.nav, dashboards, brand, cxAdmin, cxItems]);
 
   const active = pickActive(pathname, params, groups.flatMap((g) => g.items));
   const href = (h: string) => keepParams(h, params);
