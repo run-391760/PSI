@@ -160,6 +160,34 @@ export const coachingNoteAction = async (brand: string, ticketId: string, input:
 
 export const sendEmailAction = async (brand: string, ticketId: string, input: EmailInput) => run(brand, (u) => sendTicketEmail(brand, ticketId, u, input));
 
+export type ClassNode = { id: string; parentId: string | null; label: string; level: number; sentiment: string | null };
+/** The brand's classification tree for the Classify button (hidden ones left out). */
+export async function classificationTreeAction(brand: string): Promise<ActionResult<{ nodes: ClassNode[]; current: Record<string, string[]>; canSetUp: boolean }>> {
+  return run(brand, async (_u, role) => {
+    const { getClassificationTree } = await import("@/lib/cx/admin/fields");
+    const nodes = (await getClassificationTree(brand)).filter((n) => !n.hidden).map((n) => ({ id: n.id, parentId: n.parentId, label: n.label, level: n.level, sentiment: n.sentiment }));
+    return { nodes, current: {}, canSetUp: role === "owner" || role === "admin" };
+  }, { write: false, revalidate: false });
+}
+/** One click: a starter classification tree for a university (Super Admin / Admin; only when none exists). */
+export async function seedClassificationsAction(brand: string): Promise<ActionResult<number>> {
+  return run(brand, async (u, role) => {
+    if (role !== "owner" && role !== "admin") throw new AppError("Only the Super Admin or an Admin can set up classifications.", 403);
+    const { getClassificationTree, saveClassification } = await import("@/lib/cx/admin/fields");
+    if ((await getClassificationTree(brand)).length) throw new AppError("Classifications are already set up. Edit them in Settings → Fields.");
+    const { UNIVERSITY_CLASSIFICATIONS } = await import("@/lib/cx/admin/classification-starter");
+    let n = 0;
+    for (const top of UNIVERSITY_CLASSIFICATIONS) {
+      const id = await saveClassification(brand, { parentId: null, label: top.label, sentiment: top.sentiment ?? null, hidden: false });
+      n++;
+      for (const sub of top.children ?? []) { await saveClassification(brand, { parentId: id, label: sub.label, sentiment: sub.sentiment ?? null, hidden: false }); n++; }
+    }
+    const { track } = await import("@/lib/cx/admin/activity");
+    await track(brand, "classification.seed", `${n} classifications`, u.name);
+    return n;
+  });
+}
+
 export const classifyAction = async (brand: string, ticketId: string, input: { classificationIds?: string[]; values?: Record<string, unknown> }) =>
   run(brand, async (u) => { await classifyTicket(brand, ticketId, input, u.id); return null; });
 

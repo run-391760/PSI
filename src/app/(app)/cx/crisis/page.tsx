@@ -26,6 +26,7 @@ import { query } from "@/lib/db";
 import { ensureStarterPlaybooks, eventChecklists, eventRecovery, getExtraSettings, listPlaybooks } from "@/lib/cx/listening/crisis2";
 import type { Risk } from "@/lib/cx/listening/crisis-math";
 import { getSettings, listTopics } from "@/lib/cx/listening/data";
+import { classificationSpikes } from "@/lib/cx/listening/class-spikes";
 import { dateTimeLabel, num, pct, timeAgo } from "@/lib/format";
 import { latestJob } from "@/lib/jobs/queue";
 import { cn } from "@/lib/utils";
@@ -56,7 +57,7 @@ export default async function CrisisPage({ searchParams }: { searchParams: Promi
   // Detection runs hourly (mentions and social-channel tickets) without anyone pressing a button.
   if (brand.role !== "viewer") await Promise.all([ensureCrisisSchedules(brand.id), ensureStarterPlaybooks(brand.id)]);
   const [[{ social }]] = await Promise.all([query<{ social: number }>("SELECT count(*)::int social FROM cx_channels WHERE project_id=$1 AND kind = ANY($2)", [brand.id, CRISIS_CHANNELS])]);
-  const [settings, events, topics, job, extra] = await Promise.all([getSettings(brand.id), listEvents(brand.id), listTopics(brand.id), latestJob(brand.id, "cx.listening.detect"), getExtraSettings(brand.id)]);
+  const [settings, events, topics, job, extra, spikes] = await Promise.all([getSettings(brand.id), listEvents(brand.id), listTopics(brand.id), latestJob(brand.id, "cx.listening.detect"), getExtraSettings(brand.id), classificationSpikes(brand.id).catch(() => [])]);
   const running = job && ["queued", "running"].includes(job.status) ? job.id : null;
   const counts = { open: events.filter((e) => e.status === "open").length, monitoring: events.filter((e) => e.status === "monitoring").length, resolved: events.filter((e) => e.status === "resolved").length };
   const scopes = ((settings.lastDetect as { scopes?: ScopeResult[] }).scopes ?? []) as ScopeResult[];
@@ -262,6 +263,32 @@ export default async function CrisisPage({ searchParams }: { searchParams: Promi
             <Metric label="Resolved" value={num(counts.resolved)} href={`/cx/crisis?brand=${brand.id}&status=resolved#events`} />
             <Metric href={`/cx/crisis?brand=${brand.id}#signal`} label="Last detection" value={settings.lastDetectAt ? timeAgo(settings.lastDetectAt) : "n/a"} sub={`${settings.windowHours}h window · ${settings.baselineDays}d baseline`} />
           </MetricStrip>
+          <Card id="classifications">
+            <CardHeader title="Rising classifications and tags" description="Tickets in the last 24 hours against the usual for 24 hours (previous 7 days). A sudden rise in a classification such as Fees › Refund or a tag is an early sign of an issue; open it to see the tickets." />
+            {!spikes.length ? (
+              <CardBody><p className="text-[13px] text-text-3">No classified or tagged tickets in the last 24 hours. Classify tickets with the Classify button on each ticket card (classifications are set up in Settings → Fields).</p></CardBody>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="bg-surface-2 text-[11.5px] font-semibold tracking-wide text-text-3 uppercase">
+                    <tr><th className="px-4 py-2">Classification / tag</th><th className="px-3 py-2 text-right">Last 24h</th><th className="px-3 py-2 text-right">Usual</th><th className="px-3 py-2 text-right">Change</th><th className="px-3 py-2 text-right">Negative</th><th className="px-3 py-2"></th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {spikes.slice(0, 12).map((s) => (
+                      <tr key={`${s.kind}:${s.key}`}>
+                        <td className="px-4 py-2"><Link href={`/cx/inbox?brand=${brand.id}&view=all&from=all&${s.kind === "tag" ? "tag" : "cls"}=${encodeURIComponent(s.key)}`} className="font-medium text-link hover:underline">{s.label}</Link> <span className="ml-1 text-[11.5px] text-text-3">{s.kind === "tag" ? "tag" : "classification"}</span></td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">{num(s.now)}</td>
+                        <td className="px-3 py-2 text-right text-text-2 tabular-nums">{s.expected}</td>
+                        <td className={cn("px-3 py-2 text-right tabular-nums", s.spike ? "font-semibold text-critical-ink" : "text-text-2")}>{s.ratio}×</td>
+                        <td className="px-3 py-2 text-right text-text-2 tabular-nums">{num(s.negative)}</td>
+                        <td className="px-3 py-2">{s.spike && <Badge tone="critical">Spike</Badge>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_380px]">
             <div className="grid min-w-0 grid-cols-1 content-start gap-5">
               <Card id="signal" className="scroll-mt-24">

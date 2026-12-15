@@ -180,6 +180,8 @@ export type CardItem = {
   author: string; handle: string | null; network: string; at: string | null;
   /** The author's profile photo when known (tickets: the contact's). */
   avatar?: string | null;
+  /** Ticket classification path, when classified. */
+  classification?: string | null;
   /** LinkedIn member URN of a ticket's contact (for "Add their name" when LinkedIn didn't send it). */
   personUrn?: string | null;
   body: string; media: CardMedia[];
@@ -234,7 +236,7 @@ const stripThreadFooter = (b: string) => b.replace(/\n\n[^\n]{3,80}:\s+https?:\/
 
 export type TicketCardRow = {
   id: string; number: number; subject: string; status: string; priority: string; channel_kind: string; channel_id: string | null; channel_name: string | null;
-  contact_name: string | null; contact_email: string | null; contact_handle: string | null; contact_avatar?: string | null; assignee_id: string | null; assignee_name: string | null;
+  contact_name: string | null; contact_email: string | null; contact_handle: string | null; contact_avatar?: string | null; classification?: string | null; assignee_id: string | null; assignee_name: string | null;
   sentiment: string | null; last_body: string | null; last_direction: string | null; last_at: string | null; updated_at: string; messages: number;
   crm_status: string; media_type: string; first_body: string | null; first_at: string | null; post_key: string | null; post_url: string | null; post_tickets: number;
   bookmarked: boolean; tasks_open: number; parent_id: string | null; children: number;
@@ -253,6 +255,7 @@ export function ticketCard(t: TicketCardRow, extra: { queued?: CardItem["queued"
     tagged: ((t as { rich_mentions?: { name: string; urn: string }[] | null }).rich_mentions ?? []).filter((x) => x?.name),
     ...(() => { const x = t as { emotion?: string | null; sarcasm?: boolean | null; humor?: boolean | null }; return { emotion: x.emotion ?? null, sarcasm: !!x.sarcasm, humor: !!x.humor }; })(),
     avatar: t.contact_avatar ?? null,
+    classification: t.classification ?? null,
     personUrn: t.channel_kind === "linkedin" && /^urn:li:person:/.test(t.contact_handle ?? "") ? t.contact_handle : null,
     author: t.contact_name || t.contact_email || "Unknown", handle: handleFor(t.contact_name || t.contact_email || "Unknown", t.contact_handle, t.contact_name ? t.contact_email : null), network: mediaNetwork(t.media_type) === "other" ? t.channel_kind : mediaNetwork(t.media_type),
     at: t.last_at ?? t.updated_at, body: latest || (lastMedia.length ? "" : t.subject), media: lastMedia,

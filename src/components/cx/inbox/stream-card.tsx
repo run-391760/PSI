@@ -32,6 +32,7 @@ import { Ago } from "./time";
 import { Avatar, SentimentBadge, StatusBadge } from "./ui";
 import { LinkedInNameFix } from "./linkedin-name";
 import { CommentFrom } from "./comment-from";
+import { ClassifyMenu } from "./classify-menu";
 
 export type CardVariant = "ticket" | "queued" | "message" | "bookmark";
 const DONE = new Set(["solved", "closed", "ignored"]);
@@ -156,6 +157,7 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
               )}
               <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
                 <span className={cn("max-w-full truncate rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide whitespace-nowrap uppercase", ACCENT_BG)} title={c.profile ?? undefined}>{profileBadge(c.mediaType, c.profile)}</span>
+                {c.classification && <span className="max-w-full truncate rounded border border-link/40 bg-brand-soft px-1.5 py-0.5 text-[10.5px] font-semibold whitespace-nowrap text-link" title={`Classification: ${c.classification}`}>{c.classification}</span>}
                 <Toolbar c={c} variant={variant} busy={busy} bm={bm} onBookmark={toggleBm} onPatch={patch} onCreate={createTicket} onTask={() => setDialog("task")} onNote={() => setDialog("note")}
                   onMention={(k, fn) => act(k, fn)} onTranslate={translate} translating={!!tr?.busy} translated={!!tr && !tr.busy} />
               </span>
@@ -330,7 +332,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
       <Tool icon={<Mail className="h-[20px] w-[20px]" />} label="Compose mail" href={ticketHref(brand, id, { act: "compose" })} off={readOnly} />
       <Tool icon={<Ban className="h-[20px] w-[20px]" />} label={ignored ? "Reopen (not spam)" : "Ignore / spam"} active={ignored} off={readOnly} busy={busy === "ignore"} onClick={() => onPatch("ignore", { status: ignored ? "reopened" : "ignored" })} />
       {sentimentMenu}
-      <Tool icon={<BookOpen className="h-[20px] w-[20px]" />} label={bm ? "Remove bookmark" : "Bookmark"} active={bm} busy={busy === "bm"} onClick={onBookmark} />
+      <ClassifyMenu brand={brand} ticketId={id} current={c.classification ?? null} readOnly={readOnly} />
       <Menu floating align="right" trigger={() => <span className={cn("inline-flex h-[36px] w-[36px] items-center justify-center rounded text-text-2 hover:bg-surface-3 hover:text-text", readOnly && "pointer-events-none opacity-35")} title="Assign" aria-label="Assign"><UserPlus className="h-[20px] w-[20px]" /></span>}>
         {(close) => (
           <div className="max-h-72 w-[224px] overflow-y-auto py-0.5 text-[13px]">
@@ -347,6 +349,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
         {(close) => (
           <div className="max-h-80 w-[240px] overflow-y-auto py-0.5 text-[13px]">
             <MI icon={<FileText className="h-[18px] w-[18px] shrink-0" />} label="Open One Ticket View" href={ticketHref(brand, id)} />
+            {variant !== "bookmark" && <MI icon={<BookOpen className="h-[18px] w-[18px] shrink-0" />} label={bm ? "Remove bookmark" : "Bookmark"} onClick={() => { close(); onBookmark(); }} />}
             <MI icon={<Inbox className="h-[18px] w-[18px] shrink-0" />} label="Open in inbox" href={`/cx/inbox?brand=${brand}&view=all&t=${id}`} />
             {c.url && <MI icon={<ExternalLink className="h-[18px] w-[18px] shrink-0" />} label="View original post" href={c.url} />}
             {c.postKey && <MI icon={<MessagesSquare className="h-[18px] w-[18px] shrink-0" />} label={`View all comments on this post${c.related ? ` (${c.related + 1})` : ""}`} href={href({ post: c.postKey, view: "all", status: null, t: null })} />}

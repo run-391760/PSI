@@ -40,7 +40,9 @@ export const jobs: Record<string, JobHandler> = {
     }
     const rating = await checkRatingDrop(project, x.ratingDrop);
     const trending = x.trendingAlerts ? await alertTrending(project) : 0;
+    // Classifications and tags rising suddenly on tickets (Crisis → Rising classifications), alerted to the admins.
+    const classSpikes = await import("./class-spikes").then((m) => m.alertClassificationSpikes(project)).catch((e) => { console.error("[cx] class spikes", e); return 0; });
     await ctx.progress(1, 1, `${r.opened} new crisis events`);
-    return { at: r.at, opened: r.opened, triggered: r.scopes.filter((s) => s.result.triggered).map((s) => s.name), tickets, ratingDrop: rating.triggered, trending };
+    return { at: r.at, opened: r.opened, triggered: r.scopes.filter((s) => s.result.triggered).map((s) => s.name), tickets, ratingDrop: rating.triggered, trending, classSpikes };
   },
 };
