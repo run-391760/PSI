@@ -55,6 +55,7 @@ export async function changePasswordAction(input: z.input<typeof passwordInput>)
       const rows = await query("DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2 RETURNING token_hash", [user.id, current ?? ""]);
       signedOut = rows.length;
     }
+    await import("@/lib/cx/admin/activity").then((m) => m.trackUser({ id: user.id, name: user.name || user.email }, "auth.password", "with the current password"));
     return { ok: true, data: { signedOut } };
   } catch (e) {
     return actionError(e);

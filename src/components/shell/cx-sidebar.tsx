@@ -63,8 +63,8 @@ export function useCxSidebar() {
   const groups = useMemo<Group[]>(() => {
     const ids = new Set(CX_NAV.filter((g) => g.tab === tab).map((g) => g.id));
     const out = (applyNavPrefs(CX_NAV, prefs.nav).filter((g) => g.id === PINNED_GROUP_ID || ids.has(g.id)) as Group[])
-      // CX Settings is for the Super Admin and Admins only.
-      .map((g) => (cxAdmin ? g : { ...g, items: g.items.filter((i) => !i.href.startsWith("/cx/settings")) }))
+      // CX Settings and Tool activity are for the Super Admin and Admins only.
+      .map((g) => (cxAdmin ? g : { ...g, items: g.items.filter((i) => !i.href.startsWith("/cx/settings") && !i.href.startsWith("/cx/activity")) }))
       .filter((g) => g.items.length);
     if (tab === "dashboard" && dashboards?.brand === brand && dashboards.items.length)
       out.push({ id: "dashboard-saved", label: "Saved dashboards", items: dashboards.items.map((d) => ({ href: `/cx/dashboards/${d.id}`, label: d.name, icon: LayoutGrid, description: "Saved dashboard" })) });

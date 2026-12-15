@@ -27,7 +27,7 @@ test("MONITOR sidebar matches the Konnect groups and routes, all visible by defa
     [
       "Tickets=/cx/inbox", "Queued Tickets=/cx/inbox/queued", "Bookmarks=/cx/bookmarks",
       "Social Listening=/cx/listening/platforms", "Crisis=/cx/crisis", "Streams=/cx/command/streams",
-      "Settings=/cx/settings", "A/B Testing=/cx/ab-testing",
+      "Settings=/cx/settings", "Tool activity=/cx/activity", "A/B Testing=/cx/ab-testing",
       "Reports=/cx/reports",
       "My Tasks=/cx/tasks?view=mine", "All Tasks=/cx/tasks?view=all",
     ],

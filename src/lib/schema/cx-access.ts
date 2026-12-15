@@ -23,5 +23,9 @@ ALTER TABLE cx_admin_agents ADD COLUMN IF NOT EXISTS presence text NOT NULL DEFA
 ALTER TABLE cx_admin_agents ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
 ALTER TABLE cx_contacts ADD COLUMN IF NOT EXISTS avatar_at timestamptz;
 -- Last real activity (clicks, typing, scrolling) of a session: idle sessions are refused (SESSION_IDLE_MINUTES).
+-- Tabs a member may open (null = every tab), chosen when the user is added or their role changes.
+ALTER TABLE cx_members ADD COLUMN IF NOT EXISTS tabs jsonb;
+ALTER TABLE cx_settings_invites ADD COLUMN IF NOT EXISTS tabs jsonb;
+ALTER TABLE cx_settings_invites ADD COLUMN IF NOT EXISTS seo boolean NOT NULL DEFAULT false;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_active_at timestamptz NOT NULL DEFAULT now();
 `;

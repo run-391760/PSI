@@ -59,6 +59,8 @@ export async function socialCollectAction(brandId: string, opts: { history?: boo
     const running = await latestJob(project.id, "cx.social.collect");
     if (running && ["queued", "running"].includes(running.status)) return { ok: true, data: { jobId: running.id } };
     const job = await enqueue({ kind: "cx.social.collect", ownerId: user.id, projectId: project.id, payload: { manual: true, history: !!opts.history } });
+    const { track } = await import("@/lib/cx/admin/activity");
+    await track(project.id, "social.collect", opts.history ? "Fetch full history" : "Refresh now");
     return { ok: true, data: { jobId: job.id } };
   } catch (e) {
     return actionError(e);

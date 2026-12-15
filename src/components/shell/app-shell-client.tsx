@@ -20,7 +20,7 @@ import "./seo-shell.css";
 
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
-type FrameProps = { user: { name: string; email: string }; unread: number; cxUnread?: number; logoutAction: () => Promise<void>; available?: Record<string, boolean>; allowedTools?: string[] | null; access?: { seo: boolean; cxAdmin: boolean }; children: ReactNode };
+type FrameProps = { user: { name: string; email: string }; unread: number; cxUnread?: number; logoutAction: () => Promise<void>; available?: Record<string, boolean>; allowedTools?: string[] | null; access?: { seo: boolean; cxAdmin: boolean; cxTabs?: string[] | null }; children: ReactNode };
 
 function useFocusShortcuts() {
   const { prefs, update } = useUiPrefs();

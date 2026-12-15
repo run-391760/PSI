@@ -9,6 +9,7 @@ import { parseCsv } from "./pure/fields";
 import { parseUserImport } from "./pure/permissions";
 import { listRoles } from "./roles";
 import { iso } from "./util";
+import { cleanTabs } from "./tab-access";
 
 /**
  * Settings → Users (WP-K3): brand members, pending email invites (for people without an account yet),
@@ -31,16 +32,22 @@ export type UserRow = {
   createdAt: string;
   owner: boolean;
   expiresAt: string | null;
+  /** CX tabs this member may open; null = every tab. */
+  tabs?: string[] | null;
 };
 
 const ROLE_SET = new Set(["admin", "supervisor", "agent", "viewer"]);
+/** An explicit tab list must name at least one known tab (unticking every tab is not "all tabs"). */
+function checkTabs(tabs: string[] | null | undefined) {
+  if (Array.isArray(tabs) && !tabs.some((t) => ["monitor", "analytics", "publish", "dashboard"].includes(t))) throw new AppError("Pick at least one tab the user may open.");
+}
 const tokenHash = (t: string) => createHash("sha256").update(t).digest("hex");
 
 export async function listUsers(projectId: string): Promise<UserRow[]> {
   const [members, roles, creators, invites] = await Promise.all([
     listMembers(projectId),
     query<{ user_id: string; role_id: string; name: string }>("SELECT mr.user_id, mr.role_id, r.name FROM cx_admin_member_roles mr JOIN cx_admin_roles r ON r.id=mr.role_id WHERE mr.project_id=$1", [projectId]),
-    query<{ user_id: string; by: string | null }>("SELECT m.user_id, COALESCE(NULLIF(u.name,''),u.email) AS by FROM cx_members m LEFT JOIN users u ON u.id=m.invited_by WHERE m.project_id=$1", [projectId]),
+    query<{ user_id: string; by: string | null; tabs: string[] | null }>("SELECT m.user_id, COALESCE(NULLIF(u.name,''),u.email) AS by, m.tabs FROM cx_members m LEFT JOIN users u ON u.id=m.invited_by WHERE m.project_id=$1", [projectId]),
     query<{ id: string; email: string; role: string; custom_role_id: string | null; created_at: string; expires_at: string; by: string | null }>(
       "SELECT i.id,i.email,i.role,i.custom_role_id,i.created_at,i.expires_at,COALESCE(NULLIF(u.name,''),u.email) AS by FROM cx_settings_invites i LEFT JOIN users u ON u.id=i.invited_by WHERE i.project_id=$1 AND i.accepted_at IS NULL ORDER BY i.created_at",
       [projectId],
@@ -58,6 +65,7 @@ export async function listUsers(projectId: string): Promise<UserRow[]> {
       role: m.owner ? "owner" : m.role,
       customRole: cr?.name ?? null,
       customRoleId: cr?.role_id ?? null,
+      tabs: m.owner ? null : cleanTabs(creators.find((c) => c.user_id === m.user_id)?.tabs),
       team: m.team_name,
       verified: true,
       createdBy: m.owner ? null : creators.find((c) => c.user_id === m.user_id)?.by ?? null,
@@ -95,7 +103,8 @@ async function setCustomRole(projectId: string, userId: string, customRoleId: st
   } else await query("DELETE FROM cx_admin_member_roles WHERE project_id=$1 AND user_id=$2", [projectId, userId]);
 }
 
-export type InviteInput = { email: string; role: Role; customRoleId?: string | null; teamId?: string | null };
+/** tabs: CX tabs the user may open (null = all); seo: also give SEO workspace access (SEO managers only). */
+export type InviteInput = { email: string; role: Role; customRoleId?: string | null; teamId?: string | null; tabs?: string[] | null; seo?: boolean };
 
 /**
  * ADD NEW USER: people with an account are added right away; others get a pending invite whose link
@@ -111,13 +120,16 @@ export async function inviteUser(projectId: string, actor: { id: string; name: s
     if (owner) throw new AppError("That person owns this brand already.");
     await inviteMember(projectId, actor.id, email, input.role, input.teamId || null);
     await setCustomRole(projectId, u.id, input.customRoleId ?? null);
+    await setAccess(projectId, actor, u.id, input);
     await audit(projectId, actor, "member.add", email, input.role);
     return { added: true as const, link: null, emailed: false, emailError: null as string | null };
   }
   const token = randomBytes(24).toString("base64url");
   await query("DELETE FROM cx_settings_invites WHERE project_id=$1 AND lower(email)=$2 AND accepted_at IS NULL", [projectId, email]);
-  await query("INSERT INTO cx_settings_invites(id,project_id,email,role,custom_role_id,team_id,token_hash,invited_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)", [
-    randomUUID(), projectId, email, input.role, input.customRoleId || null, input.teamId || null, tokenHash(token), actor.id,
+  checkTabs(input.tabs);
+  const canSeo = input.seo ? await canGrantSeo(actor.id) : false;
+  await query("INSERT INTO cx_settings_invites(id,project_id,email,role,custom_role_id,team_id,token_hash,invited_by,tabs,seo) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)", [
+    randomUUID(), projectId, email, input.role, input.customRoleId || null, input.teamId || null, tokenHash(token), actor.id, JSON.stringify(cleanTabs(input.tabs)), canSeo,
   ]);
   const link = `${origin}/cx/settings/users/accept?token=${token}`;
   const mail = await sendAdminEmail(projectId, {
@@ -132,8 +144,8 @@ export async function inviteUser(projectId: string, actor: { id: string; name: s
 /** Accept an invite as the signed-in user (the account email must match the invited address). */
 export async function acceptInvite(token: string, user: { id: string; email: string }) {
   if (!/^[\w-]{20,64}$/.test(token)) throw new AppError("This invite link is not valid.", 404);
-  const [i] = await query<{ id: string; project_id: string; email: string; role: Role; custom_role_id: string | null; team_id: string | null; invited_by: string | null; expires_at: string; accepted_at: string | null }>(
-    "SELECT id,project_id,email,role,custom_role_id,team_id,invited_by,expires_at,accepted_at FROM cx_settings_invites WHERE token_hash=$1",
+  const [i] = await query<{ id: string; project_id: string; email: string; role: Role; custom_role_id: string | null; team_id: string | null; invited_by: string | null; expires_at: string; accepted_at: string | null; tabs: string[] | null; seo: boolean }>(
+    "SELECT id,project_id,email,role,custom_role_id,team_id,invited_by,expires_at,accepted_at,tabs,seo FROM cx_settings_invites WHERE token_hash=$1",
     [tokenHash(token)],
   );
   if (!i) throw new AppError("This invite link is not valid or was revoked.", 404);
@@ -146,6 +158,8 @@ export async function acceptInvite(token: string, user: { id: string; email: str
     [randomUUID(), i.project_id, user.id, ROLE_SET.has(i.role) ? i.role : "agent", team?.id ?? null, i.invited_by],
   );
   if (i.custom_role_id) await setCustomRole(i.project_id, user.id, i.custom_role_id).catch(() => {});
+  await query("UPDATE cx_members SET tabs=$3::jsonb WHERE project_id=$1 AND user_id=$2", [i.project_id, user.id, JSON.stringify(cleanTabs(i.tabs))]);
+  if (i.seo) await grantSeo(user.id, i.invited_by);
   await query("UPDATE cx_settings_invites SET accepted_at=now(), accepted_by=$2 WHERE id=$1", [i.id, user.id]);
   await audit(i.project_id, { id: user.id, name: user.email }, "member.accept", user.email);
   return { projectId: i.project_id, already: false };
@@ -191,7 +205,7 @@ export async function addExistingUsers(projectId: string, actor: { id: string; n
   return ids.length;
 }
 
-export async function changeUserRole(projectId: string, actor: { id: string; name: string }, userId: string, role: Role, customRoleId: string | null) {
+export async function changeUserRole(projectId: string, actor: { id: string; name: string }, userId: string, role: Role, customRoleId: string | null, access?: { tabs?: string[] | null; seo?: boolean }) {
   if (!ROLE_SET.has(role)) throw new AppError("Choose a role.");
   const [owner] = await query("SELECT 1 FROM projects WHERE id=$1 AND owner_id=$2", [projectId, userId]);
   if (owner) throw new AppError("The brand owner's role can't be changed.");
@@ -199,7 +213,9 @@ export async function changeUserRole(projectId: string, actor: { id: string; nam
   if (!m) throw new AppError("User not found in this brand.", 404);
   await updateMember(projectId, userId, { role });
   await setCustomRole(projectId, userId, customRoleId);
-  await audit(projectId, actor, "member.role", userId, `${role}${customRoleId ? " + custom role" : ""}`);
+  if (access) await setAccess(projectId, actor, userId, access);
+  const tabs = cleanTabs(access?.tabs);
+  await audit(projectId, actor, "member.role", userId, `${role}${customRoleId ? " + custom role" : ""}${access ? ` · tabs: ${tabs ? tabs.join(", ") : "all"}` : ""}`);
 }
 
 export async function removeUser(projectId: string, actor: { id: string; name: string }, userId: string) {
@@ -300,6 +316,7 @@ export async function createUserWithPassword(projectId: string, actor: { id: str
   if (!name) throw new AppError("Enter the person's name.");
   if (!ROLE_SET.has(input.role)) throw new AppError("Choose a role.");
   if (input.password.length < 10 || input.password.length > 128) throw new AppError("Use 10 to 128 characters for the password.");
+  checkTabs(input.tabs);
   const [existing] = await query<{ id: string }>("SELECT id FROM users WHERE lower(email)=$1", [email]);
   if (existing) throw new AppError("That email already has a Nerve Signal account. Use “Send an invite link” to add them; they keep their own password.");
   const { passwordHash } = await import("@/lib/auth");
@@ -307,7 +324,8 @@ export async function createUserWithPassword(projectId: string, actor: { id: str
   await inviteMember(projectId, actor.id, email, input.role, input.teamId || null);
   const [u] = await query<{ id: string }>("SELECT id FROM users WHERE lower(email)=$1", [email]);
   if (u) await setCustomRole(projectId, u.id, input.customRoleId ?? null);
-  await audit(projectId, actor, "member.create", email, input.role);
+  if (u) await setAccess(projectId, actor, u.id, input);
+  await audit(projectId, actor, "member.create", email, `${input.role} · tabs: ${cleanTabs(input.tabs)?.join(", ") ?? "all"}${input.seo ? " · SEO workspace" : ""}`);
   const { mailConfigured, sendTransactional, welcomeEmail } = await import("@/lib/mail/transactional");
   let emailed = false, emailError: string | null = null;
   if (mailConfigured()) {
@@ -319,4 +337,23 @@ export async function createUserWithPassword(projectId: string, actor: { id: str
     }
   } else emailError = "Email isn't set up on the server (TRADAI_API_KEY), so no welcome email was sent.";
   return { emailed, emailError };
+}
+
+/** Only people who manage SEO users (the Super Admin, SEO admins) can give someone the SEO workspace. */
+export async function canGrantSeo(actorId: string) {
+  const { isSeoManager } = await import("@/lib/seo/access/members");
+  return isSeoManager(actorId).catch(() => false);
+}
+/** SEO workspace access with every SEO tool (kept if they already have SEO access). */
+async function grantSeo(userId: string, by: string | null) {
+  const { SEO_TAB_HREFS } = await import("@/lib/seo/access/catalog");
+  await query("INSERT INTO seo_members(user_id,role,tabs,added_by) VALUES($1,'member',$2::jsonb,$3) ON CONFLICT(user_id) DO NOTHING", [userId, JSON.stringify(SEO_TAB_HREFS), by]);
+}
+/** A member's CX tabs, and SEO workspace access when the actor may grant it. */
+async function setAccess(projectId: string, actor: { id: string }, userId: string, input: { tabs?: string[] | null; seo?: boolean }) {
+  checkTabs(input.tabs);
+  await query("UPDATE cx_members SET tabs=$3::jsonb WHERE project_id=$1 AND user_id=$2", [projectId, userId, JSON.stringify(cleanTabs(input.tabs))]);
+  if (input.seo === undefined || !(await canGrantSeo(actor.id))) return;
+  if (input.seo) await grantSeo(userId, actor.id);
+  else await query("DELETE FROM seo_members WHERE user_id=$1 AND role='member'", [userId]);
 }

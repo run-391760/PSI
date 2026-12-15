@@ -7,7 +7,7 @@ import { getLeaderboard, LEADERBOARD_DAYS } from "@/lib/cx/insights/leaderboard"
 import { listTeams } from "@/lib/cx/insights/team";
 import { getIpSettings } from "@/lib/cx/admin/ip";
 import { listRoles } from "@/lib/cx/admin/roles";
-import { existingUserCandidates, listUserGroups, listUsers } from "@/lib/cx/admin/users";
+import { existingUserCandidates, listUserGroups, listUsers, canGrantSeo } from "@/lib/cx/admin/users";
 import { settingsPage, SettingsHeader } from "../_admin/settings-page";
 import { UsersClient } from "./users-client";
 
@@ -38,6 +38,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         teams={teams.map((t) => ({ id: t.id, name: t.name }))}
         candidates={candidates}
         canEdit={ctx.canEdit}
+        canGrantSeo={await canGrantSeo(ctx.user.id)}
       />
       <Leaderboard rows={leaders} days={lb} href={(d) => `/cx/settings/users?brand=${id}&lb=${d}#leaderboard`} />
     </Page>

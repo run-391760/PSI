@@ -1,5 +1,6 @@
 "use client";
 
+import { CX_TAB_OPTIONS } from "@/lib/cx/admin/tab-access";
 import { CheckCircle2, Clock, Copy, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, Upload, UserMinus, Users } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +17,35 @@ import { addExistingUsersAction, changeUserRoleAction, deleteUserGroupAction, in
 type Role = "admin" | "supervisor" | "agent" | "viewer";
 type Opt = { id: string; name: string };
 type Candidate = { id: string; name: string; email: string; brands: string };
-type Props = { brand: string; me: string; users: UserRow[]; groups: UserGroup[]; roles: Opt[]; teams: Opt[]; candidates: Candidate[]; canEdit: boolean };
+type Props = { brand: string; me: string; users: UserRow[]; groups: UserGroup[]; roles: Opt[]; teams: Opt[]; candidates: Candidate[]; canEdit: boolean; canGrantSeo?: boolean };
+
+/** Which tabs the user may open (all ticked = every tab, as before); SEO workspace only for SEO managers to grant. */
+function TabAccessFields({ tabs, setTabs, seo, setSeo, canGrantSeo, adminRole }: { tabs: string[]; setTabs: (t: string[]) => void; seo: boolean; setSeo: (v: boolean) => void; canGrantSeo?: boolean; adminRole: boolean }) {
+  const toggle = (id: string) => setTabs(tabs.includes(id) ? tabs.filter((t) => t !== id) : [...tabs, id]);
+  return (
+    <fieldset className="space-y-1.5">
+      <legend className="mb-1 text-[12.5px] font-medium text-text">Tab access</legend>
+      {adminRole ? <p className="text-[12px] text-text-3">Admins open every tab.</p> : (
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          {CX_TAB_OPTIONS.map((t) => (
+            <label key={t.id} className="flex cursor-pointer items-start gap-2 rounded-md border border-border p-2 hover:bg-surface-2">
+              <input type="checkbox" className="mt-0.5" checked={tabs.includes(t.id)} onChange={() => toggle(t.id)} />
+              <span><span className="block text-[13px] font-medium text-text">{t.label}</span><span className="block text-[11.5px] text-text-3">{t.hint}</span></span>
+            </label>
+          ))}
+        </div>
+      )}
+      {!adminRole && !tabs.length && <p className="text-[12px] text-critical-ink">Pick at least one tab.</p>}
+      {canGrantSeo && (
+        <label className="mt-1 flex cursor-pointer items-start gap-2 rounded-md border border-border p-2 hover:bg-surface-2">
+          <input type="checkbox" className="mt-0.5" checked={seo} onChange={(e) => setSeo(e.target.checked)} />
+          <span><span className="block text-[13px] font-medium text-text">SEO workspace</span><span className="block text-[11.5px] text-text-3">Every SEO tool. Fine-tune it later in the SEO workspace → Settings → Users.</span></span>
+        </label>
+      )}
+    </fieldset>
+  );
+}
+const ALL_TABS = CX_TAB_OPTIONS.map((t) => t.id as string);
 const ROLES: { value: Role; label: string }[] = [
   { value: "admin", label: "Admin" },
   { value: "supervisor", label: "Supervisor" },
@@ -46,7 +75,7 @@ function RoleFields({ role, setRole, custom, setCustom, roles }: { role: Role; s
   );
 }
 
-export function UsersClient({ brand, me, users, groups, roles, teams, candidates, canEdit }: Props) {
+export function UsersClient({ brand, me, users, groups, roles, teams, candidates, canEdit, canGrantSeo }: Props) {
   const { run, busy, error, setError, messages } = useRun();
   const [dlg, setDlg] = useState<null | "new" | "existing" | "upload" | { t: "role"; u: UserRow } | { t: "remove"; u: UserRow } | { t: "group"; g: UserGroup | null } | { t: "delgroup"; g: UserGroup }>(null);
   const members = users.filter((u) => u.userId);
@@ -127,7 +156,7 @@ export function UsersClient({ brand, me, users, groups, roles, teams, candidates
         )}
       </KSection>
 
-      {dlg === "new" && <NewUserDialog brand={brand} roles={roles} teams={teams} onClose={() => setDlg(null)} />}
+      {dlg === "new" && <NewUserDialog brand={brand} roles={roles} teams={teams} canGrantSeo={canGrantSeo} onClose={() => setDlg(null)} />}
       {dlg === "existing" && <ExistingDialog brand={brand} roles={roles} candidates={candidates} onClose={() => setDlg(null)} />}
       {dlg === "upload" && <UploadDialog brand={brand} onClose={() => setDlg(null)} />}
       {dlg && typeof dlg === "object" && dlg.t === "role" && <RoleDialog brand={brand} u={dlg.u} roles={roles} onClose={() => setDlg(null)} />}
@@ -166,7 +195,9 @@ function UserMenu({ u, me, onRole, onRemove, onRevoke, onResend }: { u: UserRow;
   );
 }
 
-function NewUserDialog({ brand, roles, teams, onClose }: { brand: string; roles: Opt[]; teams: Opt[]; onClose: () => void }) {
+function NewUserDialog({ brand, roles, teams, canGrantSeo, onClose }: { brand: string; roles: Opt[]; teams: Opt[]; canGrantSeo?: boolean; onClose: () => void }) {
+  const [tabs, setTabs] = useState<string[]>(ALL_TABS);
+  const [seo, setSeo] = useState(false);
   const { run, busy, error } = useRun();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("agent");
@@ -180,18 +211,18 @@ function NewUserDialog({ brand, roles, teams, onClose }: { brand: string; roles:
   const invite = async () => {
     if (busy === "inv") return;
     if (mode === "password") {
-      const r = await run("inv", createUserAction(brand, { email, name, password, role, customRoleId: custom || null, teamId: team || null }));
+      const r = await run("inv", createUserAction(brand, { email, name, password, role, customRoleId: custom || null, teamId: team || null, tabs, seo }));
       if (r) setCreated({ emailed: r.emailed, err: r.emailError });
       return;
     }
-    const r = await run("inv", inviteUserAction(brand, { email, role, customRoleId: custom || null, teamId: team || null }), (d) => (d.added ? `${email} added to the brand.` : undefined));
+    const r = await run("inv", inviteUserAction(brand, { email, role, customRoleId: custom || null, teamId: team || null, tabs, seo }), (d) => (d.added ? `${email} added to the brand.` : undefined));
     if (r?.added) onClose();
     else if (r?.link) setLink({ url: r.link, emailed: r.emailed, err: r.emailError });
   };
   return (
     // Once the invite link shows, only Done closes the dialog, so the link isn't lost to Esc or a stray click.
     <Dialog open onClose={onClose} title="Add new user" error={link || created ? null : error} dismissible={!link && !created} onSubmit={link || created ? undefined : invite}
-      footer={link || created ? <Button variant="primary" onClick={onClose}>Done</Button> : <><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" loading={busy === "inv"}>Add user</Button></>}>
+      footer={link || created ? <Button variant="primary" onClick={onClose}>Done</Button> : <><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" loading={busy === "inv"} disabled={role !== "admin" && !tabs.length}>Add user</Button></>}>
       <div className="space-y-3">
         {created ? (
           <Callout tone={created.emailed ? "good" : "info"} title={`${name || email} can sign in now`}>
@@ -215,6 +246,7 @@ function NewUserDialog({ brand, roles, teams, onClose }: { brand: string; roles:
             {mode === "password" && <Field label="Password" hint="At least 10 characters. Share it with them privately."><Input type="text" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={10} maxLength={128} /></Field>}
             <RoleFields role={role} setRole={setRole} custom={custom} setCustom={setCustom} roles={roles} />
             <Field label="Team (optional)"><Select value={team} onChange={(e) => setTeam(e.target.value)}><option value="">No team</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
+            <TabAccessFields tabs={tabs} setTabs={setTabs} seo={seo} setSeo={setSeo} canGrantSeo={canGrantSeo} adminRole={role === "admin"} />
           </>
         )}
       </div>
@@ -296,11 +328,15 @@ function RoleDialog({ brand, u, roles, onClose }: { brand: string; u: UserRow; r
   const { run, busy, error } = useRun();
   const [role, setRole] = useState<Role>((u.role === "owner" ? "admin" : u.role) as Role);
   const [custom, setCustom] = useState(u.customRoleId ?? "");
+  const [tabs, setTabs] = useState<string[]>(u.tabs ?? ALL_TABS);
   return (
     <Dialog open onClose={onClose} title={`Change role: ${u.name}`} error={error}
-      onSubmit={async () => { if (busy !== "role" && (await runOk(run, "role", changeUserRoleAction(brand, u.userId!, role, custom || null), () => "Role updated."))) onClose(); }}
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" loading={busy === "role"}>Save</Button></>}>
-      <RoleFields role={role} setRole={setRole} custom={custom} setCustom={setCustom} roles={roles} />
+      onSubmit={async () => { if (busy !== "role" && (await runOk(run, "role", changeUserRoleAction(brand, u.userId!, role, custom || null, { tabs: role === "admin" ? null : tabs }), () => "Role and tab access updated."))) onClose(); }}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" loading={busy === "role"} disabled={role !== "admin" && !tabs.length}>Save</Button></>}>
+      <div className="space-y-3">
+        <RoleFields role={role} setRole={setRole} custom={custom} setCustom={setCustom} roles={roles} />
+        <TabAccessFields tabs={tabs} setTabs={setTabs} seo={false} setSeo={() => {}} adminRole={role === "admin"} />
+      </div>
     </Dialog>
   );
 }

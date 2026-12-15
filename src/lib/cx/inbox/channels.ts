@@ -56,6 +56,8 @@ export async function createChannel(projectId: string, kind: string, name: strin
   if (!["email", "livechat", "webform", "whatsapp", "facebook", "instagram", "linkedin"].includes(kind)) throw new AppError("This channel cannot be connected here.");
   const id = randomUUID();
   await query("INSERT INTO cx_channels(id,project_id,kind,name,config,secret_enc) VALUES($1,$2,$3,$4,$5::jsonb,$6)", [id, projectId, kind, name.trim().slice(0, 80) || kind, JSON.stringify(config), secret ? encryptSecret(secret) : null]);
+  const { track } = await import("@/lib/cx/admin/activity");
+  await track(projectId, "channel.create", `${kind}: ${name.trim().slice(0, 80) || kind}`, secret ? "with an access token" : "");
   return id;
 }
 export async function updateChannel(projectId: string, id: string, patch: { name?: string; config?: Record<string, unknown>; status?: "active" | "paused"; secret?: string | null }) {
@@ -65,9 +67,15 @@ export async function updateChannel(projectId: string, id: string, patch: { name
     "UPDATE cx_channels SET name=$3, config=$4::jsonb, status=COALESCE($5,status), secret_enc=COALESCE($6,secret_enc), last_error=CASE WHEN $5='active' THEN NULL ELSE last_error END WHERE id=$1 AND project_id=$2",
     [id, projectId, patch.name?.trim().slice(0, 80) || ch.name, JSON.stringify(config), patch.status ?? null, patch.secret ? encryptSecret(patch.secret) : null],
   );
+  const { track } = await import("@/lib/cx/admin/activity");
+  const what = patch.secret ? "channel.token" : patch.status === "paused" ? "channel.pause" : patch.status === "active" && ch.status !== "active" ? "channel.resume" : "channel.update";
+  await track(projectId, what, `${ch.kind}: ${patch.name?.trim() || ch.name}`);
 }
 export async function deleteChannel(projectId: string, id: string) {
+  const [ch] = await query<{ kind: string; name: string }>("SELECT kind, name FROM cx_channels WHERE id=$1 AND project_id=$2", [id, projectId]);
   await query("DELETE FROM cx_channels WHERE id=$1 AND project_id=$2", [id, projectId]);
+  const { track } = await import("@/lib/cx/admin/activity");
+  if (ch) await track(projectId, "channel.delete", `${ch.kind}: ${ch.name}`);
 }
 export async function setChannelResult(id: string, error: string | null, config?: Record<string, unknown>) {
   await query(

@@ -19,7 +19,8 @@ export async function sendResetCodeAction(email: string): Promise<OtpResult> {
 /** Step 2: the code and the new password; signs out every session of the account. */
 export async function resetPasswordAction(email: string, code: string, password: string): Promise<OtpResult> {
   try {
-    await resetWithOtp(String(email ?? ""), String(code ?? ""), String(password ?? ""), "reset");
+    const uid = await resetWithOtp(String(email ?? ""), String(code ?? ""), String(password ?? ""), "reset");
+    await import("@/lib/cx/admin/activity").then((a) => a.trackUser(uid, "auth.password_reset"));
     return { ok: true };
   } catch (e) {
     return fail(e);

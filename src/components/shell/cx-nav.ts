@@ -1,6 +1,7 @@
 import {
   BarChart3,
   GitCompare,
+  History,
   BellRing,
   BookOpen,
   Bookmark,
@@ -110,6 +111,7 @@ export const CX_NAV: CxNavGroup[] = [
     items: [
       // The topic editor is opened from Settings → Topics, so it highlights Settings.
       { href: "/cx/settings", label: "Settings", icon: Settings, description: "Omni-channel setup, topics, users, quality, surveys, clusters, apps and admin.", match: ["/cx/listening/topics"] },
+      { href: "/cx/activity", label: "Tool activity", icon: History, description: "Everything everyone did in the tool, with time stamps (Super Admin and Admins)." },
       { href: "/cx/ab-testing", label: "A/B Testing", icon: ToggleRight, description: "Compare post or reply variants and pick the winner." },
     ],
   },

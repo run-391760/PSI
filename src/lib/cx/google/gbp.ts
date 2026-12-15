@@ -52,6 +52,8 @@ export async function addGbpLocations(projectId: string, paths: string[]) {
     added++;
   }
   if (added) {
+    const { track } = await import("@/lib/cx/admin/activity");
+    await track(projectId, "gbp.locations", `${added} location${added === 1 ? "" : "s"}`);
     const { ensureInboxJobs } = await import("@/lib/cx/inbox/jobs");
     const [p] = await query<{ owner_id: string }>("SELECT owner_id FROM projects WHERE id=$1", [projectId]);
     if (p) await ensureInboxJobs(projectId, p.owner_id, false).catch(() => {});

@@ -35,7 +35,7 @@ export function CxHeader({ user, unread, onMenu, logoutAction }: { user: { name:
   }, []);
   const tabs = (cls: string) => (
     <nav aria-label="CX sections" className={cn("cx-tabs", cls)}>
-      {CX_TABS.map((t) => {
+      {CX_TABS.filter((t) => !access.cxTabs || access.cxTabs.includes(t.id)).map((t) => {
         const Icon = TAB_ICONS[t.id];
         return <Link key={t.id} href={keepParams(t.href, params)} aria-current={t.id === tab ? "page" : undefined} className={cn("cx-tab flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2.5 text-[12.5px] font-semibold whitespace-nowrap transition-colors", t.id === tab ? "bg-brand-soft text-brand-ink" : "text-text-3 hover:bg-surface-2 hover:text-text")} title={t.label}>
           <Icon className="h-4 w-4" strokeWidth={1.8} />{CX_TAB_LABELS[t.id]}

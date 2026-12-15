@@ -121,13 +121,15 @@ export async function saveTopic(projectId: string, input: TopicInput, id?: strin
     if (t.objective !== undefined) opts.push(["objective", t.objective, ""]);
     if (!id && userId) opts.push(["created_by", userId, ""]);
     const cols = opts.map((o) => o[0]);
-    const vals = opts.map((o, i) => `$${i + 2}${o[2]}`);
+    const vals = opts.map((o, i) => `${i + 2}${o[2]}`);
     await q(
       `INSERT INTO cx_listening_topic_opts(topic_id,${cols.join(",")},updated_at) VALUES($1,${vals.join(",")},now())
        ON CONFLICT(topic_id) DO UPDATE SET ${cols.filter((c) => c !== "created_by").map((c) => `${c}=excluded.${c}`).join(",")}, updated_at=now()`,
       [topicId, ...opts.map((o) => o[1])],
     );
   });
+  const { track } = await import("@/lib/cx/admin/activity");
+  await track(projectId, id ? "topic.save" : "topic.create", t.name, [t.keywords?.length ? `keywords: ${(t.keywords as string[]).slice(0, 8).join(", ")}` : ""].filter(Boolean).join(""));
   return topicId;
 }
 
@@ -150,11 +152,16 @@ export async function markTopicFetched(topicId: string) {
 }
 
 export async function deleteTopic(projectId: string, id: string) {
+  const [t] = await query<{ name: string }>("SELECT name FROM cx_topics WHERE id=$1 AND project_id=$2", [id, projectId]);
   await query("DELETE FROM cx_topics WHERE id=$1 AND project_id=$2", [id, projectId]);
+  const { track } = await import("@/lib/cx/admin/activity");
+  if (t) await track(projectId, "topic.delete", t.name);
 }
 
 export async function setTopicActive(projectId: string, id: string, active: boolean) {
-  await query("UPDATE cx_topics SET active=$3 WHERE id=$1 AND project_id=$2", [id, projectId, active]);
+  const r = await query<{ name: string }>("UPDATE cx_topics SET active=$3 WHERE id=$1 AND project_id=$2 RETURNING name", [id, projectId, active]);
+  const { track } = await import("@/lib/cx/admin/activity");
+  if (r[0]) await track(projectId, active ? "topic.resume" : "topic.pause", r[0].name);
 }
 
 // ------------------------------------------------------------------ settings

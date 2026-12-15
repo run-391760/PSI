@@ -18,7 +18,8 @@ export async function loginAction(_: AuthState, form: FormData): Promise<AuthSta
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   try {
     await rateLimit(`login:${hash(parsed.data.email)}`, 10, 900);
-    await login(parsed.data.email, parsed.data.password);
+    const uid = await login(parsed.data.email, parsed.data.password);
+    await import("@/lib/cx/admin/activity").then((a) => a.trackUser(uid, "auth.signin", "email and password"));
   } catch (e) {
     return { error: e instanceof AppError ? e.message : "Sign-in failed. Try again." };
   }
@@ -43,6 +44,9 @@ export async function registerAction(_: AuthState, form: FormData): Promise<Auth
 }
 
 export async function logoutAction() {
+  const { currentUser } = await import("@/lib/auth");
+  const me = await currentUser().catch(() => null);
+  if (me) await import("@/lib/cx/admin/activity").then((a) => a.trackUser({ id: me.id, name: me.name || me.email }, "auth.signout"));
   await logout();
   redirect("/login");
 }

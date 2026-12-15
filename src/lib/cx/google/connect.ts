@@ -97,6 +97,8 @@ export async function finishBrandGoogle(userId: string, code: string, state: str
     [projectId, purpose, email, data.scope ?? "", encryptSecret(refresh), encryptSecret(data.access_token), Math.max(60, (data.expires_in ?? 3600) - 60), account.id, account.name, account.avatar, userId],
   );
   if (purpose === "youtube") await upsertYoutubeProfile(projectId, account);
+  const { track } = await import("@/lib/cx/admin/activity");
+  await track(projectId, "google.connect", GOOGLE_PURPOSES[purpose].label, `${email}${account.id ? ` · ${account.name}` : ""}`);
   return back;
 }
 
@@ -154,6 +156,8 @@ export async function setLinkError(projectId: string, purpose: GooglePurpose, er
 export async function disconnectBrandGoogle(projectId: string, purpose: GooglePurpose) {
   const [row] = await query<{ refresh_token_enc: string; account_id: string }>("DELETE FROM cx_google_links WHERE project_id=$1 AND purpose=$2 RETURNING refresh_token_enc, account_id", [projectId, purpose]);
   if (!row) return;
+  const { track } = await import("@/lib/cx/admin/activity");
+  await track(projectId, "google.disconnect", GOOGLE_PURPOSES[purpose].label);
   if (purpose === "youtube" && row.account_id) await query("DELETE FROM cx_channels WHERE project_id=$1 AND kind='youtube' AND config->>'via'='google' AND config->>'accountId'=$2", [projectId, row.account_id]);
   try {
     await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(decryptSecret(row.refresh_token_enc))}`, { method: "POST", signal: AbortSignal.timeout(10_000) });
