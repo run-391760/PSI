@@ -1,7 +1,7 @@
 import { applyFilters, loadConversationsRaw, mediaOptions, visibleEntities, type ReportCtx } from "./data";
 import { filterQuery } from "./filters";
 import {
-  buzzStats, byMediaType, currentTrends, entityCounts, extremes, ownWords, previousRange, sentimentCounts, sentimentPeaks, shareOfVoice, timeSeries, topPosts, wordCloud,
+  buzzStats, byMediaType, currentTrends, entityCounts, extremes, ownWords, previousRange, sentimentCounts, emotionCounts, sentimentPeaks, shareOfVoice, timeSeries, topPosts, wordCloud,
   pctChange, SENTIMENTS, type DrillSpec, type Entity, type Range, type RRow, type Sentiment,
 } from "./model";
 
@@ -84,5 +84,6 @@ export async function sentimentView(ctx: ReportCtx, sp: SP) {
     trends: currentTrends(applyFilters(ctx, raw).filter((r) => inR(r, trendsSpan)), range.to),
     top: { entity: tp, positive: topPosts(of(rows, tp), "positive", 25).map(post), negative: topPosts(of(rows, tp), "negative", 25).map(post) },
     brandPie: { entity: bp, name: name(bp), counts: sentimentCounts(of(rows, bp)) },
+    emotions: emotionCounts(rows),
   };
 }

@@ -72,7 +72,7 @@ Rules:
 - Choose only from the candidates, and only when their notes, department or LinkedIn activity clearly relate to the post; prefer people from the same field. If none fit, mention nobody.
 - Use university facts only from the knowledge base excerpts, and only when relevant. No promises, no admissions or fee claims, nothing the author did not say.`;
 
-export async function suggestLinkedInTags(projectId: string, ticketId: string): Promise<{ comment: string; mentions: TagPerson[]; reasons: { urn: string; why: string }[] }> {
+export async function suggestLinkedInTags(projectId: string, ticketId: string, how: { allowNoCandidates?: boolean } = {}): Promise<{ comment: string; mentions: TagPerson[]; reasons: { urn: string; why: string }[] }> {
   const [t] = await query<{ channel_kind: string; contact_urn: string | null; author: string | null; body: string | null }>(
     `SELECT t.channel_kind, c.handles->>'linkedin' AS contact_urn, COALESCE(NULLIF(c.name,''), 'the author') AS author,
             (SELECT m.body FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction='in' ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS body
@@ -88,7 +88,8 @@ export async function suggestLinkedInTags(projectId: string, ticketId: string): 
   // The post's field and related terms, so people match on meaning across every department and niche.
   const topic = await structured(TOPIC, TOPIC_SYSTEM, post.slice(0, 2000), { ...opts, maxTokens: 300, name: "linkedin_topic" }).then((r) => r.data).catch(() => ({ field: "", terms: [] as string[] }));
   const candidates = rankCandidates(post, people.map((p) => toTagPerson(p, context.get(p.urn) ?? [])), 30, topic);
-  if (!candidates.length)
+  const authorName = t.author && !/^(the author|LinkedIn member|LinkedIn page)$/i.test(t.author) ? t.author.replace(/^@/, "").trim() : null;
+  if (!candidates.length && !how.allowNoCandidates)
     throw new AppError("No one to suggest yet. In Settings → LinkedIn People, add a department, notes or tags to people (for example \"Faculty of Law · National moot finalist\" or \"Won SIH 2025\") so they can be suggested.");
   const { searchKb, articleTexts } = await import("@/lib/cx/insights/kb");
   const hits = await searchKb(projectId, `${topic.field} ${topic.terms.join(" ")} ${post.slice(0, 400)}`, 3).catch(() => []);
@@ -96,7 +97,7 @@ export async function suggestLinkedInTags(projectId: string, ticketId: string): 
   const list = candidates
     .map((p, i) => `${i + 1}. ${p.name} | ${p.urn} | ${p.department || "department not set"} | ${[p.notes, p.tags.join(", ")].filter(Boolean).join(" | ") || "no notes"}${p.context.length ? ` | On LinkedIn: ${p.context.join(" / ")}` : ""}`)
     .join("\n");
-  const prompt = `Author: ${t.author}\nTheir LinkedIn text:\n"""${post}"""\n\nPost field: ${topic.field || "unknown"}\n\nCandidates (name | id | department | team notes | LinkedIn activity):\n${list}${kb ? `\n\nKnowledge base excerpts (Parul University facts):\n${kb}` : ""}`;
+  const prompt = `Author: ${authorName ? `${authorName} (begin by addressing them as "@${authorName}")` : "unknown name (do not invent one)"}\nTheir LinkedIn text:\n"""${post}"""\n\nPost field: ${topic.field || "unknown"}\n\nCandidates (name | id | department | team notes | LinkedIn activity):\n${list}${kb ? `\n\nKnowledge base excerpts (Parul University facts):\n${kb}` : ""}`;
   let { data } = await structured(SCHEMA, SYSTEM, prompt, opts);
   // Hold the length: one rewrite when the model ran long.
   if (wordCount(data.comment) > MAX_WORDS)
@@ -109,5 +110,8 @@ export async function suggestLinkedInTags(projectId: string, ticketId: string): 
   // Make sure every chosen person is written as "@Name" so the composer and LinkedIn tag them.
   let comment = data.comment.trim();
   for (const m of mentions) if (!comment.includes(`@${m.name}`)) comment = comment.replace(m.name, `@${m.name}`);
+  // The author themself, tagged when LinkedIn has given us their name (congratulating someone by tag notifies them).
+  if (authorName && t.contact_urn && comment.includes(`@${authorName}`) && !mentions.some((m) => m.urn === t.contact_urn))
+    mentions.unshift({ urn: t.contact_urn, name: authorName, notes: "", tags: [], photo_url: "", profile_url: "", department: "", context: ["Author of this post"] });
   return { comment, mentions, reasons: data.people.filter((x) => mentions.some((m) => m.urn === x.urn)).map((x) => ({ urn: x.urn, why: x.why })) };
 }

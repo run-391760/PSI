@@ -24,13 +24,13 @@ export async function rescoreSentiment(projectId: string) {
     `SELECT t.id, t.subject, t.tags,
             (SELECT m.body FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction='in' ORDER BY m.created_at, m.id LIMIT 1) AS body
        FROM cx_tickets t LEFT JOIN cx_inbox_ticket_meta tm ON tm.ticket_id=t.id
-      WHERE t.project_id=$1 AND t.sentiment_source IS NULL AND NOT COALESCE(tm.sentiment_manual, false)
+      WHERE t.project_id=$1 AND (t.sentiment_source IS NULL OR (t.sentiment_source='ai' AND t.emotion IS NULL)) AND NOT COALESCE(tm.sentiment_manual, false)
       ORDER BY t.created_at DESC LIMIT $2`,
     [projectId, Math.ceil(room / 2)],
   );
   const mentions = await query<{ id: string; title: string; body: string; translation: string | null }>(
     `SELECT id, title, left(body, 1500) body, translation FROM cx_mentions
-      WHERE project_id=$1 AND sentiment_source IS NULL AND status<>'ignored'
+      WHERE project_id=$1 AND (sentiment_source IS NULL OR (sentiment_source='ai' AND emotion IS NULL)) AND status<>'ignored'
       ORDER BY published_at DESC NULLS LAST LIMIT $2`,
     [projectId, room - tickets.length],
   );
@@ -41,14 +41,14 @@ export async function rescoreSentiment(projectId: string) {
     const s = tScores[i];
     if (!s) continue;
     const tags = s.abusive && !(t.tags ?? []).includes("abusive") ? [...(t.tags ?? []), "abusive"] : t.tags ?? [];
-    await query("UPDATE cx_tickets SET sentiment=$2, sentiment_source='ai', tags=$3::jsonb WHERE id=$1", [t.id, s.sentiment, JSON.stringify(tags)]);
+    await query("UPDATE cx_tickets SET sentiment=$2, sentiment_source='ai', tags=$3::jsonb, emotion=$4, sarcasm=$5, humor=$6 WHERE id=$1", [t.id, s.sentiment, JSON.stringify(tags), s.emotion, s.sarcasm, s.humor]);
     doneT++;
   }
   const mScores = await aiSentiments(mentions.map((m) => m.translation || `${m.title} ${m.body}`.trim()));
   for (const [i, m] of mentions.entries()) {
     const s = mScores[i];
     if (!s) continue;
-    await query("UPDATE cx_mentions SET sentiment=$2, sentiment_score=$3, sentiment_source='ai' WHERE id=$1", [m.id, s.sentiment, s.score]);
+    await query("UPDATE cx_mentions SET sentiment=$2, sentiment_score=$3, sentiment_source='ai', emotion=$4, sarcasm=$5, humor=$6 WHERE id=$1", [m.id, s.sentiment, s.score, s.emotion, s.sarcasm, s.humor]);
     doneM++;
   }
   const [left] = await query<{ n: number }>(

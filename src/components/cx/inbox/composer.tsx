@@ -144,6 +144,16 @@ export function Composer(p: ComposerProps) {
   };
   const ai = async (kind: "grammar" | "translate" | "suggest", lang?: string) => {
     setBusy(kind); setError(null);
+    if (kind === "suggest" && linkedinTagging && mode === "reply") {
+      // LinkedIn: one draft in the brand's voice that greets the author and tags the PU people closest to the post.
+      const r = await suggestLinkedInTagsAction(brand.id, t.id, { allowNoCandidates: true });
+      if (r.ok && r.data.comment) {
+        setBusy(null);
+        setText(r.data.comment); setTagged(r.data.mentions); setMode("reply");
+        if (!r.data.mentions.length) setNotice("No one in LinkedIn People fits this post closely, so the draft tags nobody. Add departments and notes in Settings → LinkedIn People.");
+        return;
+      }
+    }
     if (kind === "suggest") {
       const g = await groundedReplyAction(brand.id, t.id);
       setBusy(null);
@@ -187,9 +197,9 @@ export function Composer(p: ComposerProps) {
         <button onClick={() => setMode("note")} className={cn("inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12.5px]", mode === "note" ? "bg-warning-soft font-medium text-warning-ink" : "text-text-2 hover:bg-surface-3")}><StickyNote className="h-3.5 w-3.5" />Note</button>
         <div className="ml-auto flex flex-wrap items-center gap-0.5">
           {p.ai ? (
-            <Menu align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><Sparkles className="h-3.5 w-3.5" />{busy && ["grammar", "translate", "suggest"].includes(busy) ? "Working…" : "AI"}</span>}>
+            <Menu floating align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><Sparkles className="h-3.5 w-3.5" />{busy && ["grammar", "translate", "suggest"].includes(busy) ? "Working…" : "AI"}</span>}>
               {(close) => (
-                <div className="w-60 p-1 text-[12.5px]">
+                <div className="scroll-thin max-h-[60vh] w-60 overflow-y-auto p-1 text-[12.5px]">
                   <AiItem icon={<Sparkles className="h-3.5 w-3.5" />} label="Suggest a reply" onClick={() => { close(); ai("suggest"); }} />
                   <AiItem icon={<SpellCheck className="h-3.5 w-3.5" />} label="Fix spelling & grammar" disabled={!text.trim()} onClick={() => { close(); ai("grammar"); }} />
                   <AiItem icon={<Languages className="h-3.5 w-3.5" />} label={`Translate to ${t.language && t.language !== "en" ? `customer language (${t.language.toUpperCase()})` : prefs.translateTo}`} disabled={!text.trim()} onClick={() => { close(); ai("translate", t.language && t.language !== "en" ? `the language with code "${t.language}"` : prefs.translateTo); }} />
@@ -203,7 +213,7 @@ export function Composer(p: ComposerProps) {
           {speechOk && <button type="button" onClick={dictate} className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] hover:bg-surface-3", listening ? "bg-critical-soft text-critical-ink" : "text-text-2")} title={listening ? "Stop dictation" : "Dictate (speech to text)"}>{listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}<span className="hidden md:inline">{listening ? "Stop" : "Dictate"}</span></button>}
           <AttachButton uploads={uploads} />
           <button type="button" onClick={() => setLinkOpen(true)} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3" title="Insert hyperlink"><Link2 className="h-3.5 w-3.5" /><span className="hidden sm:inline">Link</span></button>
-          <Menu align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3" title="Insert placeholder"><Braces className="h-3.5 w-3.5" /><span className="hidden md:inline">Fields</span></span>}>
+          <Menu floating align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3" title="Insert placeholder"><Braces className="h-3.5 w-3.5" /><span className="hidden md:inline">Fields</span></span>}>
             {(close) => (
               <div className="scroll-thin max-h-72 w-64 overflow-y-auto p-1 text-[12.5px]">
                 <div className="px-2 py-1 text-[11px] font-medium text-text-3 uppercase">Ticket</div>
@@ -380,7 +390,7 @@ function CannedPicker({ canned, onPick, brand }: { canned: Canned[]; onPick: (c:
   const [q, setQ] = useState("");
   const list = useMemo(() => canned.filter((c) => !q || `${c.title} ${c.shortcut} ${c.body}`.toLowerCase().includes(q.toLowerCase())), [canned, q]);
   return (
-    <Menu align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><MessageSquareText className="h-3.5 w-3.5" /><span className="hidden sm:inline">Canned</span></span>}>
+    <Menu floating align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><MessageSquareText className="h-3.5 w-3.5" /><span className="hidden sm:inline">Canned</span></span>}>
       {(close) => (
         <div className="w-72 p-1">
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search responses" className="mb-1 h-7 text-[12.5px]" aria-label="Search canned responses" autoFocus />

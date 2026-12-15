@@ -174,11 +174,11 @@ export async function searchLinkedInPeopleAction(brand: string, q: string): Prom
 }
 
 /** AI: a warm comment for a LinkedIn post that tags relevant PU people from the directory. */
-export async function suggestLinkedInTagsAction(brand: string, ticketId: string): Promise<ActionResult<{ comment: string; mentions: import("@/lib/cx/inbox/linkedin-people").TagPerson[]; reasons: { urn: string; why: string }[] }>> {
+export async function suggestLinkedInTagsAction(brand: string, ticketId: string, opts: { allowNoCandidates?: boolean } = {}): Promise<ActionResult<{ comment: string; mentions: import("@/lib/cx/inbox/linkedin-people").TagPerson[]; reasons: { urn: string; why: string }[] }>> {
   return run(brand, async () => {
     if (!aiConfigured()) throw new AppError("Connect an AI key (Gemini or Sarvam) to suggest people to tag.");
     const { suggestLinkedInTags } = await import("@/lib/cx/inbox/linkedin-suggest");
-    return suggestLinkedInTags(brand, ticketId);
+    return suggestLinkedInTags(brand, ticketId, opts);
   }, { write: false, revalidate: false });
 }
 

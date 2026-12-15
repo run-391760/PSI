@@ -15,7 +15,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { Dialog, Menu } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
-import { mentionHref, type LinkedInSpan } from "@/lib/cx/inbox/linkedin-text";
+import { mentionHref, type LinkedInSpan, hasLittleMarkup, parseLittleText } from "@/lib/cx/inbox/linkedin-text";
 import { crmLabel, linkSegments, sentReplyActions, SETTABLE_STATUSES, type CrmStatus } from "@/lib/cx/inbox/model";
 import type { Attachment, MessageRow, TicketDetail } from "@/lib/cx/inbox/store";
 import { publicLink } from "@/lib/cx/inbox/links";
@@ -477,7 +477,11 @@ function Links({ text }: { text: string }) {
  * Message text with LinkedIn's highlights: tagged people and organizations in bold link colour (pages open on
  * LinkedIn), hashtags linking to LinkedIn's hashtag feed — the way LinkedIn itself shows them.
  */
-function Body({ text, rich }: { text: string; rich?: LinkedInSpan[] | null }) {
+function Body({ text: raw, rich: richIn }: { text: string; rich?: LinkedInSpan[] | null }) {
+  // LinkedIn markup still in a stored message (saved before it was parsed): parse it here so it never shows raw.
+  const parsed = !richIn?.length && hasLittleMarkup(raw) ? parseLittleText(raw) : null;
+  const text = parsed?.text ?? raw;
+  const rich = parsed?.spans ?? richIn;
   const spans = (rich ?? []).filter((s) => s.start >= 0 && s.start + s.length <= text.length).sort((a, b) => a.start - b.start);
   if (!spans.length) return <Links text={text} />;
   const out: React.ReactNode[] = [];

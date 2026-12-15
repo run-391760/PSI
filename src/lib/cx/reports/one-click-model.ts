@@ -18,7 +18,7 @@ export type OneClickChoice = OneClickReport | "all";
 export const SOV_SHEETS = ["Buzz Trend", "Buzz Stats", "Overall Sentiment", "Relative Share of Voice", "Top Posts", "Word Cloud"] as const;
 export const SENTIMENT_SHEETS = [
   "Sentiment KPIs", "Sentiment Over Time", "Sentiment Peaks", "Overall Sentiment", "Sentiment By Brand", "Most and Least", "By Media Type", "Positive Words", "Negative Words",
-  "Current Trends", "Top Positive Posts", "Top Negative Posts",
+  "Current Trends", "Top Positive Posts", "Top Negative Posts", "Emotions & Tone",
 ] as const;
 export const TICKETING_SHEETS = ["Ticket Statistics", "Reply TAT", "Ticket Trend", "Ticket Trend Stats", "First Time Resolution", "Ticket Tracker"] as const;
 
@@ -60,6 +60,7 @@ export type SentimentInput = {
   clouds: { positive: Word[]; negative: Word[] };
   trends: { label: string; range: Range; counts: Counts; change: Record<Sentiment, number | null> }[];
   top: { positive: Post[]; negative: Post[] };
+  emotions?: { scored: number; unscored: number; emotions: { emotion: string; count: number; positive: number; negative: number; neutral: number; pct: number }[]; sarcasm: number; humor: number };
 };
 
 // ---------------------------------------------------------------- ticketing aggregation
@@ -188,6 +189,20 @@ export function sentimentSheets(v: SentimentInput, interval: Interval): Sheet[] 
     },
     { name: "Top Positive Posts", rows: postRows(v.top.positive) },
     { name: "Top Negative Posts", rows: postRows(v.top.negative) },
+    {
+      name: "Emotions & Tone",
+      rows: v.emotions
+        ? [
+            ["Emotion", "Conversations", "Share of AI-scored %", "Positive", "Negative", "Neutral"],
+            ...v.emotions.emotions.map((e) => [e.emotion[0].toUpperCase() + e.emotion.slice(1), e.count, r1(e.pct), e.positive, e.negative, e.neutral]),
+            [],
+            ["Sarcastic", v.emotions.sarcasm],
+            ["Humorous / banter", v.emotions.humor],
+            ["AI-scored conversations", v.emotions.scored],
+            ["Not yet scored by AI", v.emotions.unscored],
+          ]
+        : [["Emotion", "Conversations"]],
+    },
   ];
 }
 

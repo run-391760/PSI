@@ -498,6 +498,7 @@ export async function createTicket(input: InboundInput) {
   // when AI is off, over its daily cap or slow (short timeout: webhooks must answer quickly).
   const [ai] = await aiSentiments([text], { timeoutMs: 12_000 });
   if (ai) { a.sentiment = ai.sentiment; a.sentimentScore = ai.score; }
+  const tone = ai ? { emotion: ai.emotion, sarcasm: ai.sarcasm, humor: ai.humor } : null;
   // Rules and SLA are resolved before the transaction (PGlite runs one connection; no queries outside `q` inside it).
   const rules = await loadRules(query, input.projectId);
   const { actions, matched } = evaluateRules(rules, { channel: input.channelKind, subject: input.subject, body: input.body, intent: a.intent, sentiment: a.sentiment, language: a.language, email: input.contact.email ?? null });
@@ -527,6 +528,7 @@ export async function createTicket(input: InboundInput) {
     }
     return { id, number: n, contactId, due };
   });
+  if (tone) await query("UPDATE cx_tickets SET emotion=$2, sarcasm=$3, humor=$4, sentiment_source=COALESCE(sentiment_source,'ai') WHERE id=$1", [result.id, tone.emotion, tone.sarcasm, tone.humor]).catch(() => {});
   await scheduleSlaChecks(input.projectId, result.id, ...[result.due.firstResponseDue, result.due.resolutionDue].filter((d): d is string => !!d)).catch(() => {});
   // Admin automation hooks (WP2): never block ingestion.
   try {

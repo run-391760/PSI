@@ -65,18 +65,46 @@ export async function chartInsight(chart: { title: string; metric: string; range
  *   const r = await groundedReply(projectId, ticketId);
  *   // r = { text: string | null (null = AI off), sources: KbHit[], ai: boolean }
  */
+/**
+ * Public posts and comments (LinkedIn, Facebook, Instagram, X, YouTube threads) are answered in the university's
+ * public social voice, not as a help desk: short, specific, warm, and no support-desk lines on a celebration.
+ */
+export const PUBLIC_THREAD = /^(lic|lip)\||^(fbc|fbp|fbr|igc|igm|igt):|^(x|youtube|reddit):/;
+export function socialVoice(brand: string, channel: string) {
+  const net = channel === "linkedin" ? "LinkedIn" : channel === "instagram" ? "Instagram" : channel === "facebook" ? "Facebook" : channel === "x" ? "X" : channel === "youtube" ? "YouTube" : "social media";
+  return `You write public ${net} comments for ${brand}'s official account, replying to a post or comment by a student, alumnus, parent or member of the public. Everyone can read the reply.
+Voice: a proud, warm university that knows its people. Specific to what they actually said (degree, achievement, event, feeling). Human and natural, never corporate.
+Rules:
+- ${channel === "linkedin" ? "25 to 45 words. Professional and warm; at most one hashtag, and only #ParulUniversity or one already in their post." : channel === "x" ? "Under 240 characters." : "20 to 40 words. One or two fitting emojis are fine."}
+- Celebrations, milestones, thanks and praise: congratulate or thank them for the specific thing, add one line of genuine pride or encouragement for what comes next. Do NOT offer help, services, "let us know", "feel free to ask", "we noticed your post" or "I'll check".
+- Questions: answer only from the knowledge base below; if it does not cover it, invite them to message the official page.
+- Complaints or criticism: acknowledge calmly in one line and invite them to message the page with details. Never argue, never admit fault or promise outcomes in public.
+- No made-up facts, numbers, rankings or placements. Address them by first name when the conversation shows it.
+Reply with the comment text only.`;
+}
+
 export async function groundedReply(projectId: string, ticketId: string, opts: { tone?: string } = {}): Promise<{ text: string | null; sources: KbHit[]; ai: boolean }> {
-  const [t] = await query<{ subject: string; brand: string }>("SELECT t.subject, p.name AS brand FROM cx_tickets t JOIN projects p ON p.id=t.project_id WHERE t.id=$1 AND t.project_id=$2", [ticketId, projectId]);
+  const [t] = await query<{ subject: string; brand: string; channel_kind: string; thread: string | null; contact: string | null }>(
+    "SELECT t.subject, p.name AS brand, t.channel_kind, t.external_thread_id AS thread, c.name AS contact FROM cx_tickets t JOIN projects p ON p.id=t.project_id LEFT JOIN cx_contacts c ON c.id=t.contact_id WHERE t.id=$1 AND t.project_id=$2",
+    [ticketId, projectId],
+  );
   if (!t) return { text: null, sources: [], ai: aiConfigured() };
-  const msgs = (await query<{ direction: "in" | "out"; body: string }>("SELECT direction,body FROM cx_messages WHERE ticket_id=$1 AND direction IN ('in','out') ORDER BY created_at DESC LIMIT 12", [ticketId])).reverse();
+  const { hasLittleMarkup, parseLittleText } = await import("@/lib/cx/inbox/linkedin-text");
+  // Clean text for the model: LinkedIn markup parsed, the "Mentioned your page…: <link>" footer dropped.
+  const clean = (b: string) => (hasLittleMarkup(b) ? parseLittleText(b).text : b).replace(/\n\n[^\n]{3,80}:\s+https?:\/\/\S+\s*$/, "");
+  const msgs = (await query<{ direction: "in" | "out"; body: string }>("SELECT direction,body FROM cx_messages WHERE ticket_id=$1 AND direction IN ('in','out') ORDER BY created_at DESC LIMIT 12", [ticketId])).reverse().map((m) => ({ ...m, body: clean(m.body) }));
+  const isPublic = PUBLIC_THREAD.test(t.thread ?? "");
   const lastIn = msgs.filter((m) => m.direction === "in").slice(-2).map((m) => m.body).join(" ");
   const sources = await searchKb(projectId, `${t.subject} ${lastIn}`.slice(0, 1000), 3);
   if (!aiConfigured()) return { text: null, sources, ai: false };
   const arts = await articleTexts(projectId, sources.map((s) => s.id));
   const kb = arts.map((a, i) => `[${i + 1}] ${a.title}\n${a.body}`).join("\n\n");
+  const author = t.contact && !/^(LinkedIn member|LinkedIn page|Visitor|Unknown)$/i.test(t.contact) ? t.contact.replace(/^@/, "") : null;
   const text = await complete(
-    `You are a support agent for ${t.brand}. Write the next reply to the customer (${opts.tone ?? "friendly, concise, helpful"}). Use the knowledge-base articles when relevant and do not invent policies, prices or facts beyond them and the conversation. If the articles don't cover the question, say you will check. Reply with the message text only; do not include citation markers.`,
-    `Knowledge base:\n${kb || "(no matching articles)"}\n\nConversation:\n${msgs.map((m) => `${m.direction === "in" ? "Customer" : "Agent"}: ${m.body.slice(0, 3000)}`).join("\n")}`,
+    isPublic
+      ? socialVoice(t.brand, t.channel_kind)
+      : `You are a support agent for ${t.brand}. Write the next reply to the customer (${opts.tone ?? "friendly, concise, helpful"}). Use the knowledge-base articles when relevant and do not invent policies, prices or facts beyond them and the conversation. If the articles don't cover the question, say you will check. Reply with the message text only; do not include citation markers.`,
+    `${isPublic && author ? `Author: ${author}\n\n` : ""}Knowledge base:\n${kb || "(no matching articles)"}\n\nConversation:\n${msgs.map((m) => `${m.direction === "in" ? (isPublic ? "Post / comment" : "Customer") : (isPublic ? "Our earlier reply" : "Agent")}: ${m.body.slice(0, 3000)}`).join("\n")}`,
     700,
   );
   return { text, sources, ai: true };

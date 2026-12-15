@@ -43,11 +43,13 @@ const local = (v: unknown, off: number) => new Date(new Date(v as string).getTim
 type MentionDb = {
   id: string; topic_id: string | null; source: string; url: string | null; author: string; author_handle: string | null; title: string; body: string;
   at: string; sentiment: string | null; sentiment_score: number | null; engagement: Record<string, unknown> | null; ticket_id: string | null; ticket_number: number | null;
+  emotion: string | null; sarcasm: boolean | null; humor: boolean | null;
 };
 type TicketDb = {
   id: string; number: number; subject: string; status: string; overlay: string | null; last_direction: string | null; channel_kind: string; channel_id: string | null;
   external_thread_id: string | null; sentiment: string | null; at: string; assignee_id: string | null; in_queue: boolean | null; contact: string | null; avatar_url: string | null;
   handle: string | null; first_body: string | null; mention_id: string | null; mention_topic: string | null; mention_url: string | null;
+  emotion: string | null; sarcasm: boolean | null; humor: boolean | null;
 };
 
 /** Listening mentions in the span (publish basis = published time, created basis = fetched time). */
@@ -55,7 +57,7 @@ export async function loadMentionRows(ctx: ReportCtx, span: Range, basis: Basis 
   const { start, end } = bounds(span, ctx.offsetMin);
   const col = basis === "created" ? "m.fetched_at" : "COALESCE(m.published_at, m.fetched_at)";
   const rows = await query<MentionDb>(
-    `SELECT m.id,m.topic_id,m.source,m.url,m.author,m.author_handle,m.title,left(m.body,1200) AS body,${col} AS at,m.sentiment,m.sentiment_score,m.engagement,m.ticket_id,t.number AS ticket_number
+    `SELECT m.id,m.topic_id,m.source,m.url,m.author,m.author_handle,m.title,left(m.body,1200) AS body,${col} AS at,m.sentiment,m.sentiment_score,m.engagement,m.ticket_id,t.number AS ticket_number,m.emotion,m.sarcasm,m.humor
        FROM cx_mentions m LEFT JOIN cx_tickets t ON t.id=m.ticket_id
       WHERE m.project_id=$1 AND m.status<>'ignored' AND ${col} >= $2 AND ${col} <= $3 ORDER BY ${col} DESC LIMIT ${LIMIT}`,
     [ctx.brandId, start, end],
@@ -65,6 +67,7 @@ export async function loadMentionRows(ctx: ReportCtx, span: Range, basis: Basis 
     kind: "mention" as const,
     at: local(m.at, ctx.offsetMin),
     sentiment: asSentiment(m.sentiment),
+    emotion: m.emotion, sarcasm: m.sarcasm, humor: m.humor,
     entities: ctx.scope.mentionEntities({ topic_id: m.topic_id, source: m.source }),
     mediaType: mentionMediaType(m.source),
     network: m.source,
@@ -88,7 +91,7 @@ export async function loadTicketRows(ctx: ReportCtx, span: Range, opts: { basis?
   const { start, end } = bounds(span, ctx.offsetMin);
   const col = basis === "publish" ? "COALESCE(fm.created_at, t.created_at)" : "t.created_at";
   const rows = await query<TicketDb>(
-    `SELECT t.id,t.number,t.subject,t.status,tm.crm_status AS overlay,t.channel_kind,t.channel_id,t.external_thread_id,t.sentiment,${col} AS at,t.assignee_id,st.in_queue,
+    `SELECT t.id,t.number,t.subject,t.status,tm.crm_status AS overlay,t.channel_kind,t.channel_id,t.external_thread_id,t.sentiment,t.emotion,t.sarcasm,t.humor,${col} AS at,t.assignee_id,st.in_queue,
             c.name AS contact,c.avatar_url,(SELECT value FROM jsonb_each_text(COALESCE(c.handles,'{}'::jsonb)) LIMIT 1) AS handle,left(fm.body,1200) AS first_body,
             (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note' ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS last_direction,
             mn.id AS mention_id, mn.topic_id AS mention_topic, mn.url AS mention_url
@@ -108,6 +111,7 @@ export async function loadTicketRows(ctx: ReportCtx, span: Range, opts: { basis?
       kind: "ticket" as const,
       at: local(t.at, ctx.offsetMin),
       sentiment: asSentiment(t.sentiment),
+      emotion: t.emotion, sarcasm: t.sarcasm, humor: t.humor,
       entities: ctx.scope.ticketEntities({ channel_id: t.channel_id, channel_kind: t.channel_kind, mention_topic: t.mention_topic, from_mention: !!t.mention_id }, !!opts.dedupe),
       mediaType: mediaTypeOf(t),
       network: t.channel_kind,

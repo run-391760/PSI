@@ -13,6 +13,7 @@ import { removeFromQueueAction } from "@/app/(app)/cx/inbox/queued/actions";
 import { likeAction } from "@/app/(app)/cx/listening/actions";
 import { createTicketFromMentionAction, mentionSentimentAction, mentionStatusAction, ticketThreadAction, type ThreadMessage } from "@/app/(app)/cx/ticket/actions";
 import { NetworkIcon } from "@/components/cx/network-icon";
+import { hasLittleMarkup, parseLittleText } from "@/lib/cx/inbox/linkedin-text";
 import { TaskDialog } from "@/components/cx/ops/task-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, Menu } from "@/components/ui/dialog";
@@ -181,7 +182,9 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
 
 // ---------------------------------------------------------------- body
 
-function Body({ text, media, small }: { text: string; media: CardMedia[]; small?: boolean }) {
+function Body({ text: raw, media, small }: { text: string; media: CardMedia[]; small?: boolean }) {
+  // LinkedIn markup still in a stored message: show it the way LinkedIn does.
+  const text = hasLittleMarkup(raw) ? parseLittleText(raw).text : raw;
   const { href } = useStreamHref();
   const [open, setOpen] = useState(false);
   const clamp = needsClamp(text) || media.length > 3;

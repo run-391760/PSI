@@ -82,6 +82,8 @@ async function conversationItems(ctx: ReportCtx, spec: DrillSpec): Promise<Drill
     rows = rows.filter((r) => r.ticketId && ids.has(r.ticketId));
   }
   if (d.unresolved === "1") rows = rows.filter((r) => r.kind === "ticket" && !["solved", "closed", "ignored"].includes(r.status ?? ""));
+  // Emotions & tone widget: the conversations with this AI emotion.
+  if (d.emotion) rows = rows.filter((r) => r.emotion === d.emotion);
   if (d.repliedBy) {
     const [a, b] = utcBounds(ctx, win);
     const ids = new Set((await query<{ ticket_id: string }>("SELECT DISTINCT m.ticket_id FROM cx_messages m JOIN cx_tickets t ON t.id=m.ticket_id WHERE t.project_id=$1 AND m.direction='out' AND m.author_user_id=$2 AND m.created_at >= $3 AND m.created_at <= $4", [ctx.brandId, d.repliedBy, a, b])).map((x) => x.ticket_id));

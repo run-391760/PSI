@@ -3,6 +3,7 @@ import { requirePageUser } from "@/lib/auth";
 import { cxContext } from "@/lib/cx/context";
 import { mediaLabel } from "@/lib/cx/ops/model";
 import { reportContext } from "@/lib/cx/reports/data";
+import { EMOTION_LABEL, type Emotion } from "@/lib/cx/sentiment-ai";
 import { drillBase, sentimentView } from "@/lib/cx/reports/listening";
 import { dmy, previousRange, rangeLabel, SENTIMENT_COLOR, SENTIMENT_LABEL, SENTIMENTS, type Sentiment } from "@/lib/cx/reports/model";
 import { NoBrand } from "@/components/cx/insights/common";
@@ -103,6 +104,22 @@ export default async function SentimentPage({ searchParams }: { searchParams: Pr
               <ColumnChartK data={v.byEntity} catLabels={names} mode="percent" series={sentSeries} drill={{ base, series: "sentiment", x: "entity" }} yLabel="% of conversations" height={300} />
             </Widget>
           </div>
+
+          {/* AI emotion and tone: what people feel, beyond positive / negative (sarcasm and humor included). */}
+          <Widget id="cx-reports.sentiment.emotions" title="Emotions & tone" info="AI reads each conversation's strongest emotion, and whether it is sarcastic or humorous. Sarcastic praise counts as negative; banter is judged by what it says about the university."
+            table={{ columns: ["Emotion", "Conversations", "Positive", "Negative", "Neutral"], rows: v.emotions.emotions.map((e) => [EMOTION_LABEL[e.emotion as Emotion] ?? e.emotion, e.count, e.positive, e.negative, e.neutral]) }}>
+            {v.emotions.scored ? (
+              <>
+                <ColumnChartK data={v.emotions.emotions.map((e) => ({ key: e.emotion, positive: e.positive, negative: e.negative, neutral: e.neutral }))} catLabels={EMOTION_LABEL} horizontal series={sentSeries} drill={{ base, series: "sentiment", x: "dims.emotion" }} height={Math.max(200, v.emotions.emotions.length * 34 + 70)} />
+                <p className="mt-2 text-[12.5px] text-text-2">
+                  <b className="text-text">{v.emotions.sarcasm}</b> sarcastic · <b className="text-text">{v.emotions.humor}</b> humorous / banter · {v.emotions.scored} of {v.emotions.scored + v.emotions.unscored} conversations read by AI
+                  {v.emotions.unscored > 0 ? " (older ones are filled in hourly)" : ""}.
+                </p>
+              </>
+            ) : (
+              <p className="py-8 text-center text-[13px] text-text-3">No conversations in this period have been read by AI yet. Emotions are added as new mentions and tickets arrive, and older ones are filled in hourly.</p>
+            )}
+          </Widget>
 
           <Widget id="cx-reports.sentiment.extremes" title="Most and least positive / negative" bare>
             <div className="space-y-3">

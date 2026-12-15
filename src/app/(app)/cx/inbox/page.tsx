@@ -49,7 +49,9 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const channels = await listChannels(brand.id);
   await ensureInboxJobs(brand.id, user.id, channels.some((c) => c.kind === "email" && c.status !== "paused")).catch(() => {});
   await fireDueReminders(brand.id).catch(() => 0);
-  await Promise.all([syncPostKeys(brand.id).catch(() => 0), fireDueTasks(brand.id).catch(() => 0), ensureOpsJobs(brand.id).catch(() => {})]);
+  await Promise.all([syncPostKeys(brand.id).catch(() => 0), fireDueTasks(brand.id).catch(() => 0), ensureOpsJobs(brand.id).catch(() => {}),
+    // LinkedIn messages saved before their text was parsed (cheap when none are left).
+    import("@/lib/cx/inbox/linkedin-people").then((p) => p.fixLinkedInBacklog(brand.id, 100)).catch(() => 0)]);
   const [defs, tree] = await Promise.all([getFieldDefs(brand.id).catch(() => []), getClassificationTree(brand.id).catch(() => [])]);
   const fieldDefs = defs.filter((d) => d.scope === "ticket");
   const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group };

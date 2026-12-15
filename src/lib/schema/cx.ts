@@ -122,4 +122,11 @@ ALTER TABLE cx_mentions ADD COLUMN IF NOT EXISTS translation text;
 -- Where a sentiment label came from: 'ai' (Gemini/Sarvam), 'manual' (a person), 'rating' (stars); NULL = word list.
 ALTER TABLE cx_mentions ADD COLUMN IF NOT EXISTS sentiment_source text;
 ALTER TABLE cx_tickets ADD COLUMN IF NOT EXISTS sentiment_source text;
+-- AI emotion and tone (same call as sentiment): the main emotion, and whether the text is sarcastic or humorous.
+ALTER TABLE cx_mentions ADD COLUMN IF NOT EXISTS emotion text;
+ALTER TABLE cx_mentions ADD COLUMN IF NOT EXISTS sarcasm boolean;
+ALTER TABLE cx_mentions ADD COLUMN IF NOT EXISTS humor boolean;
+ALTER TABLE cx_tickets ADD COLUMN IF NOT EXISTS emotion text;
+ALTER TABLE cx_tickets ADD COLUMN IF NOT EXISTS sarcasm boolean;
+ALTER TABLE cx_tickets ADD COLUMN IF NOT EXISTS humor boolean;
 `;

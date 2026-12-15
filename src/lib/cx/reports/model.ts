@@ -90,6 +90,8 @@ export function dhm(seconds: number | null | undefined) {
 export type RRow = {
   id: string;
   kind: "mention" | "ticket";
+  /** AI emotion and tone (null until scored by AI). */
+  emotion?: string | null; sarcasm?: boolean | null; humor?: boolean | null;
   /** Local-time ISO instant used for bucketing (publish or created basis). */
   at: string;
   sentiment: Sentiment;
@@ -118,6 +120,20 @@ export type RRow = {
   deletable?: boolean;
 };
 export type Entity = { id: string; name: string; kind: "cluster" | "topic" | "profile" | "brand" | "owned" | "other" };
+
+/** Emotion and tone breakdown (pure): each AI-scored row's main emotion, plus sarcastic / humorous counts. */
+export function emotionCounts(rows: Pick<RRow, "emotion" | "sarcasm" | "humor" | "sentiment">[]) {
+  const scored = rows.filter((r) => r.emotion);
+  const by = new Map<string, { count: number; positive: number; negative: number; neutral: number }>();
+  for (const r of scored) {
+    const e = by.get(r.emotion!) ?? { count: 0, positive: 0, negative: 0, neutral: 0 };
+    e.count++;
+    e[r.sentiment]++;
+    by.set(r.emotion!, e);
+  }
+  const emotions = [...by.entries()].map(([emotion, v]) => ({ emotion, ...v, pct: scored.length ? (v.count / scored.length) * 100 : 0 })).sort((a, b) => b.count - a.count);
+  return { scored: scored.length, unscored: rows.length - scored.length, emotions, sarcasm: rows.filter((r) => r.sarcasm).length, humor: rows.filter((r) => r.humor).length };
+}
 
 export function sentimentCounts(rows: Pick<RRow, "sentiment">[]) {
   const c = { total: rows.length, positive: 0, negative: 0, neutral: 0 };
