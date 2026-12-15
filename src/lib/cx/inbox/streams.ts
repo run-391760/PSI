@@ -36,7 +36,7 @@ export async function messageCardsByIds(userId: string, ids: string[], projectId
   const rows = await query<MessageCardRow>(
     `SELECT m.id,m.ticket_id,t.number,t.subject,m.direction,m.author_name,m.body,m.attachments,m.created_at,t.channel_kind,t.channel_id,ch.name AS channel_name,
             ${MEDIA_SQL} AS media_type,
-            (SELECT value FROM jsonb_each_text(COALESCE(c.handles,'{}'::jsonb)) LIMIT 1) AS contact_handle,
+            COALESCE(NULLIF(c.attributes->>'username',''), (SELECT value FROM jsonb_each_text(COALESCE(c.handles,'{}'::jsonb)) LIMIT 1)) AS contact_handle, c.name AS contact_name,
             t.status AS crm_status, t.sentiment, t.priority, t.assignee_id, COALESCE(NULLIF(u.name,''),u.email) AS assignee_name,
             EXISTS (SELECT 1 FROM cx_ops_bookmarks b WHERE b.message_id=m.id AND b.user_id=$2) AS bookmarked,
             fm.id AS first_id, fm.body AS first_body, fm.created_at AS first_at, fm.attachments AS first_attachments,

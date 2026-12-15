@@ -1,6 +1,7 @@
 import { Columns3, Radio } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ticketHref } from "@/lib/cx/inbox/stream";
 import { DonutChart } from "@/components/charts/donut-chart";
 import { TrendChart } from "@/components/charts/trend-chart";
 import { BrandSwitcher } from "@/components/cx/brand-switcher";
@@ -25,13 +26,15 @@ import { cn } from "@/lib/utils";
 export const metadata: Metadata = { title: "Command centre" };
 export const dynamic = "force-dynamic";
 
-function Big({ label, value, change, upIsGood = true, sub }: { label: string; value: string; change?: number | null; upIsGood?: boolean; sub?: string }) {
+/** A headline number; with `href` the whole tile opens the list behind it. */
+function Big({ label, value, change, upIsGood = true, sub, href }: { label: string; value: string; change?: number | null; upIsGood?: boolean; sub?: string; href?: string }) {
+  const Tag = href ? Link : "div";
   return (
-    <div className="min-w-0 rounded-lg border border-border bg-surface p-3">
+    <Tag href={href as string} className={cn("block min-w-0 rounded-lg border border-border bg-surface p-3", href && "transition-colors hover:border-link hover:bg-surface-2")} title={href ? `Open ${label.toLowerCase()}` : undefined}>
       <div className="text-[12px] font-medium text-text-2">{label}</div>
       <div className="mt-1 text-[28px] leading-none font-semibold text-text tabular-nums">{value}</div>
       <div className="mt-1.5 text-[12px] text-text-3">{change !== undefined ? <><Change value={change ?? null} upIsGood={upIsGood} /> vs previous 24h</> : sub}</div>
-    </div>
+    </Tag>
   );
 }
 
@@ -62,12 +65,12 @@ export default async function CommandPage({ searchParams }: { searchParams: Prom
       {header}
       <CommandWall title={`${brand.name} · live`} updatedAt={d.now}>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          <Big label="Mentions (24h)" value={num(s.mentions)} change={delta(s.mentions, d.prev.mentions)} />
-          <Big label="Negative (24h)" value={num(s.negative)} change={delta(s.negative, d.prev.negative)} upIsGood={false} />
-          <Big label="Net sentiment" value={s.netSentiment == null ? "n/a" : `${s.netSentiment > 0 ? "+" : ""}${Math.round(s.netSentiment)}`} sub={d.prev.netSentiment == null ? "previous 24h n/a" : `previous 24h ${Math.round(d.prev.netSentiment)}`} />
-          <Big label="Potential reach" value={s.reach == null ? "n/a" : compact(s.reach)} change={delta(s.reach, d.prev.reach)} />
-          <Big label="Open crises" value={num(d.events.length)} sub={d.events[0] ? `latest ${timeAgo(d.events[0].detected_at)}` : "all clear"} />
-          <Big label="Open tickets" value={num(d.tickets?.open ?? 0)} sub={`${num(d.tickets?.urgent ?? 0)} high/urgent · ${num(d.tickets?.today ?? 0)} new today`} />
+          <Big label="Mentions (24h)" value={num(s.mentions)} change={delta(s.mentions, d.prev.mentions)} href={`/cx/listening/platforms?brand=${brand.id}&days=1`} />
+          <Big label="Negative (24h)" value={num(s.negative)} change={delta(s.negative, d.prev.negative)} upIsGood={false} href={`/cx/inbox?brand=${brand.id}&view=all&sentiment=negative`} />
+          <Big href={`/cx/listening/platforms?brand=${brand.id}&days=1`} label="Net sentiment" value={s.netSentiment == null ? "n/a" : `${s.netSentiment > 0 ? "+" : ""}${Math.round(s.netSentiment)}`} sub={d.prev.netSentiment == null ? "previous 24h n/a" : `previous 24h ${Math.round(d.prev.netSentiment)}`} />
+          <Big href={`/cx/listening/platforms?brand=${brand.id}&days=1`} label="Potential reach" value={s.reach == null ? "n/a" : compact(s.reach)} change={delta(s.reach, d.prev.reach)} />
+          <Big href={`/cx/crisis?brand=${brand.id}`} label="Open crises" value={num(d.events.length)} sub={d.events[0] ? `latest ${timeAgo(d.events[0].detected_at)}` : "all clear"} />
+          <Big href={`/cx/inbox?brand=${brand.id}`} label="Open tickets" value={num(d.tickets?.open ?? 0)} sub={`${num(d.tickets?.urgent ?? 0)} high/urgent · ${num(d.tickets?.today ?? 0)} new today`} />
         </div>
         <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-[2fr_1fr]">
           <Tile title="Mentions per hour · last 24h vs previous 24h">
@@ -108,7 +111,7 @@ export default async function CommandPage({ searchParams }: { searchParams: Prom
               <ul className="grid gap-2">
                 {d.sov.slice(0, 6).map((t, i) => (
                   <li key={t.id} className="grid grid-cols-[1fr_auto] items-center gap-2 text-[13px]">
-                    <span className="flex min-w-0 items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: `var(--series-${i + 1})` }} /><span className="truncate text-text">{t.name}</span></span>
+                    <Link href={`/cx/listening/platforms?brand=${brand.id}&topic=${t.id}`} className="flex min-w-0 items-center gap-2 hover:underline"><span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: `var(--series-${i + 1})` }} /><span className="truncate text-text">{t.name}</span></Link>
                     <span className="text-text-2 tabular-nums">{t.share == null ? "n/a" : pct(t.share * 100)} · {num(t.mentions)}</span>
                   </li>
                 ))}
@@ -125,9 +128,14 @@ export default async function CommandPage({ searchParams }: { searchParams: Prom
                 <div className="flex items-center gap-2 text-[12px] text-text-3">
                   <SourceIcon source={m.source} />
                   <span className="truncate font-medium text-text-2">{m.author}</span>
-                  <span className="ml-auto shrink-0">{m.published_at ? timeAgo(m.published_at) : ""}</span>
+                  {m.published_at && (m.url
+                    ? <a href={m.url} target="_blank" rel="noreferrer noopener" className="ml-auto shrink-0 text-link hover:underline" title="Open the original post">{timeAgo(m.published_at)}</a>
+                    : <span className="ml-auto shrink-0">{timeAgo(m.published_at)}</span>)}
                 </div>
-                <p className="mt-0.5 line-clamp-2 text-[13px] text-text">{m.title || m.body}</p>
+                {m.ticket_id
+                  ? <Link href={ticketHref(brand.id, m.ticket_id)} className="mt-0.5 line-clamp-2 text-[13px] text-text hover:underline">{m.title || m.body}</Link>
+                  : m.url ? <a href={m.url} target="_blank" rel="noreferrer noopener" className="mt-0.5 line-clamp-2 text-[13px] text-text hover:underline">{m.title || m.body}</a>
+                  : <p className="mt-0.5 line-clamp-2 text-[13px] text-text">{m.title || m.body}</p>}
               </li>
             ))}
             {!live.length && <li className="py-6 text-center text-[13px] text-text-3">No mentions yet.</li>}

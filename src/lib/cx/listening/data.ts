@@ -164,7 +164,8 @@ export async function setTopicActive(projectId: string, id: string, active: bool
  * per-run budget, say. It is not an `error`: showing a brand "the fetch failed" every run of a
  * backfill that is going fine teaches them to ignore the banner that matters.
  */
-export type FetchReport = { at: string; sources: Record<string, { fetched: number; inserted: number; error?: string; partial?: string; skipped?: string }>; inserted: number };
+/** Per source: `returned` = what the platform sent back (paid sources bill for these), `fetched` = what matched the topic, `inserted` = new. */
+export type FetchReport = { at: string; sources: Record<string, { returned?: number; fetched: number; inserted: number; error?: string; partial?: string; skipped?: string }>; inserted: number };
 export type ListeningSettings = SpikeSettings & {
   escalationOwner: string;
   notify: boolean;

@@ -55,7 +55,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group };
   const [tickets, counts, stats, agents, teams, tags, canned, policies, prefs, settings, signature, usedSeverities, suggestions, mailCh, topics] = await Promise.all([
     listTickets(brand.id, user.id, listFilters, 300, { fieldKeys: fieldDefs.map((d) => d.key) }),
-    viewCounts(brand.id, user.id),
+    viewCounts(brand.id, user.id, listFilters),
     inboxStats(brand.id),
     listAgents(brand.id),
     listTeams(brand.id),

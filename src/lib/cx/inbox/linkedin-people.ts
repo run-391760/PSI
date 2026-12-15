@@ -39,6 +39,40 @@ export async function learnPeople(projectId: string, spans: LinkedInSpan[], auth
     );
 }
 
+/** A username from a LinkedIn profile link (…/in/riya-shah/ → riya-shah). Pure. */
+export const usernameOf = (profileUrl: string) => /linkedin\.com\/(?:in|company|school)\/([^/?#]+)/i.exec(profileUrl)?.[1] ?? "";
+/** A LinkedIn link for a username: members under /in/, pages under /company/. Pure. */
+export const profileLink = (urn: string, username: string) => (username ? `https://www.linkedin.com/${/^urn:li:(organization|company):/.test(urn) ? "company" : "in"}/${username}/` : "");
+
+/**
+ * Record what LinkedIn says about members and pages (comment decoration, organizationsLookup). LinkedIn's own
+ * name and username replace blanks; a team-entered profile link is kept; LinkedIn photos (expiring CDN links)
+ * replace blanks and older LinkedIn photos, never a photo the team set from elsewhere.
+ */
+export async function learnIdentities(projectId: string, list: { urn: string; name: string; username: string; photo: string }[]) {
+  for (const p of list) {
+    if (!/^urn:li:(person|organization):/.test(p.urn)) continue;
+    await query(
+      `INSERT INTO cx_linkedin_people(project_id, urn, name, profile_url, photo_url) VALUES($1,$2,$3,$4,$5)
+       ON CONFLICT(project_id, urn) DO UPDATE SET
+         name=CASE WHEN excluded.name<>'' THEN excluded.name ELSE cx_linkedin_people.name END,
+         profile_url=CASE WHEN cx_linkedin_people.profile_url='' THEN excluded.profile_url ELSE cx_linkedin_people.profile_url END,
+         photo_url=CASE WHEN excluded.photo_url<>'' AND (cx_linkedin_people.photo_url='' OR cx_linkedin_people.photo_url LIKE 'https://media.licdn.com/%') THEN excluded.photo_url ELSE cx_linkedin_people.photo_url END,
+         last_seen_at=now()`,
+      [projectId, p.urn, p.name.slice(0, 120), profileLink(p.urn, p.username), p.photo.slice(0, 2000)],
+    );
+  }
+  if (list.length) await fixLinkedInBacklog(projectId, 0);
+}
+
+/** Known name and username for these URNs. */
+export async function identitiesFor(projectId: string, urns: string[]) {
+  const list = [...new Set(urns.filter(Boolean))];
+  if (!list.length) return new Map<string, { name: string; username: string }>();
+  const rows = await query<{ urn: string; name: string; profile_url: string }>("SELECT urn, name, profile_url FROM cx_linkedin_people WHERE project_id=$1 AND urn = ANY($2)", [projectId, list]);
+  return new Map(rows.map((r) => [r.urn, { name: r.name, username: usernameOf(r.profile_url) }]));
+}
+
 /** Known names for these URNs (people the brand's content has named). */
 export async function namesFor(projectId: string, urns: string[]) {
   const list = [...new Set(urns.filter(Boolean))];
@@ -70,15 +104,22 @@ export async function fixLinkedInBacklog(projectId: string, limit = 200) {
     [projectId, limit],
   );
   for (const t of subjects) await query("UPDATE cx_tickets SET subject=$2 WHERE id=$1", [t.id, parseLittleText(t.subject).text.slice(0, 300)]);
-  // Names learned since: contacts and message authors still shown as the placeholder.
+  // Names and usernames learned since: contacts and message authors still shown as the placeholder.
   await query(
     `UPDATE cx_contacts c SET name=p.name FROM cx_linkedin_people p
-      WHERE c.project_id=$1 AND p.project_id=$1 AND p.name<>'' AND c.handles->>'linkedin'=p.urn AND (c.name IS NULL OR c.name IN ('','LinkedIn member'))`,
+      WHERE c.project_id=$1 AND p.project_id=$1 AND p.name<>'' AND c.handles->>'linkedin'=p.urn AND (c.name IS NULL OR c.name IN ('','LinkedIn member','LinkedIn page'))`,
+    [projectId],
+  );
+  await query(
+    `UPDATE cx_contacts c SET attributes=COALESCE(c.attributes,'{}'::jsonb) || jsonb_build_object('username', substring(p.profile_url from 'linkedin\\.com/(?:in|company|school)/([^/?#]+)'))
+       FROM cx_linkedin_people p
+      WHERE c.project_id=$1 AND p.project_id=$1 AND p.profile_url<>'' AND c.handles->>'linkedin'=p.urn
+        AND COALESCE(c.attributes->>'username','') IS DISTINCT FROM COALESCE(substring(p.profile_url from 'linkedin\\.com/(?:in|company|school)/([^/?#]+)'),'')`,
     [projectId],
   );
   await query(
     `UPDATE cx_messages m SET author_name=p.name FROM cx_tickets t, cx_contacts c, cx_linkedin_people p
-      WHERE m.ticket_id=t.id AND t.project_id=$1 AND t.channel_kind='linkedin' AND m.direction='in' AND m.author_name='LinkedIn member'
+      WHERE m.ticket_id=t.id AND t.project_id=$1 AND t.channel_kind='linkedin' AND m.direction='in' AND m.author_name IN ('LinkedIn member','LinkedIn page')
         AND c.id=t.contact_id AND p.project_id=$1 AND p.urn=c.handles->>'linkedin' AND p.name<>''`,
     [projectId],
   );

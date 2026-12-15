@@ -11,6 +11,8 @@ export type InboundSocial = {
   thread?: { key: string; label: string; link?: string | null; /** Instagram media id: its permalink is looked up when stored. */ mediaId?: string | null };
   /** LinkedIn mention / hashtag spans of `text` (stored with the message so it shows the way LinkedIn does). */
   rich?: import("./linkedin-text").LinkedInSpan[];
+  /** The sender's public username when the network gives one (Instagram username, LinkedIn vanity name…), without "@". */
+  senderUsername?: string;
 };
 
 /**
@@ -122,7 +124,7 @@ export function mapMetaChanges(body: Obj): { items: InboundSocial[]; mentions: P
         if (String(v.from?.id ?? "") === accountId) continue;
         const root = String(v.parent_id ?? v.id);
         items.push({
-          platform: "instagram", accountId, senderId: String(v.from?.id ?? v.from?.username ?? ""), senderName: v.from?.username ? `@${v.from.username}` : "", messageId: String(v.id),
+          platform: "instagram", accountId, senderId: String(v.from?.id ?? v.from?.username ?? ""), senderName: v.from?.username ? `@${v.from.username}` : "", senderUsername: v.from?.username ? String(v.from.username) : undefined, messageId: String(v.id),
           text: String(v.text ?? "[comment]"), timestamp: iso(v.timestamp ?? entry.time), attachments: [],
           thread: { key: `igc:${root}`, label: v.media?.media_product_type === "REELS" ? "Comment on your reel" : "Comment on your post", link: null, mediaId: v.media?.id ? String(v.media.id) : null },
         });

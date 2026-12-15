@@ -268,6 +268,16 @@ function LastFetch({ source, report, connected, stored, inPeriod, period }: { so
       {r.partial}. Nothing is lost and nothing is paid for twice — the next fetch continues from here.
     </Callout>
   ) : null;
+  // Posts came back but none matched the topic's keywords: say so, because paid sources bill for what came back.
+  if (!r.fetched && (r.returned ?? 0) > 0)
+    return (
+      <>
+        {resuming}
+        <Callout tone="warning" title={`${sourceLabel(source)} returned ${r.returned} ${r.returned === 1 ? "post" : "posts"}, but none matched your keywords`}>
+          Every result was dropped because the topic’s keywords (or AND / exclude words) do not appear in it. {source === "reddit" ? "Reddit is billed per result returned, so check the topic’s keywords below, or add the brand’s own subreddits (MONID_REDDIT_SUBREDDITS) whose posts are kept without keyword matching." : "Check the topic’s keywords below."}
+        </Callout>
+      </>
+    );
   if (!r.fetched)
     return (
       <>
@@ -282,7 +292,7 @@ function LastFetch({ source, report, connected, stored, inPeriod, period }: { so
       {resuming}
       {outOfRange}
       <p className="text-[12.5px] text-text-3">
-        Last fetch: {r.fetched} {r.fetched === 1 ? "post" : "posts"} returned, {r.inserted} new.
+        Last fetch: {r.returned != null && r.returned !== r.fetched ? `${r.returned} returned, ${r.fetched} matched your keywords` : `${r.fetched} ${r.fetched === 1 ? "post" : "posts"} returned`}, {r.inserted} new.
       </p>
     </>
   );

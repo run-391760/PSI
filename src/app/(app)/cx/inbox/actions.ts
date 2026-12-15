@@ -28,7 +28,9 @@ async function run<T>(brand: string, fn: (u: { id: string; name: string; email: 
 }
 
 export async function updateTicketsAction(brand: string, ids: string[], patch: TicketPatch): Promise<ActionResult<number>> {
-  return run(brand, async (user) => {
+  return run(brand, async (user, role) => {
+    if (new Set(ids).size > 1 && (patch.status === "closed" || patch.status === "ignored") && role !== "owner")
+      throw new AppError("Only the Super Admin can close or ignore several tickets at once. Close them one at a time, or ask the Super Admin.", 403);
     const n = await updateTickets(brand, ids.slice(0, 500), patch, user.name);
     if (patch.status === "solved") await sendSurveysOnSolve(brand, ids.slice(0, 500), user.name);
     return n;
@@ -154,6 +156,10 @@ export const saveSettingsAction = async (brand: string, patch: Partial<InboxSett
 // ---------------------------------------------------------------- AI helpers (null when no AI key)
 
 export const aiRewriteAction = async (brand: string, kind: "grammar" | "translate", text: string, lang?: string) => run(brand, () => aiRewrite(kind, text, lang), { revalidate: false });
+export const translateTextAction = async (brand: string, text: string, lang = "English") => run(brand, async () => {
+  const { translateText } = await import("@/lib/cx/inbox/workspace");
+  return translateText(String(text ?? ""), lang);
+}, { write: false, revalidate: false });
 export const translateMessageAction = async (brand: string, messageId: string, lang: string) => run(brand, () => translateMessage(brand, messageId, lang), { write: false, revalidate: false });
 export const summarizeAction = async (brand: string, ticketId: string) => run(brand, () => summarizeTicket(brand, ticketId), { write: false, revalidate: false });
 

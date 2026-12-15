@@ -36,9 +36,12 @@ export function NetworkAvatar({ name, src, network, size = 36 }: { name: string;
       ) : (
         <span className="flex h-full w-full items-center justify-center rounded-full border border-border bg-surface-3 text-[12px] font-semibold text-text-2">{initials}</span>
       )}
-      <span className={cn("absolute -bottom-0.5 -left-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-surface bg-brand text-white")}>
-        {network === "task" || network === "survey" ? <NetworkGlyph network={network} className="h-2.5 w-2.5" /> : <NetworkIcon kind={network} className="h-2.5 w-2.5" />}
-      </span>
+      {network === "task" || network === "survey" ? (
+        <span className={cn("absolute -bottom-1 -left-1 flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 border-surface bg-brand text-white")}><NetworkGlyph network={network} className="h-2.5 w-2.5" /></span>
+      ) : (
+        // The network's own logo, readable at a glance (as on inbox cards).
+        <span className="absolute -bottom-1 -left-1 flex h-[20px] w-[20px] items-center justify-center rounded-full border border-border bg-surface"><NetworkIcon kind={network} className="h-[16px] w-[16px]" /></span>
+      )}
       <span className="sr-only">{networkLabel(network)}</span>
     </span>
   );

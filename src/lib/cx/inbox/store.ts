@@ -226,7 +226,7 @@ export async function listTickets(projectId: string, userId: string, f: TicketFi
             ${MEDIA_SQL} AS media_type, fm.body AS first_body, fm.created_at AS first_at, fm.author_name AS first_author,
             lm.attachments AS last_attachments, fm.attachments AS first_attachments,
             (SELECT mn.url FROM cx_mentions mn WHERE mn.ticket_id=t.id AND mn.url IS NOT NULL ORDER BY mn.published_at NULLS LAST LIMIT 1) AS mention_url,
-            (SELECT value FROM jsonb_each_text(COALESCE(c.handles,'{}'::jsonb)) LIMIT 1) AS contact_handle,
+            COALESCE(NULLIF(c.attributes->>'username',''), (SELECT value FROM jsonb_each_text(COALESCE(c.handles,'{}'::jsonb)) LIMIT 1)) AS contact_handle,
             tp.post_key, tp.post_url,
             (CASE WHEN tp.post_key IS NULL THEN 0 ELSE (SELECT count(*)::int FROM cx_ops_ticket_posts tq WHERE tq.project_id=t.project_id AND tq.post_key=tp.post_key) END) AS post_tickets,
             EXISTS (SELECT 1 FROM cx_ops_bookmarks b WHERE b.ticket_id=t.id AND b.user_id=$2 AND b.message_id IS NULL) AS bookmarked,
@@ -312,10 +312,12 @@ function normTicket<T extends Record<string, unknown>>(r: T) {
   return o as T;
 }
 
-export async function viewCounts(projectId: string, userId: string) {
+/** Ticket counts per view chip, under the same filters as the list (date range, channel, scope, search…). */
+export async function viewCounts(projectId: string, userId: string, f: TicketFilters = {}) {
+  const { where, params } = await ticketWhere(projectId, userId, f, { omit: ["view"] });
   const [r] = await query<Record<View, number>>(
-    `SELECT ${VIEWS.map((v) => `count(*) FILTER (WHERE ${viewSql(v.id, "$2")})::int AS ${v.id}`).join(",")} FROM cx_tickets t WHERE t.project_id=$1`,
-    [projectId, userId],
+    `SELECT ${VIEWS.map((v) => `count(*) FILTER (WHERE ${viewSql(v.id, "$2")})::int AS ${v.id}`).join(",")} ${FROM_TICKETS} WHERE ${where.join(" AND ")}`,
+    params,
   );
   return r;
 }

@@ -1,4 +1,5 @@
 "use server";
+import { AppError } from "@/lib/domain";
 
 import { revalidatePath } from "next/cache";
 import { actionError, type ActionResult } from "@/app/(app)/projects/actions";
@@ -36,7 +37,12 @@ export const deleteQuickActionAction = async (brand: string, id: string) => act(
  */
 export async function runQuickActionAction(brand: string, id: string, ticketIds: string[]): Promise<ActionResult<{ tickets: number; failed: number }>> {
   try {
-    const { user } = await brandUser(brand);
+    const { user, project } = await brandUser(brand);
+    if (new Set(ticketIds).size > 1 && project.role !== "owner") {
+      const { query } = await import("@/lib/db");
+      const [qa] = await query<{ status: string | null }>("SELECT actions->>'status' AS status FROM cx_admin_quick_actions WHERE id=$1 AND project_id=$2", [id, brand]).catch(() => []);
+      if (qa?.status === "closed" || qa?.status === "ignored") throw new AppError("Only the Super Admin can close or ignore several tickets at once.", 403);
+    }
     const data = await runQuickAction(brand, id, ticketIds, user);
     revalidatePath("/cx/inbox");
     return { ok: true, data };

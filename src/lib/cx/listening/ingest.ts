@@ -16,6 +16,9 @@ type TopicLike = Pick<Topic, "keywords" | "excluded" | "languages"> & Partial<Pi
  * engines matched the full article server-side), AND CONTAINS (strict sources), DOES NOT CONTAIN (always),
  * excluded authors/sites, languages, countries, minimum followers and verified-only (see topic-query.ts).
  */
+/** The words in a link's path: "/r/paruluniversity/comments/a1/parul_university_mca/" → "r paruluniversity comments a1 parul university mca". Pure. */
+export const linkWords = (url: string) => { try { return decodeURIComponent(new URL(url).pathname).replace(/[/_+-]+/g, " ").trim(); } catch { return ""; } };
+
 export function prepareMentions(raw: RawMention[], topic: TopicLike, source: ListenSource, opts: { keepAll?: boolean } = {}) {
   const spec = topicSpec({ and_contains: [], exclude_authors: [], exclude_sites: [], countries: [], min_followers: 0, verified_only: false, ...topic });
   const seen = new Set<string>();
@@ -24,7 +27,10 @@ export function prepareMentions(raw: RawMention[], topic: TopicLike, source: Lis
     seen.add(r.externalId);
     const text = `${r.title} ${r.body}`.trim();
     if (!text) return [];
-    if (!opts.keepAll && !r.trusted && (STRICT_MATCH[source] ? !matchesSpec(text, spec) : isExcluded(text, spec.excluded))) return [];
+    // Reddit comments rarely repeat the brand's name; their link carries the post's title and subreddit
+    // (/r/paruluniversity/comments/x/parul_university_online_mca/…), so keywords are matched there too.
+    const matchText = source === "reddit" && r.url ? `${text} ${linkWords(r.url)}` : text;
+    if (!opts.keepAll && !r.trusted && (STRICT_MATCH[source] ? !matchesSpec(matchText, spec) : isExcluded(text, spec.excluded))) return [];
     const a = analyzeText(text);
     const language = r.language ?? a.language;
     if (rejectReason({ ...r, language, site: source === "news" ? r.authorHandle : null }, spec)) return [];
@@ -114,8 +120,9 @@ async function ingestRun(project: Project, progress: (done: number, total: numbe
   const { getExtraSettings, ticketNewMentions } = await import("./crisis2");
   const autoTicketEvery = (await getExtraSettings(project.id)).autoTicketEvery;
   const newMentionIds: string[] = [];
-  const bump = (s: string, patch: { fetched?: number; inserted?: number; error?: string; partial?: string; skipped?: string }) => {
-    const r = (report.sources[s] ??= { fetched: 0, inserted: 0 });
+  const bump = (s: string, patch: { returned?: number; fetched?: number; inserted?: number; error?: string; partial?: string; skipped?: string }) => {
+    const r = (report.sources[s] ??= { returned: 0, fetched: 0, inserted: 0 });
+    r.returned = (r.returned ?? 0) + (patch.returned ?? 0);
     r.fetched += patch.fetched ?? 0;
     r.inserted += patch.inserted ?? 0;
     if (patch.error) r.error = r.error ? `${r.error}; ${patch.error}` : patch.error;
@@ -143,7 +150,7 @@ async function ingestRun(project: Project, progress: (done: number, total: numbe
       const raw = await fetchSource(source, { keywords: topic.keywords, excluded: topic.excluded, appIds: topic.app_ids, country: project.country || "US", language: project.language || "en", spec: topicSpec(topic), brand: { projectId: project.id, ownerId: project.owner_id, country: project.country || "US" }, topicKind: topic.kind, cancelled });
       const rows = prepareMentions(raw, topic, source);
       const { inserted, ids } = await storeMentions(project.id, topic.id, source, rows, { indic });
-      bump(source, { fetched: rows.length, inserted });
+      bump(source, { returned: raw.length, fetched: rows.length, inserted });
       report.inserted += inserted;
       if (autoTicketEvery) newMentionIds.push(...ids);
     } catch (e) {
@@ -153,7 +160,7 @@ async function ingestRun(project: Project, progress: (done: number, total: numbe
         try {
           const rows = prepareMentions(e.mentions, topic, source);
           const { inserted, ids } = await storeMentions(project.id, topic.id, source, rows, { indic });
-          bump(source, { fetched: rows.length, inserted });
+          bump(source, { returned: e.mentions.length, fetched: rows.length, inserted });
           report.inserted += inserted;
           if (autoTicketEvery) newMentionIds.push(...ids);
         } catch (store) {

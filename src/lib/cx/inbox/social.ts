@@ -77,6 +77,24 @@ async function saveRich(projectId: string, m: InboundSocial) {
   );
 }
 
+/**
+ * The sender's public identity on their contact, for every network: the username the network gave (shown as
+ * "@username" under the name) and a real name in place of a placeholder ("LinkedIn member").
+ */
+async function saveIdentity(projectId: string, m: InboundSocial) {
+  if (!m.senderId) return;
+  const username = (m.senderUsername ?? "").replace(/^@/, "").trim().slice(0, 100);
+  const placeholder = /^(LinkedIn member|LinkedIn page)$/.test(m.senderName) || !m.senderName;
+  if (!username && placeholder) return;
+  await query(
+    `UPDATE cx_contacts SET
+       attributes = CASE WHEN $4<>'' THEN COALESCE(attributes,'{}'::jsonb) || jsonb_build_object('username', $4::text) ELSE attributes END,
+       name = CASE WHEN $5<>'' AND (name IS NULL OR name IN ('','LinkedIn member','LinkedIn page')) THEN $5 ELSE name END
+     WHERE project_id=$1 AND handles->>$2=$3`,
+    [projectId, m.platform, m.senderId, username, placeholder ? "" : m.senderName.slice(0, 200)],
+  );
+}
+
 export async function storeSocial(items: InboundSocial[]) {
   let stored = 0;
   for (const m of items) {
@@ -91,6 +109,7 @@ export async function storeSocial(items: InboundSocial[]) {
       if (m.platform === "instagram" && !m.thread.link && m.thread.mediaId) m.thread.link = await instagramPermalink(ch, m.thread.mediaId);
       await storeThreaded(ch, { ...m, thread: m.thread });
       await saveRich(ch.project_id, m);
+      await saveIdentity(ch.project_id, m);
       stored++;
       continue;
     }
@@ -107,6 +126,7 @@ export async function storeSocial(items: InboundSocial[]) {
         subject: m.text.split("\n")[0].slice(0, 90), body: m.text, attachments, externalId: m.messageId, authorName: m.senderName || m.senderId, createdAt: m.timestamp,
       });
     await saveRich(ch.project_id, m);
+    await saveIdentity(ch.project_id, m);
     stored++;
   }
   return stored;
@@ -147,7 +167,7 @@ export async function storeMentions(pending: PendingMention[]) {
       if (!item) continue;
       const link = item.permalink ?? item.media?.permalink ?? null;
       await storeSocial([{
-        platform: "instagram", accountId: p.accountId, senderId: item.username ? `@${item.username}` : "", senderName: item.username ? `@${item.username}` : "",
+        platform: "instagram", accountId: p.accountId, senderId: item.username ? `@${item.username}` : "", senderName: item.username ? `@${item.username}` : "", senderUsername: item.username || undefined,
         messageId: String(item.id), text: String((p.commentId ? item.text : item.caption) ?? "[mention]"), timestamp: item.timestamp ?? new Date().toISOString(),
         attachments: item.media_url ? [{ type: String(item.media_type ?? "image").toLowerCase(), url: item.media_url }] : [],
         thread: { key: `igm:${p.mediaId}:${p.commentId ?? ""}`, label: p.commentId ? "Mentioned you in a comment" : "Mentioned you in a post", link },
@@ -179,7 +199,7 @@ export async function pollInstagramTags(projectId: string) {
       const since = last || Date.now() - 3 * 86_400_000;
       const fresh = ((d.data ?? []) as Obj[]).filter((x) => Date.parse(x.timestamp) > since - 60 * 60_000).reverse();
       stored += await storeSocial(fresh.map((x) => ({
-        platform: "instagram" as const, accountId, senderId: x.username ? `@${x.username}` : "", senderName: x.username ? `@${x.username}` : "", messageId: `tag:${x.id}`,
+        platform: "instagram" as const, accountId, senderId: x.username ? `@${x.username}` : "", senderName: x.username ? `@${x.username}` : "", senderUsername: x.username || undefined, messageId: `tag:${x.id}`,
         text: String(x.caption ?? "[tagged post]"), timestamp: x.timestamp, attachments: x.media_url ? [{ type: String(x.media_type ?? "image").toLowerCase(), url: x.media_url }] : [],
         thread: { key: `igt:${x.id}`, label: "Tagged you in a post", link: x.permalink ?? null },
       })));

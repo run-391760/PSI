@@ -202,6 +202,12 @@ export const isVideo = (m: CardMedia) => /^video|^reel/.test(m.type) || /\.(mp4|
 const REALTIME = new Set(["livechat", "webform", "whatsapp", "facebook_messages", "facebook_comments", "facebook_posts", "facebook_tags", "facebook_reviews", "instagram_messages", "instagram_comments", "instagram_mentions", "telegram", "discord"]);
 export const isRealtime = (mediaType: string) => REALTIME.has(mediaType);
 
+/** "@username" under the author, unless it only repeats the name (Instagram's name is its username). */
+export const handleFor = (author: string, h: string | null | undefined, email?: string | null) => {
+  const v = handleOf(h, email);
+  const bare = (s: string) => s.replace(/^@/, "").trim().toLowerCase();
+  return v && bare(v) === bare(author) ? null : v;
+};
 const handleOf = (h: string | null | undefined, email?: string | null) => {
   const s = (h ?? "").trim();
   // LinkedIn member ids (urn:li:person:…) are internal ids, not handles people recognise.
@@ -236,7 +242,7 @@ export function ticketCard(t: TicketCardRow, extra: { queued?: CardItem["queued"
   const sameAsFirst = t.messages <= 1 || (t.first_at != null && t.first_at === t.last_at) || (!firstText && !firstMedia.length);
   return {
     key: `t:${t.id}`, kind: "ticket", ticketId: t.id, number: t.number, messageId: null, mentionId: null, bookmarkId: extra.bookmarkId ?? null,
-    author: t.contact_name || t.contact_email || "Unknown", handle: handleOf(t.contact_handle, t.contact_name ? t.contact_email : null), network: mediaNetwork(t.media_type) === "other" ? t.channel_kind : mediaNetwork(t.media_type),
+    author: t.contact_name || t.contact_email || "Unknown", handle: handleFor(t.contact_name || t.contact_email || "Unknown", t.contact_handle, t.contact_name ? t.contact_email : null), network: mediaNetwork(t.media_type) === "other" ? t.channel_kind : mediaNetwork(t.media_type),
     at: t.last_at ?? t.updated_at, body: latest || (lastMedia.length ? "" : t.subject), media: lastMedia,
     first: sameAsFirst ? null : { body: firstText, at: t.first_at, media: firstMedia },
     mediaType: t.media_type, profile: t.channel_name, profileKey: profileKeyOf(t.channel_id, null, t.channel_kind), isPublic: isPublicMedia(t.media_type), direction: (t.last_direction as CardItem["direction"]) ?? null,
@@ -251,7 +257,7 @@ export function ticketCard(t: TicketCardRow, extra: { queued?: CardItem["queued"
 
 export type MessageCardRow = {
   id: string; ticket_id: string; number: number; subject: string; direction: "in" | "out" | "note"; author_name: string; body: string; attachments: Att[] | null; created_at: string;
-  channel_kind: string; channel_id: string | null; channel_name: string | null; topic_id?: string | null; topic_name?: string | null; media_type: string; contact_handle: string | null; crm_status: string; sentiment: string | null; bookmarked: boolean;
+  channel_kind: string; channel_id: string | null; channel_name: string | null; topic_id?: string | null; topic_name?: string | null; media_type: string; contact_handle: string | null; contact_name?: string | null; crm_status: string; sentiment: string | null; bookmarked: boolean;
   first_body: string | null; first_at: string | null; first_id: string | null; first_attachments?: Att[] | null; messages: number; url?: string | null; assignee_id?: string | null; assignee_name?: string | null; priority?: string | null;
 };
 export function messageCard(m: MessageCardRow, extra: { bookmarkId?: string | null; note?: string | null } = {}): CardItem {
@@ -259,7 +265,8 @@ export function messageCard(m: MessageCardRow, extra: { bookmarkId?: string | nu
   const isFirst = !m.first_id || m.first_id === m.id;
   return {
     key: `m:${m.id}`, kind: "message", ticketId: m.ticket_id, number: m.number, messageId: m.id, mentionId: null, bookmarkId: extra.bookmarkId ?? null,
-    author: m.author_name || "Unknown", handle: m.direction === "in" ? handleOf(m.contact_handle) : null, network: mediaNetwork(m.media_type) === "other" ? m.channel_kind : mediaNetwork(m.media_type),
+    author: m.author_name || "Unknown", // The contact's username only under the contact's own messages (others may reply in the same thread).
+    handle: m.direction === "in" && (m.contact_name == null || m.contact_name === m.author_name) ? handleFor(m.author_name || "Unknown", m.contact_handle) : null, network: mediaNetwork(m.media_type) === "other" ? m.channel_kind : mediaNetwork(m.media_type),
     at: m.created_at, body, media: cardMedia(m.attachments),
     first: isFirst ? null : { body: stripThreadFooter(plain(m.first_body)), at: m.first_at, media: cardMedia(m.first_attachments) },
     mediaType: m.media_type, profile: m.channel_name ?? m.topic_name ?? null, profileKey: profileKeyOf(m.channel_id, m.topic_id ?? null, m.channel_kind), isPublic: isPublicMedia(m.media_type), direction: m.direction,

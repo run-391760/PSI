@@ -37,11 +37,11 @@ export function StreamColumns({ brandId, streams }: { brandId: string; streams: 
     if (r.ok) router.push(`/cx/inbox?brand=${brandId}&ticket=${r.data.ticketId}`);
   };
   return (
-    <div className="scroll-thin flex snap-x gap-3 overflow-x-auto pb-2">
+    <div className="cx-stream-row scroll-thin flex snap-x gap-3 overflow-x-auto pb-2">
       {streams.map((s) => (
-        <section key={s.id} className="flex max-h-[75vh] w-[300px] shrink-0 snap-start flex-col rounded-lg border border-border bg-surface sm:w-[340px]">
+        <section key={s.id} className="cx-stream-col flex max-h-[calc(100dvh-14rem)] min-h-[320px] w-[300px] shrink-0 snap-start flex-col rounded-lg border border-border bg-surface sm:w-[340px]">
           <h3 className="border-b border-border px-3 py-2 text-[13px] font-semibold text-text">{s.name} <span className="font-normal text-text-3">({s.items.length})</span></h3>
-          <ul className="scroll-thin grid flex-1 content-start gap-2 overflow-y-auto p-2">
+          <ul className="scroll-thin relative grid min-h-0 flex-1 content-start gap-2 overflow-y-auto p-2">
             {s.items.map((m) => {
               const media = m.media?.[0];
               return (

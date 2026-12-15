@@ -390,6 +390,13 @@ export async function aiRewrite(kind: "grammar" | "translate", text: string, lan
     ? complete(`You fix spelling, grammar and punctuation in customer-support replies without changing their tone or language. ${keep}`, t, 1500)
     : complete(`You translate customer-support replies into ${lang}, natural and polite. ${keep}`, t, 1800);
 }
+/** Translate any card text (a ticket's latest message, a mention) for reading; nothing is stored. */
+export async function translateText(text: string, lang = "English") {
+  const body = text.slice(0, 8000).trim();
+  if (!body) throw new AppError("Nothing to translate.");
+  const key = lang.slice(0, 40);
+  return (await indicTranslate(body, key)) ?? (await complete(`Translate this social media post or message into ${key}. Keep emojis, @mentions, #hashtags and links as they are. Return only the translation. If it already is in ${key}, return it unchanged.`, body, 1800));
+}
 export async function translateMessage(projectId: string, messageId: string, lang: string) {
   const [m] = await query<{ body: string }>("SELECT m.body FROM cx_messages m JOIN cx_tickets t ON t.id=m.ticket_id WHERE m.id=$1 AND t.project_id=$2", [messageId, projectId]);
   if (!m) throw new AppError("Message not found.", 404);

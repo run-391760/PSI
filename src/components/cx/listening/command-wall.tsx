@@ -80,7 +80,7 @@ export function CommandWall({ title, updatedAt, refreshSec = 60, children, toolb
   };
   const style = { ...THEMES[theme].vars, background: "var(--bg)", color: "var(--text)" } as CSSProperties;
   return (
-    <div ref={ref} style={style} data-wall-theme={theme} className={cn("rounded-xl border border-border p-3 sm:p-4", full && "h-screen overflow-y-auto rounded-none border-0 p-6")}>
+    <div ref={ref} style={style} data-wall-theme={theme} data-wall-full={full ? "1" : undefined} className={cn("rounded-xl border border-border p-3 sm:p-4", full && "flex h-screen flex-col overflow-y-auto rounded-none border-0 p-6")}>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-[18px] font-semibold text-text">{title}</h2>
         {toolbar}
@@ -99,7 +99,8 @@ export function CommandWall({ title, updatedAt, refreshSec = 60, children, toolb
           {full ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />} {full ? "Exit" : "Full screen"}
         </button>
       </div>
-      {children}
+      {/* Full screen: the content fills the rest of the screen (stream columns stretch to the bottom). */}
+      <div className={cn(full && "flex min-h-0 flex-1 flex-col")}>{children}</div>
     </div>
   );
 }

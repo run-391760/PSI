@@ -206,7 +206,7 @@ function InboxInner(props: InboxProps) {
       </div>
       <nav className="scroll-thin flex gap-1 overflow-x-auto pb-0.5 sm:flex-wrap" aria-label="Views">
         {VIEW_LABELS.map((v) => (
-          <Link key={v.id} href={href({ view: v.id === "open" ? null : v.id, t: null })} scroll={false} className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[12px]", (filters.view ?? "open") === v.id ? "border-link bg-brand-soft font-medium text-link" : "border-border text-text-2 hover:bg-surface-3")}>
+          <Link key={v.id} href={href({ view: v.id === "open" ? null : v.id, t: null })} scroll={false} onClick={(e) => e.currentTarget.blur()} aria-current={(filters.view ?? "open") === v.id ? "page" : undefined} className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[12px]", (filters.view ?? "open") === v.id ? "border-link bg-brand-soft font-medium text-link" : "border-border text-text-2 hover:bg-surface-3")}>
             {v.label}
             <span className={cn("tabular-nums", v.id === "breached" && counts[v.id] > 0 ? "text-critical-ink" : "text-text-3")}>{counts[v.id] ?? 0}</span>
           </Link>
@@ -280,12 +280,15 @@ function InboxInner(props: InboxProps) {
     </div>
   );
 
+  // Selecting every ticket at once, and closing / ignoring several at once, are for the Super Admin (owner) only.
+  const superAdmin = props.role === "owner";
+  const bulkStatuses = SETTABLE_STATUSES.filter((s) => s.id !== "new" && (superAdmin || !["closed", "ignored"].includes(s.id)));
   const bulkBar = checked.size > 0 && props.role !== "viewer" && (
     <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-surface-2 px-3 py-2 text-[12.5px]">
       <span className="font-medium text-text">{checked.size} selected</span>
       <Button size="sm" variant="ghost" onClick={() => bulk({ assignee_id: props.me.id })}>Assign to me</Button>
       <Button size="sm" variant="ghost" onClick={() => bulk({ status: "solved" })}>Resolve</Button>
-      <BulkSelect label="Status" onPick={(v) => bulk({ status: v as TicketListRow["crm_status"] })} options={SETTABLE_STATUSES.filter((s) => s.id !== "new").map((s) => [s.id, s.label])} />
+      <BulkSelect label="Status" onPick={(v) => bulk({ status: v as TicketListRow["crm_status"] })} options={bulkStatuses.map((s) => [s.id, s.label])} />
       <BulkSelect label="Priority" onPick={(v) => bulk({ priority: v as TicketListRow["priority"] })} options={[["urgent", "Urgent"], ["high", "High"], ["normal", "Normal"], ["low", "Low"]]} />
       {props.severities.length > 0 && <BulkSelect label="Severity" onPick={(v) => bulk({ severity: v === "-" ? null : v })} options={[["-", "Not set"], ...props.severities.map((s) => [s, s] as [string, string])]} />}
       <BulkSelect label="Assign" onPick={(v) => bulk({ assignee_id: v === "-" ? null : v })} options={[["-", "Unassigned"], ...props.agents.map((a) => [a.id, a.name] as [string, string])]} />
@@ -311,7 +314,7 @@ function InboxInner(props: InboxProps) {
 
   const listToolbar = (
     <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[12px] text-text-3">
-      <Checkbox checked={tickets.length > 0 && checked.size === tickets.length} onChange={(e) => setChecked(e.target.checked ? new Set(tickets.map((t) => t.id)) : new Set())} aria-label="Select all" />
+      {superAdmin && <Checkbox checked={tickets.length > 0 && checked.size === tickets.length} onChange={(e) => setChecked(e.target.checked ? new Set(tickets.map((t) => t.id)) : new Set())} aria-label="Select all" title="Select all (Super Admin)" />}
       <span className="flex-1">{tickets.length} ticket{tickets.length === 1 ? "" : "s"}{tickets.length >= 300 ? " (first 300)" : ""}</span>
       <Segmented value={prefs.layout} onChange={(v) => setPrefs({ layout: v })} options={[{ value: "ticket", label: "List" }, { value: "chat", label: "Chat" }]} />
       <button type="button" onClick={() => setView("cards")} className="inline-flex h-6 items-center rounded px-1.5 text-[12px] text-link hover:bg-surface-3" title="Ticket view (Konnect cards)">Cards</button>

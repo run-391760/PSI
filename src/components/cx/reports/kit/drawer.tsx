@@ -18,6 +18,8 @@ import { cn } from "@/lib/utils";
 import { NetworkAvatar } from "./avatar";
 
 const SENT_CLS: Record<Sentiment, string> = { positive: "bg-good-soft text-good-ink", negative: "bg-critical-soft text-critical-ink", neutral: "bg-surface-3 text-text-2" };
+/** Platform ids (YouTube channel ids, LinkedIn URNs, long numbers) are not handles people recognise. */
+const looksLikeId = (h: string) => /^(UC[\w-]{22}|urn:|\d{6,}$|[0-9a-f]{8}-[0-9a-f]{4}-)/i.test(h.replace(/^@/, ""));
 export const ticketHref = (brand: string, id: string) => `/cx/ticket/${id}?brand=${encodeURIComponent(brand)}`;
 
 /**
@@ -234,7 +236,7 @@ export function DrillDrawer({ brand, spec, onClose }: { brand: string; spec: Dri
                           <div className="flex items-start gap-2">
                             <div className="min-w-0 flex-1">
                               <span className="block truncate text-[13.5px] font-semibold text-text">{i.author}</span>
-                              {i.handle && i.handle !== i.author && <span className="block truncate text-[12px] text-text-3">{i.handle}</span>}
+                              {i.handle && i.handle !== i.author && !looksLikeId(i.handle) && <span className="block truncate text-[12px] text-text-3">{i.handle.startsWith("@") || /\s/.test(i.handle) ? i.handle : `@${i.handle}`}</span>}
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
                               {i.sentiment && <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-semibold", SENT_CLS[i.sentiment])}>{SENTIMENT_LABEL[i.sentiment]}</span>}

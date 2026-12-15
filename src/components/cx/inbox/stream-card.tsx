@@ -1,14 +1,14 @@
 "use client";
 
 import {
-  ArrowLeft, Ban, BookOpen, ChevronDown, CircleCheck, Copy, Download, ExternalLink, FileText, Globe, Inbox, LayoutGrid, Link2, Loader2, Mail, MessageCircle,
-  MessagesSquare, MoreHorizontal, Pencil, PlayCircle, Send, Smile, SquareCheckBig, SquarePlus, Trash2, UserPlus, Zap,
+  ArrowLeft, Ban, BookOpen, ChevronDown, CircleCheck, Copy, Download, ExternalLink, ClipboardPlus, FileText, Inbox, Languages, LayoutGrid, Link2, Loader2, Mail, MessageCircle,
+  MessagesSquare, MoreHorizontal, Pencil, PlayCircle, Send, Smile, SquarePlus, Trash2, UserPlus, Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { bookmarkNoteAction, deleteBookmarkAction, toggleBookmarkAction } from "@/app/(app)/cx/bookmarks/actions";
-import { replyAction, updateTicketsAction } from "@/app/(app)/cx/inbox/actions";
+import { replyAction, translateTextAction, updateTicketsAction } from "@/app/(app)/cx/inbox/actions";
 import { removeFromQueueAction } from "@/app/(app)/cx/inbox/queued/actions";
 import { createTicketFromMentionAction, mentionSentimentAction, mentionStatusAction, ticketThreadAction, type ThreadMessage } from "@/app/(app)/cx/ticket/actions";
 import { NetworkIcon } from "@/components/cx/network-icon";
@@ -46,6 +46,14 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
   const [expanded, setExpanded] = useState(false);
   const [replying, setReplying] = useState(false);
   const [dialog, setDialog] = useState<null | "task" | "note">(null);
+  // Translate: the card's text in English, shown under the original (toggle).
+  const [tr, setTr] = useState<{ busy: boolean; text: string | null; error?: string } | null>(null);
+  const translate = async () => {
+    if (tr && !tr.busy) return setTr(null);
+    setTr({ busy: true, text: null });
+    const r = await translateTextAction(brand, c.body || c.first?.body || "");
+    setTr(r.ok ? { busy: false, text: r.data ?? "" } : { busy: false, text: null, error: r.error });
+  };
   const isTicket = !!c.ticketId;
   const mention = c.kind === "mention";
   const showBar = isTicket && (variant === "ticket" || variant === "queued" || (variant === "bookmark" && c.kind === "ticket"));
@@ -106,6 +114,13 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
             </div>
             {/* body */}
             <Body text={c.body} media={c.media} />
+            {tr && !tr.busy && (
+              <div className="mt-2 rounded border-l-2 border-link bg-surface-2 px-3 py-2 text-[13.5px] leading-6 text-text">
+                <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-text-3 uppercase"><Languages className="h-3.5 w-3.5" />Translated to English
+                  <button type="button" onClick={() => setTr(null)} className="ml-auto font-normal tracking-normal normal-case text-link hover:underline">Show original only</button></div>
+                {tr.error ? <p className="text-critical-ink">{tr.error}</p> : <p className="break-words whitespace-pre-line">{tr.text}</p>}
+              </div>
+            )}
             {c.note && <p className="mt-1.5 rounded bg-surface-2 px-2 py-1 text-[12px] text-text-2"><span className="font-medium">Bookmark note:</span> {c.note}</p>}
             {/* first conversation */}
             {c.first && (c.first.body || c.first.media.length > 0) && (
@@ -133,7 +148,7 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
               <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
                 <span className={cn("max-w-full truncate rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide whitespace-nowrap uppercase", ACCENT_BG)} title={c.profile ?? undefined}>{profileBadge(c.mediaType, c.profile)}</span>
                 <Toolbar c={c} variant={variant} busy={busy} bm={bm} onBookmark={toggleBm} onPatch={patch} onCreate={createTicket} onTask={() => setDialog("task")} onNote={() => setDialog("note")}
-                  onMention={(k, fn) => act(k, fn)} />
+                  onMention={(k, fn) => act(k, fn)} onTranslate={translate} translating={!!tr?.busy} translated={!!tr && !tr.busy} />
               </span>
             </div>
             {error && <p className="pb-2 text-[12px] text-critical-ink" role="alert">{error}</p>}
@@ -214,9 +229,10 @@ function Tool({ icon, label, onClick, href, external, off, active, busy }: { ico
   return <button type="button" onClick={onClick} disabled={off} className={cls} title={label} aria-label={label}>{inner}</button>;
 }
 
-function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, onNote, onMention }: {
+function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, onNote, onMention, onTranslate, translating, translated }: {
   c: CardItem; variant: CardVariant; busy: string | null; bm: boolean; onBookmark: () => void; onPatch: (key: string, p: TicketPatch) => void; onCreate: () => void; onTask: () => void; onNote: () => void;
   onMention: (key: string, fn: () => Promise<{ ok: boolean; error?: string }>) => void;
+  onTranslate: () => void; translating: boolean; translated: boolean;
 }) {
   const { brand, readOnly, agents, me } = useStream();
   const { href } = useStreamHref();
@@ -242,7 +258,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
     return (
       <span className={wrap}>
         <Tool icon={<SquarePlus className="h-[20px] w-[20px]" />} label={c.ticketId ? "Open ticket" : "Create ticket"} href={c.ticketId ? ticketHref(brand, c.ticketId) : null} onClick={onCreate} off={readOnly && !c.ticketId} busy={busy === "create"} />
-        <Tool icon={<Globe className="h-[20px] w-[20px]" />} label={c.url ? "View original" : "No public link"} href={c.url} external off={!c.url} />
+        <Tool icon={<Languages className="h-[20px] w-[20px]" />} label={translated ? "Hide translation" : "Translate to English"} active={translated} busy={translating} off={!c.body} onClick={onTranslate} />
         <Tool icon={<Ban className="h-[20px] w-[20px]" />} label={ignored ? "Restore (not spam)" : "Ignore / spam"} active={ignored} off={readOnly} busy={busy === "ignore"} onClick={() => onMention("ignore", () => mentionStatusAction(brand, [c.mentionId!], ignored ? "read" : "ignored"))} />
         {sentimentMenu}
         <Menu floating align="right" trigger={() => <span className="inline-flex h-[36px] w-[36px] items-center justify-center rounded border border-border text-text-2 hover:bg-surface-3" title="More" aria-label="More actions"><MoreHorizontal className="h-[20px] w-[20px]" /></span>}>
@@ -250,6 +266,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
             <div className="w-[224px] py-0.5 text-[13px]">
               {!readOnly && <MI icon={<CircleCheck className="h-[18px] w-[18px] shrink-0" />} label="Mark as actioned" onClick={() => { close(); onMention("st", () => mentionStatusAction(brand, [c.mentionId!], "actioned")); }} />}
               {!readOnly && <MI icon={<Inbox className="h-[18px] w-[18px] shrink-0" />} label="Mark as read" onClick={() => { close(); onMention("st", () => mentionStatusAction(brand, [c.mentionId!], "read")); }} />}
+              {c.url && <MI icon={<ExternalLink className="h-[18px] w-[18px] shrink-0" />} label="View original post" href={c.url} />}
               <MI icon={<ExternalLink className="h-[18px] w-[18px] shrink-0" />} label="Open in Listening" href={`/cx/listening?brand=${brand}&q=${encodeURIComponent(c.author)}`} />
               {c.url && <MI icon={<Copy className="h-[18px] w-[18px] shrink-0" />} label="Copy link" onClick={() => { close(); void navigator.clipboard?.writeText(c.url!); }} />}
             </div>
@@ -264,7 +281,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
     <span className={wrap}>
       <Tool icon={<FileText className="h-[20px] w-[20px]" />} label="Ticket details" href={ticketHref(brand, id)} />
       <Tool icon={<SquarePlus className="h-[20px] w-[20px]" />} label="Create child ticket" href={ticketHref(brand, id, { act: "child" })} off={readOnly || !!c.parentId} />
-      <Tool icon={<Globe className="h-[20px] w-[20px]" />} label={c.url ? "View original" : "No public link for this conversation"} href={c.url} external off={!c.url} />
+      <Tool icon={<Languages className="h-[20px] w-[20px]" />} label={translated ? "Hide translation" : "Translate to English"} active={translated} busy={translating} off={!c.body && !c.first?.body} onClick={onTranslate} />
       <Tool icon={<Mail className="h-[20px] w-[20px]" />} label="Compose mail" href={ticketHref(brand, id, { act: "compose" })} off={readOnly} />
       <Tool icon={<Ban className="h-[20px] w-[20px]" />} label={ignored ? "Reopen (not spam)" : "Ignore / spam"} active={ignored} off={readOnly} busy={busy === "ignore"} onClick={() => onPatch("ignore", { status: ignored ? "reopened" : "ignored" })} />
       {sentimentMenu}
@@ -280,12 +297,13 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
         )}
       </Menu>
       <Tool icon={<CircleCheck className="h-[20px] w-[20px]" />} label={done ? "Reopen" : "Close ticket"} active={done} off={readOnly} busy={busy === "close"} onClick={() => onPatch("close", { status: done ? "reopened" : "closed" })} />
-      <Tool icon={<SquareCheckBig className="h-[20px] w-[20px]" />} label="Create task" off={readOnly} onClick={onTask} />
+      <Tool icon={<ClipboardPlus className="h-[20px] w-[20px]" />} label="Create task" off={readOnly} onClick={onTask} />
       <Menu floating align="right" trigger={() => <span className="inline-flex h-[36px] w-[36px] items-center justify-center rounded border border-border text-text-2 hover:bg-surface-3" title="More" aria-label="More actions"><MoreHorizontal className="h-[20px] w-[20px]" /></span>}>
         {(close) => (
           <div className="max-h-80 w-[240px] overflow-y-auto py-0.5 text-[13px]">
             <MI icon={<FileText className="h-[18px] w-[18px] shrink-0" />} label="Open One Ticket View" href={ticketHref(brand, id)} />
             <MI icon={<Inbox className="h-[18px] w-[18px] shrink-0" />} label="Open in inbox" href={`/cx/inbox?brand=${brand}&view=all&t=${id}`} />
+            {c.url && <MI icon={<ExternalLink className="h-[18px] w-[18px] shrink-0" />} label="View original post" href={c.url} />}
             {c.postKey && <MI icon={<MessagesSquare className="h-[18px] w-[18px] shrink-0" />} label={`View all comments on this post${c.related ? ` (${c.related + 1})` : ""}`} href={href({ post: c.postKey, view: "all", status: null, t: null })} />}
             {!readOnly && (
               <>
@@ -311,6 +329,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
 
 function MI({ icon, label, onClick, href, active, plain }: { icon?: ReactNode; label: string; onClick?: () => void; href?: string; active?: boolean; plain?: boolean }) {
   const cls = cn("flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-surface-3", active ? ACCENT_TEXT : "text-text");
+  if (href && /^https?:\/\//.test(href)) return <a href={href} target="_blank" rel="noreferrer noopener" className={cls}>{icon}{label}</a>;
   if (href) return plain ? <a href={href} className={cls}>{icon}{label}</a> : <Link href={href} className={cls}>{icon}{label}</Link>;
   return <button type="button" onClick={onClick} className={cls}>{icon}<span className="flex-1">{label}</span>{active && <span aria-hidden>✓</span>}</button>;
 }

@@ -70,7 +70,7 @@ async function importItems(projectId: string, channelId: string, kind: Connector
       await addInbound(projectId, open.id, { body: it.body, authorName: it.authorName, externalId: `${kind}:${it.externalId}`, createdAt: it.createdAt });
       threaded++;
     } else {
-      await createTicket({ projectId, channelKind: kind, channelId, contact: { name: it.authorName, handle: { kind, id: it.authorId } }, subject: it.subject, body: it.url ? `${it.body}\n\n${it.url}` : it.body, externalId: `${kind}:${it.externalId}`, externalThreadId: it.threadId, authorName: it.authorName, createdAt: it.createdAt });
+      await createTicket({ projectId, channelKind: kind, channelId, contact: { name: it.authorName, handle: { kind, id: it.authorId }, ...(it.authorUsername ? { attributes: { username: it.authorUsername } } : {}) }, subject: it.subject, body: it.url ? `${it.body}\n\n${it.url}` : it.body, externalId: `${kind}:${it.externalId}`, externalThreadId: it.threadId, authorName: it.authorName, createdAt: it.createdAt });
       created++;
     }
   }

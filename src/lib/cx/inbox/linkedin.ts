@@ -133,6 +133,45 @@ export async function organizationLogo(orgUrn: string, token: string): Promise<s
   return null;
 }
 
+/** Who a LinkedIn member or page is, as far as LinkedIn tells this app: display name, username (vanity name), photo. */
+export type LinkedInIdentity = { urn: string; name: string; username: string; photo: string };
+
+/**
+ * The commenter decorated inline on a comment ("actor~", as in LinkedIn's Comments API samples). Null when
+ * LinkedIn did not decorate it. Pure; fixture-tested.
+ */
+export function actorIdentity(c: Obj): LinkedInIdentity | null {
+  const urn = String(c.actor ?? c.created?.actor ?? "");
+  const a = c["actor~"];
+  if (!urn || !a || typeof a !== "object") return null;
+  const local = (v: unknown) => (typeof v === "string" ? v : v && typeof v === "object" ? String(Object.values((v as Obj).localized ?? {})[0] ?? "") : "");
+  const name = urn.startsWith("urn:li:person:")
+    ? [a.localizedFirstName ?? local(a.firstName), a.localizedLastName ?? local(a.lastName)].filter(Boolean).join(" ").trim()
+    : String(a.localizedName ?? local(a.name) ?? "").trim();
+  let photo = "";
+  const pics = (a.profilePicture?.["displayImage~"]?.elements ?? a.logoV2?.["original~"]?.elements ?? []) as Obj[];
+  for (const el of pics) for (const ident of (el.identifiers ?? []) as Obj[]) if (/^https:\/\//.test(String(ident.identifier ?? ""))) photo = String(ident.identifier); // last = largest
+  const username = String(a.vanityName ?? "").trim();
+  return name || username ? { urn, name, username, photo } : null;
+}
+
+/** LinkedIn page names and usernames by organization URN (organizationsLookup needs no admin access). */
+export async function organizationIdentities(urns: string[], token: string): Promise<Map<string, LinkedInIdentity>> {
+  const ids = [...new Set(urns.map((u) => /^urn:li:organization:(\d+)$/.exec(u)?.[1]).filter(Boolean) as string[])].slice(0, 50);
+  const out = new Map<string, LinkedInIdentity>();
+  if (!ids.length) return out;
+  try {
+    const { json } = await li(`organizationsLookup?ids=List(${ids.join(",")})`, token);
+    for (const [id, o] of Object.entries((json.results ?? {}) as Record<string, Obj>)) {
+      const name = String(o.localizedName ?? Object.values(o.name?.localized ?? {})[0] ?? "").trim();
+      if (name || o.vanityName) out.set(`urn:li:organization:${id}`, { urn: `urn:li:organization:${id}`, name, username: String(o.vanityName ?? ""), photo: "" });
+    }
+  } catch {
+    // not allowed for this app or tier: pages keep "LinkedIn page"
+  }
+  return out;
+}
+
 export function mapComment(orgUrn: string, postUrn: string, c: Obj, postLink: string | null): InboundSocial | null {
   const urn = String(c.commentUrn ?? c.$URN ?? "");
   const actor = String(c.actor ?? c.created?.actor ?? "");
@@ -140,7 +179,7 @@ export function mapComment(orgUrn: string, postUrn: string, c: Obj, postLink: st
   const root = String(c.parentComment ?? urn);
   const r = richOf(c);
   return {
-    platform: "linkedin", accountId: orgUrn, senderId: actor, senderName: author(actor), messageId: urn, text: r.text, rich: r.spans,
+    platform: "linkedin", accountId: orgUrn, senderId: actor, senderName: actorIdentity(c)?.name || author(actor), senderUsername: actorIdentity(c)?.username || undefined, messageId: urn, text: r.text, rich: r.spans,
     timestamp: new Date(Number(c.created?.time) || Date.now()).toISOString(), attachments: media(c),
     thread: { key: `lic|${postUrn}|${root}`, label: "Comment on your LinkedIn post", link: postLink },
   };
@@ -154,10 +193,25 @@ export function urnPathForms(urn: string) {
   const full = encodeURIComponent(urn).replace(/[()!'*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return [...new Set([full, encodeURIComponent(urn), urn])];
 }
+/**
+ * Comments ask LinkedIn to decorate each commenter (name, username, photo), as its Comments API samples show.
+ * If LinkedIn refuses the decoration for this app, comments are fetched plain and the decoration is not asked
+ * for again for an hour.
+ */
+const DECORATE = `projection=(paging,elements*(*,actor~(localizedFirstName,localizedLastName,localizedName,vanityName,profilePicture(displayImage~:playableStreams))))`;
+let decorateOffUntil = 0;
 async function commentsOf(urn: string, token: string): Promise<Obj[]> {
   let last: unknown = null;
   for (const form of urnPathForms(urn)) {
     try {
+      if (Date.now() > decorateOffUntil) {
+        try {
+          return ((await li(`socialActions/${form}/comments?count=50&${DECORATE}`, token)).json.elements ?? []) as Obj[];
+        } catch (e) {
+          if (/syntax exception|path variable/i.test(e instanceof Error ? e.message : "")) throw e;
+          decorateOffUntil = Date.now() + 60 * 60_000; // decoration refused: fall through to the plain request
+        }
+      }
       return ((await li(`socialActions/${form}/comments?count=50`, token)).json.elements ?? []) as Obj[];
     } catch (e) {
       last = e;
@@ -204,6 +258,8 @@ export async function pollLinkedIn(projectId: string, force = false) {
       const msg = `${what}: ${e instanceof Error ? e.message : String(e)}`;
       if (errors.length < 3 && !errors.includes(msg)) errors.push(msg);
     };
+    const identities = new Map<string, LinkedInIdentity>();
+    const note = (c: Obj) => { const id = actorIdentity(c); if (id) identities.set(id.urn, id); };
     let posts: Obj[] = [];
     try {
       posts = ((await li(`posts?q=author&author=${encodeURIComponent(orgUrn)}&count=25&sortBy=LAST_MODIFIED`, token)).json.elements ?? []) as Obj[];
@@ -221,6 +277,7 @@ export async function pollLinkedIn(projectId: string, force = false) {
         continue;
       }
       for (const c of comments) {
+        note(c);
         if (Number(c.created?.time) > since) {
           const m = mapComment(orgUrn, postUrn, c, postLink(postUrn));
           if (m) items.push(m);
@@ -228,7 +285,7 @@ export async function pollLinkedIn(projectId: string, force = false) {
         // Replies under a comment (one level deep on LinkedIn).
         if (Number(c.commentsSummary?.totalFirstLevelComments) > 0 && Number(c.lastModified?.time ?? c.created?.time) > since) {
           try {
-            for (const r of await commentsOf(String(c.commentUrn), token)) if (Number(r.created?.time) > since) {
+            for (const r of await commentsOf(String(c.commentUrn), token)) if ((note(r), Number(r.created?.time) > since)) {
               const m = mapComment(orgUrn, postUrn, { ...r, parentComment: r.parentComment ?? c.commentUrn }, postLink(postUrn));
               if (m) items.push(m);
             }
@@ -270,10 +327,18 @@ export async function pollLinkedIn(projectId: string, force = false) {
     }
     items.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
     // Everyone tagged in this content joins the brand's LinkedIn people; authors get their name when known.
-    const { learnPeople, namesFor } = await import("./linkedin-people");
+    const { learnPeople, learnIdentities, identitiesFor } = await import("./linkedin-people");
+    // Pages (authors, commenters, tagged pages): their names and usernames from organizationsLookup.
+    const orgUrns = [...items.map((i) => i.senderId), ...items.flatMap((i) => (i.rich ?? []).flatMap((s) => (s.kind === "mention" ? [s.urn] : [])))].filter((u) => u.startsWith("urn:li:organization:") && u !== orgUrn && !identities.has(u));
+    for (const [u, id] of await organizationIdentities(orgUrns, token)) identities.set(u, id);
     await learnPeople(projectId, items.flatMap((i) => i.rich ?? []), items.map((i) => i.senderId)).catch((e) => console.error("[cx] linkedin people", e));
-    const names = await namesFor(projectId, items.map((i) => i.senderId)).catch(() => new Map<string, string>());
-    for (const i of items) if (names.get(i.senderId)) i.senderName = names.get(i.senderId)!;
+    await learnIdentities(projectId, [...identities.values()]).catch((e) => console.error("[cx] linkedin identities", e));
+    const known = await identitiesFor(projectId, items.map((i) => i.senderId)).catch(() => new Map<string, { name: string; username: string }>());
+    for (const i of items) {
+      const k = known.get(i.senderId);
+      if (k?.name) i.senderName = k.name;
+      if (k?.username) i.senderUsername = k.username;
+    }
     stored += await storeSocial(items);
     await setChannelResult(ch.id, errors.length ? `LinkedIn ${errors.join("; ")}`.slice(0, 600) : null, { liCheckedAt: new Date().toISOString(), ...(errors.length ? {} : { liSyncedAt: startedAt }) });
   }

@@ -66,6 +66,8 @@
   outline-offset: 3px;
 }
 .cx-shell :where(button, a) { -webkit-tap-highlight-color: transparent; }
+/* Inbox view chips sit in a horizontally scrolling row: an outside outline would be clipped. */
+.cx-shell nav[aria-label="Views"] a:focus-visible { outline-offset: -2px; }
 .cx-shell .cx-tabs { scrollbar-width: none; }
 .cx-shell .cx-tab { font-weight: 650; }
 .cx-shell .cx-drawer nav li > a,

@@ -186,6 +186,21 @@ export function Composer(p: ComposerProps) {
         {privateOk && <button onClick={() => { setMode("reply"); setPrivateReply(true); }} className={cn("inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12.5px]", mode === "reply" && privateReply ? "bg-brand-soft font-medium text-link" : "text-text-2 hover:bg-surface-3")} title="Private reply: a DM to the commenter (Meta allows one per comment, within 7 days)"><Lock className="h-3.5 w-3.5" />Private reply</button>}
         <button onClick={() => setMode("note")} className={cn("inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12.5px]", mode === "note" ? "bg-warning-soft font-medium text-warning-ink" : "text-text-2 hover:bg-surface-3")}><StickyNote className="h-3.5 w-3.5" />Note</button>
         <div className="ml-auto flex flex-wrap items-center gap-0.5">
+          {p.ai ? (
+            <Menu align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><Sparkles className="h-3.5 w-3.5" />{busy && ["grammar", "translate", "suggest"].includes(busy) ? "Working…" : "AI"}</span>}>
+              {(close) => (
+                <div className="w-60 p-1 text-[12.5px]">
+                  <AiItem icon={<Sparkles className="h-3.5 w-3.5" />} label="Suggest a reply" onClick={() => { close(); ai("suggest"); }} />
+                  <AiItem icon={<SpellCheck className="h-3.5 w-3.5" />} label="Fix spelling & grammar" disabled={!text.trim()} onClick={() => { close(); ai("grammar"); }} />
+                  <AiItem icon={<Languages className="h-3.5 w-3.5" />} label={`Translate to ${t.language && t.language !== "en" ? `customer language (${t.language.toUpperCase()})` : prefs.translateTo}`} disabled={!text.trim()} onClick={() => { close(); ai("translate", t.language && t.language !== "en" ? `the language with code "${t.language}"` : prefs.translateTo); }} />
+                  {["Spanish", "French", "Hindi", "Arabic", "Portuguese"].map((l) => <AiItem key={l} icon={<Languages className="h-3.5 w-3.5 opacity-50" />} label={`Translate to ${l}`} disabled={!text.trim()} onClick={() => { close(); ai("translate", l); }} />)}
+                </div>
+              )}
+            </Menu>
+          ) : (
+            <span className="hidden items-center gap-1 px-1 text-[11.5px] text-text-3 xl:inline-flex" title="Set an AI key (Anthropic, OpenAI, Gemini or Sarvam) on the server"><Sparkles className="h-3.5 w-3.5" />Connect an AI key for AI helpers</span>
+          )}
+          {speechOk && <button type="button" onClick={dictate} className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] hover:bg-surface-3", listening ? "bg-critical-soft text-critical-ink" : "text-text-2")} title={listening ? "Stop dictation" : "Dictate (speech to text)"}>{listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}<span className="hidden md:inline">{listening ? "Stop" : "Dictate"}</span></button>}
           <AttachButton uploads={uploads} />
           <button type="button" onClick={() => setLinkOpen(true)} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3" title="Insert hyperlink"><Link2 className="h-3.5 w-3.5" /><span className="hidden sm:inline">Link</span></button>
           <Menu align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3" title="Insert placeholder"><Braces className="h-3.5 w-3.5" /><span className="hidden md:inline">Fields</span></span>}>
@@ -207,21 +222,6 @@ export function Composer(p: ComposerProps) {
           )}
           <CannedPicker canned={p.canned} brand={brand.id} onPick={(c) => { setText((x) => (x ? `${x}\n\n` : "") + fillTemplate(c.body, vars)); cannedUsedAction(brand.id, c.id); }} />
           <button type="button" onClick={async () => { setBusy("kb"); const g = await groundedReplyAction(brand.id, t.id); setBusy(null); if (g.ok) setSources(g.data.sources); else setError(g.error); }} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3" title="Knowledge base articles related to this ticket"><BookOpen className="h-3.5 w-3.5" /><span className="hidden md:inline">{busy === "kb" ? "Searching…" : "KB"}</span></button>
-          {speechOk && <button type="button" onClick={dictate} className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] hover:bg-surface-3", listening ? "bg-critical-soft text-critical-ink" : "text-text-2")} title={listening ? "Stop dictation" : "Dictate (speech to text)"}>{listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}<span className="hidden md:inline">{listening ? "Stop" : "Dictate"}</span></button>}
-          {p.ai ? (
-            <Menu align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><Sparkles className="h-3.5 w-3.5" />{busy && ["grammar", "translate", "suggest"].includes(busy) ? "Working…" : "AI"}</span>}>
-              {(close) => (
-                <div className="w-60 p-1 text-[12.5px]">
-                  <AiItem icon={<Sparkles className="h-3.5 w-3.5" />} label="Suggest a reply" onClick={() => { close(); ai("suggest"); }} />
-                  <AiItem icon={<SpellCheck className="h-3.5 w-3.5" />} label="Fix spelling & grammar" disabled={!text.trim()} onClick={() => { close(); ai("grammar"); }} />
-                  <AiItem icon={<Languages className="h-3.5 w-3.5" />} label={`Translate to ${t.language && t.language !== "en" ? `customer language (${t.language.toUpperCase()})` : prefs.translateTo}`} disabled={!text.trim()} onClick={() => { close(); ai("translate", t.language && t.language !== "en" ? `the language with code "${t.language}"` : prefs.translateTo); }} />
-                  {["Spanish", "French", "Hindi", "Arabic", "Portuguese"].map((l) => <AiItem key={l} icon={<Languages className="h-3.5 w-3.5 opacity-50" />} label={`Translate to ${l}`} disabled={!text.trim()} onClick={() => { close(); ai("translate", l); }} />)}
-                </div>
-              )}
-            </Menu>
-          ) : (
-            <span className="hidden items-center gap-1 px-1 text-[11.5px] text-text-3 xl:inline-flex" title="Set an AI key (Anthropic, OpenAI, Gemini or Sarvam) on the server"><Sparkles className="h-3.5 w-3.5" />Connect an AI key for AI helpers</span>
-          )}
         </div>
       </div>
       {linkedinTagging && mode === "reply" && tagged.some((x) => text.includes(`@${x.name}`)) && (

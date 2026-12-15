@@ -359,3 +359,12 @@
     animation: none;
   }
 }
+
+/* Command-centre wall in full screen: stream columns fill the screen height (no empty band below). */
+[data-wall-full="1"] .cx-stream-row { flex: 1 1 auto; min-height: 0; }
+[data-wall-full="1"] .cx-stream-col { max-height: none; height: 100%; }
+
+/* Visually hidden labels are absolutely positioned: inside a scrolling list with no positioned ancestor they
+   escape its clipping and stretch the whole page (blank scroll below the content). Contain them. */
+.sr-only { clip-path: inset(50%); }
+:where(.overflow-y-auto, .overflow-auto, .overflow-x-auto) > * .sr-only, :where(.overflow-y-auto, .overflow-auto, .overflow-x-auto) > .sr-only { top: 0; left: 0; }
