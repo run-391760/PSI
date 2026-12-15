@@ -4,7 +4,8 @@
  *   (hashed; 10 minutes; 5 attempts);
  * - cx_admin_agents.presence: 'auto' (Available while the agent is active in the app, Offline when they leave)
  *   or 'manual' (the status they picked stays); last_seen_at is the browser's last heartbeat;
- * - cx_contacts.avatar_at: when the contact's profile photo was last looked up.
+ * - cx_contacts.avatar_at: when the contact's profile photo was last looked up;
+ * - sessions.last_active_at: the session's last real activity, for the idle sign-out.
  */
 export const cxAccessSchema = `
 CREATE TABLE IF NOT EXISTS auth_otps (
@@ -21,4 +22,6 @@ CREATE INDEX IF NOT EXISTS auth_otps_user ON auth_otps(user_id, purpose, created
 ALTER TABLE cx_admin_agents ADD COLUMN IF NOT EXISTS presence text NOT NULL DEFAULT 'auto';
 ALTER TABLE cx_admin_agents ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
 ALTER TABLE cx_contacts ADD COLUMN IF NOT EXISTS avatar_at timestamptz;
+-- Last real activity (clicks, typing, scrolling) of a session: idle sessions are refused (SESSION_IDLE_MINUTES).
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_active_at timestamptz NOT NULL DEFAULT now();
 `;

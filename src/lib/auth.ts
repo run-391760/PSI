@@ -50,17 +50,43 @@ export async function setSession(userId: string) {
   });
 }
 
-/** The signed-in user, memoized per request. */
+/** Minutes without real activity (clicks, typing, scrolling, reported by the browser) after which a session ends. */
+export const idleMinutes = () => Math.min(24 * 60, Math.max(5, Number(process.env.SESSION_IDLE_MINUTES) || 30));
+
+/**
+ * The signed-in user, memoized per request. A session idle for idleMinutes() is ended here on the server, so
+ * closing the laptop or the tab still signs the user out. Background polling does not count as activity: only
+ * the browser's activity reports (POST /api/session/activity) move last_active_at.
+ */
 export const currentUser = cache(async (): Promise<User | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
-  const [user] = await query<User>(
-    `SELECT u.id,u.email,u.name,u.monthly_budget_micros FROM sessions s JOIN users u ON u.id=s.user_id
-     WHERE s.token_hash=$1 AND s.expires_at>now()`,
-    [hash(token)],
+  const [user] = await query<User & { idle: boolean }>(
+    `SELECT u.id,u.email,u.name,u.monthly_budget_micros,(s.last_active_at < now() - ($2 * interval '1 minute')) AS idle
+       FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()`,
+    [hash(token), idleMinutes()],
   );
-  return user ?? null;
+  if (!user) return null;
+  if (user.idle) {
+    await query("DELETE FROM sessions WHERE token_hash=$1", [hash(token)]);
+    return null;
+  }
+  const { idle: _idle, ...u } = user;
+  return u;
 });
+
+/** The browser reports activity: last_active_at moves to when the user last interacted (never back in time). */
+export async function touchSession(idleMs: number) {
+  const token = (await cookies()).get(COOKIE)?.value;
+  if (!token) return false;
+  const ms = Math.min(Math.max(0, Math.round(idleMs) || 0), idleMinutes() * 60_000);
+  const r = await query(
+    `UPDATE sessions SET last_active_at=GREATEST(last_active_at, now() - ($2 * interval '1 millisecond'))
+      WHERE token_hash=$1 AND expires_at>now() AND last_active_at >= now() - ($3 * interval '1 minute') RETURNING token_hash`,
+    [hash(token), ms, idleMinutes()],
+  );
+  return r.length > 0;
+}
 
 /** For route handlers and server actions: throws 401. */
 export async function requireUser() {
