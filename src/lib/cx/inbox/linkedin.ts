@@ -346,7 +346,17 @@ export async function pollLinkedIn(projectId: string, force = false) {
     try {
       // Posts that @mention the page. LinkedIn's pull API accepts SHARE_MENTION (not COMMENT_MENTION) and keeps
       // notifications for 60 days; the date filter is applied here rather than with timeRange.
-      const notes = ((await li(`organizationalEntityNotifications?q=criteria&organizationalEntity=${encodeURIComponent(orgUrn)}&actions=List(SHARE_MENTION)`, token)).json.elements ?? []) as Obj[];
+      // The pull API pages its results (10 by default) and does not document their order, so every page is
+      // read: stopping at the first page could miss the newest mentions.
+      const notes: Obj[] = [];
+      for (let start = 0, page = 0; page < 30; page++) {
+        const res = (await li(`organizationalEntityNotifications?q=criteria&organizationalEntity=${encodeURIComponent(orgUrn)}&actions=List(SHARE_MENTION)&count=50&start=${start}`, token)).json;
+        const els = (res.elements ?? []) as Obj[];
+        notes.push(...els);
+        const next = ((res.paging?.links ?? []) as Obj[]).some((l) => l.rel === "next");
+        if (!els.length || (!next && els.length < 50)) break;
+        start += els.length;
+      }
       for (const n of notes) {
         if (n.action !== "SHARE_MENTION" || !(Number(n.lastModifiedAt) > since)) continue;
         const postUrn = mentionPostUrn(n);
