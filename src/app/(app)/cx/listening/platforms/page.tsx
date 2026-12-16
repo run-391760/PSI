@@ -24,7 +24,7 @@ import { cxContext } from "@/lib/cx/context";
 import { ensureCrisisSchedules } from "@/lib/cx/listening/crisis";
 import { getSettings, sourceStatuses, type FetchReport, type ListeningSettings } from "@/lib/cx/listening/data";
 import { PERIOD_DAYS, platformDashboard, platformHub, readPeriod, readPlatformFilters, type AuthorStat, type PlatformPeriod } from "@/lib/cx/listening/platforms";
-import { isListenSource, sourceLabel, type ListenSource } from "@/lib/cx/listening/sources";
+import { isListenSource, sourceLabel, type ListenSource, friendlyFetchError } from "@/lib/cx/listening/sources";
 import { compact, dateLabel, num, pct, timeAgo } from "@/lib/format";
 import { latestJob } from "@/lib/jobs/queue";
 import { SENTIMENT_META } from "@/lib/monitoring/sentiment";
@@ -254,7 +254,7 @@ function LastFetch({ source, report, connected, stored, inPeriod, period }: { so
   if (r.error)
     return (
       <Callout tone="critical" title={`The last fetch of ${sourceLabel(source)} failed`}>
-        {r.error}
+        {friendlyFetchError(r.error)}
       </Callout>
     );
   if (r.skipped)

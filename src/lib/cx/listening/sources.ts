@@ -158,3 +158,23 @@ export const INTENTS: Record<string, string> = {
   spam: "Spam",
   other: "Other",
 };
+
+/**
+ * A fetch error as people should read it: "PU Risk: HTTP 429: <html>…" → "PU Risk: the platform is limiting
+ * requests…". Raw HTML pages and long technical bodies are never shown. Pure.
+ */
+export function friendlyFetchError(note: string): string {
+  const m = /^(.*?:\s*)?HTTP (\d{3})\b/.exec(note);
+  const prefix = m?.[1] ?? (/^([^:<]{1,80}:\s)/.exec(note)?.[1] ?? "");
+  const status = m ? Number(m[2]) : 0;
+  const why =
+    status === 429 ? "the platform is limiting requests for now (too many in a short time). Nothing to do: the next fetch tries again."
+    : status === 401 || status === 403 ? "access was refused. Check the platform's API key or connection in Settings → Integrated Apps."
+    : status === 404 ? "the platform couldn't find what was asked for (a removed page, account or app id)."
+    : status >= 500 ? "the platform's server had a temporary problem. It usually clears by itself on the next fetch."
+    : status ? `the platform answered with an error (HTTP ${status}).`
+    : "";
+  if (why) return `${prefix}${why}`;
+  const text = note.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return text.length > 220 ? `${text.slice(0, 220)}…` : text;
+}

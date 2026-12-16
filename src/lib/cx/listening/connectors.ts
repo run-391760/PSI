@@ -581,11 +581,35 @@ const UA = "Mozilla/5.0 (compatible; SynapseSEO-Listening/1.0)";
 async function get(url: string, init: RequestInit = {}): Promise<Response> {
   const res = await fetch(url, { cache: "no-store", ...init, signal: AbortSignal.timeout(20_000), headers: { "User-Agent": UA, Accept: "application/json, application/rss+xml, */*;q=0.5", ...(init.headers ?? {}) } });
   if (!res.ok) {
-    const detail = (await res.text().catch(() => "")).slice(0, 160).replace(/\s+/g, " ");
-    throw new Error(`HTTP ${res.status}${detail ? `: ${detail}` : ""}`);
+    const detail = errorDetail(await res.text().catch(() => ""));
+    throw new HttpError(res.status, `HTTP ${res.status}${detail ? `: ${detail}` : ""}`);
   }
   return res;
 }
+export class HttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "HttpError";
+  }
+}
+/** A short, readable reason from an error body: JSON "message"/"error" fields, never an HTML page. Pure. */
+export function errorDetail(body: string): string {
+  const s = body.trim();
+  if (!s || /^<|<html|<!doctype/i.test(s.slice(0, 200))) return "";
+  try {
+    const j = JSON.parse(s) as { message?: unknown; error?: unknown };
+    const m = typeof j.message === "string" ? j.message : typeof j.error === "string" ? j.error : (j.error as { message?: unknown })?.message;
+    if (typeof m === "string") return m.replace(/\s+/g, " ").slice(0, 160);
+  } catch { /* not JSON */ }
+  return s.replace(/\s+/g, " ").slice(0, 160);
+}
+
+// Google News answers bursts with 429 ("Sorry… unusual traffic"). Requests are spaced out, and after a 429 every
+// topic skips Google News for a while instead of hammering it (which extends the block).
+const NEWS_GAP_MS = 1500;
+const NEWS_COOLDOWN_MS = 45 * 60_000;
+const newsState = globalThis as unknown as { synapseNewsBlockedUntil?: number };
+const NEWS_LIMITED = "Google News is limiting requests for now (too many searches in a short time). What was collected is kept; the rest is fetched automatically on a later run";
 const getJson = async (url: string, init?: RequestInit) => (await get(url, init)).json() as Promise<J>;
 
 async function mastodonJson(instance: string, path: string): Promise<J> {
@@ -695,11 +719,24 @@ export async function fetchSource(source: ListenSource, t: TopicQuery): Promise<
       // topic needs: English for its countries, plus the Hindi / Gujarati… editions of its selected languages.
       const eds = plan.newsEditions;
       // At most 24 Google News requests per topic and fetch, shared across its editions.
-      const qs = plan.newsQueries(Math.max(3, Math.floor(24 / Math.max(1, eds.length))));
+      const qs = plan.newsQueries(Math.max(3, Math.floor(16 / Math.max(1, eds.length))));
+      if ((newsState.synapseNewsBlockedUntil ?? 0) > Date.now()) throw new PartialFetchError(NEWS_LIMITED, [], true);
       const seen = new Set<string>();
+      let first = true;
       for (const ed of eds)
         for (const q of qs) {
-          const res = await get(`https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:30d`)}&hl=${ed.hl}&gl=${ed.gl}&ceid=${ed.ceid}`);
+          if (!first) await new Promise((r) => setTimeout(r, NEWS_GAP_MS));
+          first = false;
+          let res: Response;
+          try {
+            res = await get(`https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:30d`)}&hl=${ed.hl}&gl=${ed.gl}&ceid=${ed.ceid}`);
+          } catch (e) {
+            if (e instanceof HttpError && (e.status === 429 || e.status === 503)) {
+              newsState.synapseNewsBlockedUntil = Date.now() + NEWS_COOLDOWN_MS;
+              throw new PartialFetchError(NEWS_LIMITED, out, true);
+            }
+            throw e;
+          }
           for (const m of mapNewsRss(await res.text())) {
             if (seen.has(m.externalId)) continue;
             seen.add(m.externalId);
