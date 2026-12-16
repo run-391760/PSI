@@ -1,4 +1,4 @@
-import { ArrowRight, Download, ExternalLink, LayoutGrid, Pencil, SearchX } from "lucide-react";
+import { ArrowRight, Download, ExternalLink, LayoutGrid, SearchX } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BarChart } from "@/components/charts/bar-chart";
@@ -336,26 +336,6 @@ async function PlatformView({ brandId, source, period, sp, report }: { brandId: 
         </Callout>
       )}
       <LastFetch source={source} report={report} connected={!!st?.available} stored={d.stored} inPeriod={s.mentions} period={period} />
-
-      <Card>
-        <CardBody className="flex flex-wrap items-center gap-2 py-3">
-          <span className="text-[11.5px] font-semibold tracking-wide text-text-3 uppercase">Targeted keywords</span>
-          {d.listening.length ? (
-            d.listening.flatMap((t) =>
-              t.keywords.slice(0, 6).map((k) => (
-                <Link key={`${t.id}:${k}`} href={href(brandId, { ...feedKeep, q: k, day: undefined })} title={`Show mentions containing “${k}”`}>
-                  <Badge tone={t.kind === "brand" ? "brand" : "neutral"}>{k}</Badge>
-                </Link>
-              )),
-            )
-          ) : (
-            <span className="text-[12.5px] text-text-3">No active topic listens on {sourceLabel(source)}.</span>
-          )}
-          <ButtonLink href={`/cx/listening/topics?brand=${brandId}`} size="sm" variant="ghost" className="ml-auto">
-            <Pencil className="h-3.5 w-3.5" /> Edit keywords
-          </ButtonLink>
-        </CardBody>
-      </Card>
 
       <MetricStrip>
         <Metric label="Total mentions" value={num(s.mentions)} sub={period.label} href={panel()} />
