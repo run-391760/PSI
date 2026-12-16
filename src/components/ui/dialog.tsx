@@ -274,7 +274,7 @@ const FOCUSABLE = "button, a[href], input, select, textarea, [tabindex]:not([tab
  * trigger). A trigger without its own button gets role=button + tabIndex so keyboards can open it.
  * Arrow keys move between items.
  */
-export function Menu({ trigger, children, align = "left", className, floating = false }: { trigger: (open: boolean) => ReactNode; children: ReactNode | ((close: () => void) => ReactNode); align?: "left" | "right"; className?: string; floating?: boolean }) {
+export function Menu({ trigger, children, align = "left", className, floating = true }: { trigger: (open: boolean) => ReactNode; children: ReactNode | ((close: () => void) => ReactNode); align?: "left" | "right"; className?: string; floating?: boolean }) {
   const [open, setOpen] = useState(false);
   const [ownFocus, setOwnFocus] = useState(false);
   const ref = useRef<HTMLDivElement>(null);

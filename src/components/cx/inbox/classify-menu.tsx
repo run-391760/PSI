@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { classificationTreeAction, classifyAction, seedClassificationsAction, type ClassNode } from "@/app/(app)/cx/inbox/actions";
 import { cn } from "@/lib/utils";
+import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 
 const DOT: Record<string, string> = { positive: "bg-good", negative: "bg-critical", neutral: "bg-text-3" };
 
@@ -22,6 +23,10 @@ export function ClassifyMenu({ brand, ticketId, current, readOnly }: { brand: st
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Opens above or below the button, whichever has room, and is never cut off by the card.
+  useFloating(open, btnRef, panelRef, { align: "right", maxHeight: 460, prefer: "above" });
 
   const load = async () => {
     const r = await classificationTreeAction(brand);
@@ -73,12 +78,12 @@ export function ClassifyMenu({ brand, ticketId, current, readOnly }: { brand: st
 
   return (
     <div ref={ref} className="relative">
-      <button type="button" disabled={readOnly} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog" title={current ? `Classified: ${current}` : "Classify"} aria-label="Classify"
+      <button ref={btnRef} type="button" disabled={readOnly} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog" title={current ? `Classified: ${current}` : "Classify"} aria-label="Classify"
         className={cn("inline-flex h-[36px] w-[36px] items-center justify-center rounded hover:bg-surface-3 disabled:opacity-35", current ? "text-link" : "text-text-2 hover:text-text")}>
         <Tags className="h-[20px] w-[20px]" />
       </button>
       {open && (
-        <div role="dialog" aria-label="Classify ticket" className="absolute right-0 bottom-full z-40 mb-1 w-80 rounded-md border border-border bg-surface p-2 shadow-lg">
+        <div ref={panelRef} popover="manual" style={FLOATING_STYLE} role="dialog" aria-label="Classify ticket" className="flex w-80 flex-col overflow-hidden rounded-md border border-border bg-surface p-2 text-text shadow-lg">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-[11.5px] font-semibold tracking-[0.1em] text-text-3 uppercase">Classify</span>
             {current && <button type="button" onClick={() => void pick(null)} disabled={!!busy} className="inline-flex items-center gap-1 text-[12px] text-text-3 hover:text-critical-ink"><X className="h-3 w-3" />Clear</button>}
@@ -99,7 +104,7 @@ export function ClassifyMenu({ brand, ticketId, current, readOnly }: { brand: st
             ) : (
               <>
                 <label className="mb-1.5 flex items-center gap-1.5 rounded border border-border px-2"><Search className="h-3.5 w-3.5 text-text-3" /><input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search classifications" className="h-7 flex-1 bg-transparent text-[12.5px] outline-none" /></label>
-                <ul className="max-h-64 overflow-y-auto">
+                <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                   {rows.map((n) => (
                     <li key={n.id}>
                       <button type="button" onClick={() => void pick(n.id)} disabled={!!busy}

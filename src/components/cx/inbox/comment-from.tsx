@@ -4,6 +4,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { replyProfilesAction, type ReplyProfile } from "@/app/(app)/cx/inbox/actions";
 import { cn } from "@/lib/utils";
+import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 
 const initials = (s: string) => (s || "?").split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
 function Photo({ p, size = "h-6 w-6" }: { p: ReplyProfile; size?: string }) {
@@ -26,6 +27,9 @@ export function CommentFrom({ brand, kind, defaultId, value, onChange, preferUrn
   const [profiles, setProfiles] = useState<ReplyProfile[]>([]);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  useFloating(open, btnRef, listRef, { matchWidth: true, maxHeight: 360 });
   const prefer = preferUrns.join(",");
   useEffect(() => {
     let live = true;
@@ -56,14 +60,14 @@ export function CommentFrom({ brand, kind, defaultId, value, onChange, preferUrn
   return (
     <div ref={ref} className="relative mb-2">
       <div className="mb-1 text-[11px] font-semibold tracking-[0.1em] text-text-3 uppercase">Comment from</div>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="listbox"
+      <button ref={btnRef} type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="listbox"
         className="flex w-full items-center gap-2 rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-left text-[13px] text-text hover:border-link focus:border-link focus:outline-none">
         <span className="flex -space-x-1.5">{picked.slice(0, 4).map((p) => <Photo key={p.id} p={p} size="h-5 w-5" />)}</span>
         <span className="min-w-0 flex-1 truncate">{picked.map((p) => p.handle || p.name).join(", ") || "Pick a profile"}</span>
         <ChevronDown className="h-4 w-4 text-text-3" />
       </button>
       {open && (
-        <ul role="listbox" aria-multiselectable="true" className="absolute z-30 mt-1 max-h-72 w-full max-w-md overflow-y-auto rounded-md border border-border bg-surface p-1 shadow-lg">
+        <ul ref={listRef} popover="manual" style={FLOATING_STYLE} role="listbox" aria-multiselectable="true" className="max-w-md overflow-y-auto overscroll-contain rounded-md border border-border bg-surface p-1 text-text shadow-lg">
           {profiles.map((p) => {
             const on = value.includes(p.id);
             const dis = locked(p);

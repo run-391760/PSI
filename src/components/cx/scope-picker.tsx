@@ -1,5 +1,6 @@
 "use client";
 
+import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 import { ChevronDown, GitBranch, MessageCircle, Search, Share2, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -52,6 +53,10 @@ export function ScopePicker({
   const [draft, setDraft] = useState<ScopeValue>(current);
   const [q, setQ] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Floats above the filter panel (never cut off; its own list scrolls), on whichever side of the button has room.
+  useFloating(open, btnRef, panelRef, { align: align === "right" ? "right" : "left", matchWidth: true, maxHeight: 480 });
   const listId = useId();
 
   useEffect(() => {
@@ -106,6 +111,7 @@ export function ScopePicker({
     <div ref={ref} className={cn("relative min-w-0", className)}>
       <button
         type="button"
+        ref={btnRef}
         onClick={toggleOpen}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -121,7 +127,8 @@ export function ScopePicker({
           id={listId}
           role="dialog"
           aria-label="Topic / Profile"
-          className={cn("absolute z-50 mt-1 flex max-h-[min(480px,calc(100vh-8rem))] w-[min(360px,calc(100vw-2rem))] min-w-full flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-pop", align === "right" ? "right-0" : "left-0")}
+          ref={panelRef} popover="manual" style={FLOATING_STYLE}
+          className="flex w-[min(360px,calc(100vw-2rem))] flex-col overflow-hidden rounded-lg border border-border bg-surface p-0 text-text shadow-pop"
         >
           <div className="flex items-center gap-2 border-b border-border px-3 py-2">
             <span className="shrink-0 text-[13.5px] font-semibold text-text">Topic / Profile</span>

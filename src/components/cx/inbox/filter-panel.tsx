@@ -1,5 +1,6 @@
 "use client";
 
+import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 import { Calendar, Check, ChevronDown, Circle, Info, MessageCircle, PanelRightClose, Pause } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -96,6 +97,10 @@ function ViewItem({ children, on, onClick, sub, tip }: { children: ReactNode; on
 function MenuButton({ label, buttonClass, children, full }: { label: ReactNode; buttonClass: string; children: (close: () => void) => ReactNode; full?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // The filter panel scrolls: the dropdown floats above it (never cut off, scrolls itself when long).
+  useFloating(open, btnRef, panelRef, { align: full ? "left" : "right", matchWidth: !!full });
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
@@ -106,8 +111,8 @@ function MenuButton({ label, buttonClass, children, full }: { label: ReactNode; 
   }, [open]);
   return (
     <div ref={ref} className={cn("relative", full && "w-full")}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={buttonClass}>{label}</button>
-      {open && <div className={cn("absolute z-50 mt-1", full ? "right-0 left-0" : "right-0")}>{children(() => setOpen(false))}</div>}
+      <button ref={btnRef} type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={buttonClass}>{label}</button>
+      {open && <div ref={panelRef} popover="manual" style={FLOATING_STYLE} className="overflow-y-auto overscroll-contain border-0 bg-transparent p-0 text-text">{children(() => setOpen(false))}</div>}
     </div>
   );
 }
