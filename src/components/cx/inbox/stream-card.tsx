@@ -43,7 +43,7 @@ const DONE = new Set(["solved", "closed", "ignored"]);
  * Reply/Comment, the channel-profile badge and the hover action toolbar, and the TICKET ID bar with an inline thread.
  * `align` renders the conversational view (inbound left; replies right for "split").
  */
-export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVariant; align?: "split" | "left" | null }) {
+export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; variant: CardVariant; align?: "split" | "left" | null; detailUrl?: string }) {
   const { brand, readOnly } = useStream();
   const router = useRouter();
   const { href } = useStreamHref();
@@ -65,7 +65,7 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
   const isTicket = !!c.ticketId;
   const mention = c.kind === "mention";
   const showBar = isTicket && (variant === "ticket" || variant === "queued" || (variant === "bookmark" && c.kind === "ticket"));
-  const detailHref = c.ticketId ? ticketHref(brand, c.ticketId) : null;
+  const detailHref = detailUrl ?? (c.ticketId ? ticketHref(brand, c.ticketId) : null);
 
   const act = async (key: string, fn: () => Promise<{ ok: boolean; error?: string }>, after?: () => void) => {
     setBusy(key); setError(null);
@@ -94,8 +94,8 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
 
   const bubbleRight = align === "split" && (c.direction === "out" || c.direction === "note");
   return (
-    <li className={cn("group/card list-none", align && "flex", bubbleRight ? "justify-end" : "justify-start")}>
-      <article data-ui="conversation-card" className={cn("rounded-md border border-border bg-surface shadow-card", align ? "w-full max-w-[88%]" : "w-full", c.direction === "note" && "border-warning/40", bubbleRight && c.direction === "out" && "bg-brand-soft/40")} aria-label={`${mention ? "Mention" : c.kind === "message" ? "Message" : "Ticket"} from ${c.author}`}>
+    <li className={cn("group/card min-w-0 list-none", align && "flex", bubbleRight ? "justify-end" : "justify-start")}>
+      <article data-ui="conversation-card" className={cn("w-full min-w-0 rounded-md border border-border bg-surface shadow-card", align && "max-w-[88%]", c.direction === "note" && "border-warning/40", bubbleRight && c.direction === "out" && "bg-brand-soft/40")} aria-label={`${mention ? "Mention" : c.kind === "message" ? "Message" : "Ticket"} from ${c.author}`}>
         <div className="flex gap-3 px-3 pt-3 sm:gap-3.5 sm:px-5 sm:pt-4">
           <span className="relative h-fit shrink-0">
             <Avatar name={c.author} src={c.avatar} className="h-10 w-10 bg-surface-3 text-text-2" />
@@ -105,8 +105,8 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
           </span>
           <div className="min-w-0 flex-1">
             {/* header */}
-            <div className="flex items-start gap-2">
-              <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-start gap-x-2 gap-y-0.5">
+              <div className="min-w-0 flex-1 basis-24">
                 {detailHref ? <Link href={detailHref} className="block truncate text-[14px] font-semibold text-text hover:underline">{c.author}</Link> : <span className="block truncate text-[14px] font-semibold text-text">{c.author}</span>}
                 {c.handle && <span className="block truncate text-[12px] text-text-3">{c.handle}</span>}
                 {c.personUrn && /^LinkedIn (member|page)$/.test(c.author) && (
@@ -114,7 +114,7 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
                 )}
                 {c.personUrn && /^LinkedIn (member|page)$/.test(c.author) && !readOnly && <LinkedInNameFix brand={brand} urn={c.personUrn} postUrl={c.url} />}
               </div>
-              <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+              <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5 pt-0.5">
                 {c.direction === "out" && <span className="rounded bg-surface-3 px-1.5 text-[10.5px] font-semibold tracking-wide text-text-2 uppercase">Reply</span>}
                 {c.direction === "note" && <span className="rounded bg-warning-soft px-1.5 text-[10.5px] font-semibold tracking-wide text-warning-ink uppercase">Note</span>}
                 {bm && isTicket && <button type="button" onClick={toggleBm} disabled={busy === "bm"} className={cn("rounded p-0.5 hover:bg-surface-3", ACCENT_TEXT)} title="Bookmarked: click to remove" aria-label="Remove bookmark"><BookOpen className="h-[18px] w-[18px]" /></button>}
@@ -171,7 +171,7 @@ export function StreamCard({ c, variant, align }: { c: CardItem; variant: CardVa
         </div>
         {/* ticket id bar */}
         {showBar && (
-          <div className="flex items-center gap-2 border-t border-border px-3 py-2 sm:px-5">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border px-3 py-2 sm:px-5">
             <Link href={detailHref!} className={cn("text-[12px] font-semibold tracking-wider uppercase hover:underline", ACCENT_TEXT)}>Ticket ID: {c.number}</Link>
             {variant === "queued" && c.queued?.assigned ? <span className={cn("rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide", ACCENT_BG)}>ASSIGNED</span> : c.status ? <StatusBadge status={c.status} /> : null}
             {variant === "queued" && c.queued?.position != null && <span className="text-[11.5px] text-text-3">#{c.queued.position} in queue</span>}
@@ -222,7 +222,7 @@ function Body({ text: raw, media, small, tagged = [] }: { text: string; media: C
   if (!text && !media.length) return null;
   return (
     <div className="mt-1.5">
-      <div className={cn("break-words whitespace-pre-line text-text", small ? "text-[13.5px] leading-6" : "text-[14px] leading-6", clamp && !open && "line-clamp-3")}>
+      <div className={cn("whitespace-pre-line text-text [overflow-wrap:anywhere]", small ? "text-[13.5px] leading-6" : "text-[14px] leading-6", clamp && !open && "line-clamp-3")}>
         {richSegments(text).map((s, i) =>
           s.kind === "link" ? <a key={i} href={s.href} target="_blank" rel="noreferrer noopener" className={cn("hover:underline", ACCENT_TEXT)}>{s.text}</a>
           : s.kind === "hashtag" ? <Link key={i} href={href({ q: `#${s.tag}`, t: null })} className={cn("font-semibold hover:underline", ACCENT_TEXT)} scroll={false}>{s.text}</Link>

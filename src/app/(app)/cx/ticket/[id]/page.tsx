@@ -27,10 +27,8 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const { brand, switcher } = await cxContext(user.id, sp);
   if (!brand) return <NoBrand title="Ticket" breadcrumbs={[{ label: "CX" }, { label: "Ticket" }]} redirect={`/cx/ticket/${encodeURIComponent(id)}`} />;
-  const detail = await getTicket(brand.id, id);
-  if (!detail) notFound();
-  const t = detail.ticket;
-  const [defs, tree, agents, teams, canned, prefs, settings, signature, usedSeverities, suggestions, mailCh, rows, signals, tasks, bookmarks, quick] = await Promise.all([
+  const [detail, defs, tree, agents, teams, canned, prefs, settings, signature, usedSeverities, suggestions, mailCh, rows, signals, tasks, bookmarks, quick] = await Promise.all([
+    getTicket(brand.id, id),
     getFieldDefs(brand.id).catch(() => []),
     getClassificationTree(brand.id).catch(() => []),
     listAgents(brand.id),
@@ -42,12 +40,14 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
     listSeverities(brand.id),
     emailSuggestions(brand.id),
     emailChannel(brand.id),
-    listTickets(brand.id, user.id, { view: "all" }, 1, { ids: [t.id] }),
-    ticketSignals(brand.id, t.id).catch(() => null),
-    listTasks(brand.id, user.id, { ticketId: t.id }),
-    ticketBookmarks(user.id, t.id),
+    listTickets(brand.id, user.id, { view: "all" }, 1, { ids: [id] }),
+    ticketSignals(brand.id, id).catch(() => null),
+    listTasks(brand.id, user.id, { ticketId: id }),
+    ticketBookmarks(user.id, id),
     listQuickActions(brand.id).catch(() => []),
   ]);
+  if (!detail) notFound();
+  const t = detail.ticket;
   const fieldDefs = defs.filter((d) => d.scope === "ticket");
   const sevDef = defs.find((d) => d.key.toLowerCase() === "severity" && d.options.length);
   const severities = [...new Set([...(sevDef?.options ?? ["Low", "Medium", "High", "Critical"]), ...usedSeverities])];

@@ -110,5 +110,5 @@ export async function saveSlaPolicies(projectId: string, policies: SlaPolicy[]) 
 
 /** Assignable agents of a brand (owner + members except viewers), for pickers in other modules. */
 export async function agentsOf(projectId: string) {
-  return (await listMembers(projectId)).filter((m) => m.role !== "viewer").map((m) => ({ id: m.user_id, name: m.name || m.email, email: m.email, role: m.role, team: m.team_name }));
+  return (await listMembers(projectId)).filter((m) => m.role !== "viewer").map((m) => ({ id: m.user_id, name: m.name || m.email, email: m.email, role: m.role, team: m.team_name, owner: !!m.owner }));
 }

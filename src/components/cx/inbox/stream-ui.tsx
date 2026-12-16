@@ -7,10 +7,9 @@ import { patchQuery } from "@/lib/cx/inbox/stream";
 import type { TreeNode } from "@/components/cx/ops/task-dialog";
 
 /**
- * Shared client context and style tokens of the Konnect-style streams. The CX shell (WP-K1) defines --cx-accent /
- * --cx-active-* for the Konnect blue; outside it they fall back to the brand tokens.
+ * Shared client context and theme tokens for CX streams.
  */
-export const ACCENT_BG = "bg-[var(--cx-accent,var(--brand))] text-white";
+export const ACCENT_BG = "bg-brand text-white";
 export const ACCENT_TEXT = "text-link";
 export const ACTIVE_ROW = "bg-[var(--cx-active-bg,var(--brand-soft))] text-[var(--cx-active-ink,var(--link))]";
 

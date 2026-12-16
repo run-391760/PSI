@@ -107,23 +107,47 @@ export function Conversation(props: Props) {
 
   // Poll: presence + collision lock, visitor typing, new messages (sound) → refresh.
   useEffect(() => {
-    let stop = false;
+    const controller = new AbortController();
+    let checking = false;
+    let lastRefresh = 0;
     const tick = async (method: "GET" | "POST" = "GET") => {
-      if (method === "GET" && document.visibilityState !== "visible") return;
+      if (method === "GET" && (checking || document.visibilityState !== "visible")) return;
+      if (method === "GET") checking = true;
       try {
-        const r = await fetch(`/api/cx/inbox/${t.id}?brand=${brand.id}${Date.now() - lastTyped.current < 5000 ? "&typing=1" : ""}${method === "POST" ? "&action=continue" : ""}`, { method, cache: "no-store" });
-        if (!r.ok || stop) return;
+        const r = await fetch(`/api/cx/inbox/${t.id}?brand=${brand.id}${Date.now() - lastTyped.current < 5000 ? "&typing=1" : ""}${method === "POST" ? "&action=continue" : ""}`, { method, cache: "no-store", signal: controller.signal });
+        if (!r.ok) return;
         const d = (await r.json()) as Live & { version: string; lastIn: string | null };
-        setLive({ viewers: d.viewers, lockedBy: d.lockedBy, visitorOnline: d.visitorOnline, visitorTyping: d.visitorTyping });
+        if (controller.signal.aborted) return;
+        const next: Live = { viewers: d.viewers, lockedBy: d.lockedBy, visitorOnline: d.visitorOnline, visitorTyping: d.visitorTyping };
+        setLive((current) => (
+          current.visitorOnline === next.visitorOnline && current.visitorTyping === next.visitorTyping &&
+          current.lockedBy?.id === next.lockedBy?.id && current.lockedBy?.name === next.lockedBy?.name &&
+          current.viewers.length === next.viewers.length &&
+          current.viewers.every((viewer, i) => viewer.name === next.viewers[i].name && viewer.typing === next.viewers[i].typing)
+        ) ? current : next);
         if (lastIn.current && d.lastIn && d.lastIn !== lastIn.current && prefs.soundNewMessage) playAlert("message");
         lastIn.current = d.lastIn;
-        if (d.version !== version) router.refresh();
-      } catch {}
+        if (d.version !== version && Date.now() - lastRefresh >= 6000) {
+          lastRefresh = Date.now();
+          router.refresh();
+        }
+      } catch {
+        // The next heartbeat retries after an interrupted request.
+      } finally {
+        if (method === "GET") checking = false;
+      }
     };
+    const check = () => { void tick(); };
     takeover.current = () => { void tick("POST"); };
-    tick();
-    const iv = setInterval(tick, 4000);
-    return () => { stop = true; clearInterval(iv); };
+    check();
+    const iv = setInterval(check, 3000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      controller.abort();
+      clearInterval(iv);
+      document.removeEventListener("visibilitychange", check);
+      takeover.current = null;
+    };
   }, [t.id, brand.id, version, router, prefs.soundNewMessage]);
 
   useEffect(() => {

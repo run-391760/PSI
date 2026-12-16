@@ -34,5 +34,5 @@ export async function streamPageData(brand: { id: string; role: string }, user: 
     languages: langs.map((r) => [r.l, languageName(r.l)] as [string, string]).sort((a, b) => a[1].localeCompare(b[1])),
     classifications: tree.filter((n) => !n.hidden).map((n) => [n.id, `${"– ".repeat(Math.max(0, n.level - 1))}${n.label}`] as [string, string]),
   };
-  return { ctx, prefs, scope, options, states };
+  return { ctx, prefs, scope, options, states, classificationTree: tree };
 }

@@ -1,12 +1,14 @@
 "use client";
 
+import { QueueControls } from "./queue-controls";
 import { publicLink } from "@/lib/cx/inbox/links";
 import { activeInboxFilters, clearInboxFilters } from "@/lib/cx/inbox/filter-query";
 import { cxLabel } from "@/components/shell/cx-labels";
+import { useUiPrefs } from "@/components/shell/ui-prefs";
 import { AlarmClock, ArrowUpRight, ChevronDown, Download, Expand, Filter, GitBranch, Inbox, ListOrdered, MessagesSquare, Paperclip, Plus, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, Menu } from "@/components/ui/dialog";
 import { Callout, EmptyState } from "@/components/ui/feedback";
@@ -88,6 +90,9 @@ export type InboxProps = {
   listening?: CardItem[];
   /** Inbox Type in effect: all, actionable, nonactionable, listening. */
   type?: string;
+  revision?: string | null;
+  /** Waiting queue: the list is fixed to the queued tickets; the view chips give way to the queue's controls. */
+  queue?: { controls: Parameters<typeof QueueControls>[0]; positions: Record<string, number | null> };
 };
 
 export function InboxClient(props: InboxProps) {
@@ -99,25 +104,28 @@ export function InboxClient(props: InboxProps) {
 }
 
 function InboxInner(props: InboxProps) {
-  const { brand, filters, tickets, counts, stats, selected } = props;
-  const listening = props.listening ?? [];
-  // Cards view: tickets and listening mentions together, in the chosen time order.
+  const { brand, filters, tickets, counts, stats, selected, queue } = props;
+  const listening = props.listening;
   const mixedCards = useMemo(() => {
-    const all = [...tickets.map((t) => ticketCard(t)), ...listening];
-    if (!listening.length) return all;
+    const all = tickets.map((t) => ticketCard(t, queue ? {
+      queued: { assigned: !!t.assignee_id, position: queue.positions[t.id] ?? null },
+    } : undefined));
+    if (!listening?.length) return all;
     const dir = filters.sort === "oldest" ? 1 : -1;
-    return all.sort((a, b) => dir * (a.at ?? "").localeCompare(b.at ?? ""));
-  }, [tickets, listening, filters.sort]);
+    return [...all, ...listening].sort((a, b) => dir * (a.at ?? "").localeCompare(b.at ?? ""));
+  }, [tickets, listening, filters.sort, queue]);
   const router = useRouter();
   const pathname = usePathname();
   const search = useSearchParams();
   const { prefs, setPrefs } = usePrefs();
+  const { prefs: displayPrefs } = useUiPrefs();
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  const activeMore = MORE_KEYS.filter((k) => k === "from" || k === "to" ? search.get(k) : filters[k]);
+  const [refreshing, refresh] = useTransition();
+  const activeMore = MORE_KEYS.filter((k) => k === "from" ? search.get(k) && search.get(k) !== "all" : k === "to" ? search.get(k) : filters[k]);
   const [moreOpen, setMoreOpen] = useState(activeMore.length > 0);
   const cards = prefs.mode === "cards";
   const viewKind: ViewKind = cards ? "cards" : prefs.align;
@@ -132,21 +140,64 @@ function InboxInner(props: InboxProps) {
   const clearFilters = () => {
     setMoreOpen(false);
     setChecked(new Set());
-    const query = clearInboxFilters(search.toString());
-    router.push(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    const query = new URLSearchParams(clearInboxFilters(search.toString()));
+    router.push(query.size ? `${pathname}?${query}` : pathname, { scroll: false });
   };
   const setView = (v: ViewKind) => setPrefs(v === "cards" ? { mode: "cards" } : { mode: "split", align: v });
   const toggleFilters = () => {
-    if (cards && !selected && window.matchMedia("(min-width: 1024px)").matches) setPrefs({ panel: !prefs.panel });
+    if (cards && !selected && !displayPrefs.focus && window.matchMedia("(min-width: 1024px)").matches) setPrefs({ panel: !prefs.panel });
     else setDrawer(true);
   };
   const streamCtx = { brand: brand.id, me: props.me, agents: props.agents, agentStates: props.agentStates, tree: props.tree, readOnly: props.role === "viewer" };
 
-  // Live list: refresh every 20 s (new chats / emails / SLA changes).
+  const includeListening = props.type === "all" || props.type === "listening";
+  const hasSelection = !!selected;
+  const liveQuery = search.toString();
+  // Poll a small revision response; keep a slower refresh for time-based counts and ancillary data.
   useEffect(() => {
-    const t = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, 20_000);
-    return () => clearInterval(t);
-  }, [router]);
+    if (refreshing) return;
+    const controller = new AbortController();
+    const pageUrl = window.location.href;
+    const url = `/api/cx/inbox/refresh?brand=${encodeURIComponent(brand.id)}&listening=${includeListening ? "1" : "0"}`;
+    let timer: ReturnType<typeof setTimeout>;
+    let inFlight = false;
+    const check = async () => {
+      if (inFlight || document.visibilityState !== "visible" || window.location.href !== pageUrl) return;
+      inFlight = true;
+      try {
+        const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+        if (response.ok) {
+          const data = await response.json() as { revision: string };
+          if (!controller.signal.aborted && window.location.href === pageUrl && data.revision !== props.revision) {
+            refresh(() => router.refresh());
+          }
+        }
+      } catch {
+        // Keep the current view if the network is temporarily unavailable.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const schedule = () => {
+      timer = setTimeout(async () => {
+        await check();
+        if (!controller.signal.aborted) schedule();
+      }, 4_000);
+    };
+    const fallback = setInterval(() => {
+      if (!inFlight && document.visibilityState === "visible" && window.location.href === pageUrl) refresh(() => router.refresh());
+    }, 40_000);
+    if (!hasSelection) {
+      schedule();
+      document.addEventListener("visibilitychange", check);
+    }
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      clearInterval(fallback);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [brand.id, hasSelection, includeListening, liveQuery, pathname, props.revision, refreshing, refresh, router]);
   useEffect(() => setChecked((c) => new Set([...c].filter((id) => tickets.some((t) => t.id === id)))), [tickets]);
   // Sound alert on new tickets (My profile → "Alert me on new tickets").
   useNewItems(tickets.filter((t) => t.crm_status === "new").map((t) => t.id), () => { if (prefs.soundNewTicket) playAlert("ticket"); });
@@ -160,12 +211,19 @@ function InboxInner(props: InboxProps) {
     router.refresh();
   };
   const channelKinds = useMemo(() => [...new Set([...props.channels.map((c) => c.kind), ...tickets.map((t) => t.channel_kind)])], [props.channels, tickets]);
-  const activeFilters = activeInboxFilters(search.toString());
+  const activeFilters = activeInboxFilters(search.toString()).filter((key) =>
+    !queue || (key !== "view" && (key !== "from" || search.get("from") !== "all") && (key !== "sort" || filters.sort !== "oldest")),
+  );
+  const hasFilters = activeFilters.length > 0 || !!(queue && filters.sort === "latest");
   const exportQs = new URLSearchParams([...search.entries()].filter(([k]) => !["t", "ticket", "act"].includes(k)));
   exportQs.set("brand", brand.id);
+  if (queue) {
+    exportQs.set("view", "queued");
+    exportQs.set("sort", filters.sort ?? "oldest");
+  }
   const onCheck = (id: string) => (v: boolean) => setChecked((c) => { const n = new Set(c); if (v) n.add(id); else n.delete(id); return n; });
   const groupName = props.groups.find((g) => g.id === filters.group)?.name;
-  const staticPanel = cards && !selected && prefs.panel;
+  const staticPanel = cards && !selected && prefs.panel && !displayPrefs.focus;
   const pc = props.panel;
   const media = (filters.media ?? "").split(",").filter(Boolean);
   const pkey = selectedProfileKey(filters);
@@ -174,11 +232,11 @@ function InboxInner(props: InboxProps) {
   const presence = (id: string) => props.agentStates.find((a) => a.id === id);
   const counters = (
     <>
-      <CounterCard title={cxLabel("Ticketing view")}>
+      {!queue && <CounterCard title={cxLabel("Ticketing view")}>
         <CounterRow label={cxLabel("Responded Tickets")} n={pc.crm?.responded ?? pc.responded} active={filters.status === "responded"} href={href(filters.status === "responded" ? { status: null, view: null, t: null } : { status: "responded", view: "all", t: null })} />
         <CounterRow label={cxLabel("My Tickets")} n={counts.mine ?? 0} active={view === "mine" && !filters.status} href={href({ view: view === "mine" ? null : "mine", status: null, t: null })} />
         <CounterRow label="SLA Breached" n={counts.breached ?? 0} active={view === "breached"} href={href({ view: view === "breached" ? null : "breached", status: null, t: null })} />
-      </CounterCard>
+      </CounterCard>}
       <CounterCard title={cxLabel("Ticket status")} total={buckets.reduce((a, b) => a + b.n, 0)}>
         {buckets.map((b) => {
           const on = sameStatusList(filters.status, b.value);
@@ -204,20 +262,24 @@ function InboxInner(props: InboxProps) {
       </CounterCard>
     </>
   );
-  const panelEl = (onClose: () => void, className: string) => (
-    <StreamPanel scopeOptions={props.scopeOptions} mediaCounts={pc.media} sortOptions={TICKET_SORT_OPTIONS} more={props.more} view={viewKind} onView={setView} counters={counters} onClose={onClose} className={className} />
+  const panelEl = (modal: boolean) => (
+    <StreamPanel scopeOptions={props.scopeOptions} mediaCounts={pc.media} sortOptions={TICKET_SORT_OPTIONS} defaultSort={queue ? "oldest" : "latest"} allTimeDefault={!!queue} more={props.more} view={viewKind} onView={setView} counters={counters} onClose={modal ? undefined : () => setPrefs({ panel: false })} className="h-full" modal={modal} />
   );
+  const searchBox = <SearchBox queued={!!queue} initial={filters.q ?? ""} fields={props.fieldDefs} onSearch={(q) => go({ q: q || null, t: null })} />;
 
   const header = (
     <div className="cx-inbox-toolbar space-y-3 border-b border-border p-4">
       <div className="flex items-center gap-1.5">
-        <SearchBox initial={filters.q ?? ""} fields={props.fieldDefs} onSearch={(q) => go({ q: q || null, t: null })} />
-        <Button size="sm" variant="primary" onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-3.5 w-3.5" /><span>New</span></Button>
+        {searchBox}
+        <Button size="sm" variant={queue ? "secondary" : "primary"} onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-3.5 w-3.5" /><span>New</span></Button>
         <button onClick={toggleFilters} className={cn("inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[12.5px]", staticPanel ? "border-link text-link" : "border-border-strong text-text-2 hover:bg-surface-3")} aria-label="Filter panel" title="Filter panel: clusters, topics and profiles, dates, media types, counters">
           <Filter className="h-3.5 w-3.5" /><span className="hidden xl:inline">Filters</span>
         </button>
         <button onClick={() => setSettingsOpen(true)} className="rounded-md border border-border-strong p-1.5 text-text-2 hover:bg-surface-3" aria-label="Inbox settings" title="Inbox settings (view, sounds, signature, ticket settings)"><Settings2 className="h-4 w-4" /></button>
       </div>
+      {queue ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2"><QueueControls {...queue.controls} /></div>
+      ) : (
       <nav className="scroll-thin flex gap-1 overflow-x-auto pb-0.5 sm:flex-wrap" aria-label="Views">
         {VIEW_LABELS.map((v) => (
           <Link key={v.id} href={href({ view: v.id === "open" ? null : v.id, t: null })} scroll={false} onClick={(e) => e.currentTarget.blur()} aria-current={(filters.view ?? "open") === v.id ? "page" : undefined} className={cn("inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[12px]", (filters.view ?? "open") === v.id ? "border-link bg-brand-soft font-medium text-link" : "border-border text-text-2 hover:bg-surface-3")}>
@@ -225,8 +287,9 @@ function InboxInner(props: InboxProps) {
             <span className={cn("tabular-nums", v.id === "breached" && counts[v.id] > 0 ? "text-critical-ink" : "text-text-3")}>{counts[v.id] ?? 0}</span>
           </Link>
         ))}
-        <Link href={`/cx/inbox/queued?brand=${brand.id}`} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-border-strong px-2.5 py-1 text-[12px] text-text-2 hover:bg-surface-3"><ListOrdered className="h-3 w-3" />Queued</Link>
+        <Link href={`/cx/inbox/queued?brand=${brand.id}`} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-border-strong px-2.5 py-1 text-[12px] text-text-2 hover:bg-surface-3"><ListOrdered className="h-3 w-3" />Queued<span className="tabular-nums text-text-3">{counts.queued ?? 0}</span></Link>
       </nav>
+      )}
       <div className="flex flex-wrap gap-1.5">
         <FilterSelect label="Channel" value={filters.channel} onChange={(v) => go({ channel: v, t: null })} options={channelKinds.map((k) => [k, channelLabel(k)])} />
         <FilterSelect label="Status" value={filters.status} onChange={(v) => go({ status: v, t: null })} options={CRM_STATUSES.map((s) => [s.id, s.label])} />
@@ -237,7 +300,7 @@ function InboxInner(props: InboxProps) {
         <button onClick={() => setMoreOpen((x) => !x)} className={cn("inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[12px]", moreOpen || activeMore.length ? "border-link text-link" : "border-border-strong text-text-2 hover:bg-surface-3")} aria-expanded={moreOpen}>
           <SlidersHorizontal className="h-3 w-3" />More filters{activeMore.length ? ` (${activeMore.length})` : ""}
         </button>
-        {(activeFilters.length > 0 || filters.q) && (
+        {(hasFilters || filters.q) && (
           <button className="inline-flex items-center gap-1 px-1 text-[12px] text-link hover:underline" onClick={clearFilters}>
             <X className="h-3 w-3" />Clear
           </button>
@@ -271,9 +334,10 @@ function InboxInner(props: InboxProps) {
   );
 
   const cardHeader = (
-    <div className="cx-inbox-toolbar mb-5 flex flex-wrap items-center gap-3">
-      <SearchBox initial={filters.q ?? ""} fields={props.fieldDefs} onSearch={(q) => go({ q: q || null, t: null })} />
-      <Button variant="primary" onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-4 w-4" /><span>New conversation</span></Button>
+    <div className="cx-inbox-toolbar mb-4 flex min-w-0 flex-wrap items-center gap-3">
+      {searchBox}
+      {queue && <QueueControls {...queue.controls} />}
+      <Button variant={queue ? "secondary" : "primary"} onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-4 w-4" /><span>New conversation</span></Button>
       <button onClick={toggleFilters} className={cn("inline-flex h-9 items-center gap-1.5 rounded-md border bg-surface px-3 text-[13px]", staticPanel ? "border-link text-link lg:hidden" : "border-border-strong text-text-2 hover:bg-surface-3")} aria-label="Filter panel"><Filter className="h-4 w-4" />Filter</button>
       <Menu align="right" trigger={() => <span className="inline-flex h-9 items-center rounded-md border border-border-strong bg-surface px-2.5 text-text-2 hover:bg-surface-3" title="Export"><Download className="h-4 w-4" /></span>}>
         {(close) => (
@@ -284,7 +348,7 @@ function InboxInner(props: InboxProps) {
         )}
       </Menu>
       <button onClick={() => setSettingsOpen(true)} className="rounded-md border border-border-strong bg-surface p-2 text-text-2 hover:bg-surface-3" aria-label="Inbox settings" title="Inbox settings"><Settings2 className="h-4 w-4" /></button>
-      {(activeFilters.length > 0 || filters.q || (filters.view && filters.view !== "open")) && (
+      {(hasFilters || filters.q || (!queue && filters.view && filters.view !== "open")) && (
         <div className="flex w-full flex-wrap items-center gap-1.5 text-[12px]">
           <span className="text-text-3">{tickets.length}{tickets.length >= 300 ? "+" : ""} ticket{tickets.length === 1 ? "" : "s"}</span>
           {filters.post && <Link href={href({ post: null, t: null })} className="inline-flex items-center gap-1 rounded-full border border-link/40 bg-brand-soft px-2 py-0.5 text-link"><MessagesSquare className="h-3 w-3" />Same post<X className="h-3 w-3" /></Link>}
@@ -329,7 +393,7 @@ function InboxInner(props: InboxProps) {
   const listToolbar = (
     <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[12px] text-text-3">
       {superAdmin && <Checkbox checked={tickets.length > 0 && checked.size === tickets.length} onChange={(e) => setChecked(e.target.checked ? new Set(tickets.map((t) => t.id)) : new Set())} aria-label="Select all" title="Select all (Super Admin)" />}
-      <span className="flex-1">{tickets.length} ticket{tickets.length === 1 ? "" : "s"}{tickets.length >= 300 ? " (first 300)" : ""}{listening.length ? ` + ${listening.length} listening` : ""}</span>
+      <span className="flex-1">{tickets.length} ticket{tickets.length === 1 ? "" : "s"}{tickets.length >= 300 ? " (first 300)" : ""}{listening?.length ? ` + ${listening.length} listening` : ""}</span>
       <Segmented value={prefs.layout} onChange={(v) => setPrefs({ layout: v })} options={[{ value: "ticket", label: "List" }, { value: "chat", label: "Chat" }]} />
       <button type="button" onClick={() => setView("cards")} className="inline-flex h-6 items-center rounded px-1.5 text-[12px] text-link hover:bg-surface-3" title="Ticket view (Konnect cards)">Cards</button>
       <Menu align="right" trigger={() => <span className="inline-flex h-6 items-center rounded px-1 hover:bg-surface-3" title="Export"><Download className="h-3.5 w-3.5" /></span>}>
@@ -342,10 +406,12 @@ function InboxInner(props: InboxProps) {
       </Menu>
     </div>
   );
-  const empty = <EmptyState icon={<Inbox className="h-5 w-5" />} title={filters.q || activeFilters.length ? "No tickets match" : "Nothing here"} description={props.channels.length ? "New conversations from your channels appear here." : "Connect email, live chat or a web form to start receiving conversations."} action={props.channels.length ? undefined : <Link className="text-[13px] text-link hover:underline" href={`/cx/settings/channels?brand=${brand.id}`}>Connect a channel →</Link>} />;
+  const empty = queue
+    ? <EmptyState icon={<ListOrdered className="h-5 w-5" />} title={hasFilters ? "No queued tickets match" : "The queue is empty"} description={hasFilters ? "Clear the filters to see the whole queue." : "Tickets waiting for assignment appear here."} />
+    : <EmptyState icon={<Inbox className="h-5 w-5" />} title={hasFilters ? "No tickets match" : "Nothing here"} description={props.channels.length ? "New conversations from your channels appear here." : "Connect email, live chat or a web form to start receiving conversations."} action={props.channels.length ? undefined : <Link className="text-[13px] text-link hover:underline" href={`/cx/settings/channels?brand=${brand.id}`}>Connect a channel →</Link>} />;
 
   return (
-    <div className="cx-inbox space-y-5">
+    <div className="cx-inbox min-w-0 space-y-5">
       <details className="cx-inbox-stats group/stats" data-focus-hide>
         <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-md px-1 py-1 text-[12.5px] font-medium text-text-2 hover:text-text [&::-webkit-details-marker]:hidden">
           Statistics<ChevronDown className="h-4 w-4 transition-transform group-open/stats:rotate-180" aria-hidden="true" />
@@ -360,31 +426,31 @@ function InboxInner(props: InboxProps) {
       </MetricStrip>
       </details>
 
-      <div className="flex items-start gap-4">
+      <div className="flex min-w-0 items-start gap-4">
         <div className="min-w-0 flex-1">
           {cards && !selected ? (
             /* ---------------------------------------------------------------- card view */
-            <section aria-label="Tickets">
+            <section className="min-w-0" aria-label="Tickets">
               {cardHeader}
               {error && <Callout tone="critical" className="mb-2">{error}</Callout>}
-              {tickets.length === 0 && !listening.length ? <div className="rounded-md border border-border bg-surface">{empty}</div> : (
+              {mixedCards.length === 0 ? <div className="rounded-md border border-border bg-surface">{empty}</div> : (
                 <StreamProvider value={streamCtx}>
                   <ul className="space-y-3">
-                    {mixedCards.map((c) => <StreamCard key={c.key} c={c} variant={c.kind === "mention" ? "message" : "ticket"} />)}
+                    {mixedCards.map((c) => <StreamCard key={c.key} c={c} variant={c.kind === "mention" ? "message" : queue ? "queued" : "ticket"} detailUrl={queue && c.ticketId ? href({ t: c.ticketId, ticket: null }) : undefined} />)}
                   </ul>
                   {tickets.length >= 300 && <p className="mt-3 text-center text-[12.5px] text-text-3">Showing the first 300 tickets. Narrow the date range or filters to see others.</p>}
                 </StreamProvider>
               )}
             </section>
           ) : (
-            <div className="cx-conversation-layout flex min-h-[600px] overflow-hidden rounded-lg border border-border bg-surface shadow-card lg:h-[calc(100dvh-260px)]">
+            <div className="cx-conversation-layout flex min-h-[560px] min-w-0 overflow-hidden rounded-lg border border-border bg-surface shadow-card lg:h-[max(32rem,calc(100dvh-var(--cx-header-height)-9rem))] lg:min-h-0">
               {/* ---------------------------------------------------------------- list */}
               <section className={cn("flex w-full min-w-0 flex-col border-border lg:w-[410px] lg:shrink-0 lg:border-r", selected && "hidden lg:flex", cards && selected && "lg:hidden")} aria-label="Tickets">
                 {header}
                 {bulkBar}
                 {error && <Callout tone="critical" className="m-2">{error}</Callout>}
                 <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
-                  {tickets.length === 0 && !listening.length ? empty : (
+                  {mixedCards.length === 0 ? empty : (
                     <>
                       {listToolbar}
                       <ul>
@@ -393,7 +459,7 @@ function InboxInner(props: InboxProps) {
                           return prefs.layout === "chat" ? <ChatItem key={t.id} {...p} /> : <TicketItem key={t.id} {...p} />;
                         })}
                       </ul>
-                      {listening.length > 0 && (
+                      {!!listening?.length && (
                         <div className="border-t border-border">
                           <div className="bg-surface-2 px-3 py-1.5 text-[11px] font-semibold tracking-[0.1em] text-text-3 uppercase">Listening · {listening.length} not ticketed</div>
                           <ul className="divide-y divide-border">
@@ -418,7 +484,7 @@ function InboxInner(props: InboxProps) {
               </section>
 
               {/* ---------------------------------------------------------------- conversation */}
-              <section className={cn("min-w-0 flex-1 flex-col", selected ? "flex" : "hidden lg:flex")} aria-label="Conversation">
+              <section className={cn("min-h-0 min-w-0 flex-1 flex-col lg:max-xl:overflow-y-auto", selected ? "flex" : "hidden lg:flex")} aria-label="Conversation">
                 {selected ? (
                   <Conversation key={selected.ticket.id} {...props} detail={selected} backHref={href({ t: null, ticket: null })} />
                 ) : (
@@ -428,13 +494,11 @@ function InboxInner(props: InboxProps) {
             </div>
           )}
         </div>
-        {staticPanel && <div data-focus-hide className="sticky top-12 hidden h-[calc(100dvh-4rem)] w-[300px] self-start shrink-0 lg:flex xl:w-[330px]">{panelEl(() => setPrefs({ panel: false }), "h-full w-full")}</div>}
+        {staticPanel && <div data-focus-hide className="sticky top-12 hidden h-[calc(100dvh-4rem)] max-h-[max(16rem,calc(100dvh-var(--cx-header-height)-10rem))] w-[clamp(256px,24vw,330px)] min-w-0 self-start shrink-0 lg:flex">{panelEl(false)}</div>}
       </div>
-      {drawer && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-black/30" onClick={(e) => e.target === e.currentTarget && setDrawer(false)} role="dialog" aria-label="Filter">
-          <div className="h-full w-[340px] max-w-[92vw] overflow-hidden border-l border-border bg-bg p-3 shadow-pop">{panelEl(() => setDrawer(false), "h-full")}</div>
-        </div>
-      )}
+      <Dialog open={drawer} onClose={() => setDrawer(false)} title="Filter" size="sm" initialFocus="none">
+        <div className="h-[min(66dvh,40rem)] min-w-0">{panelEl(true)}</div>
+      </Dialog>
       {newOpen && <NewTicket brand={brand.id} onClose={() => setNewOpen(false)} onCreated={(id) => { setNewOpen(false); go({ t: id }); }} />}
       {settingsOpen && <SettingsDialog brand={brand.id} canAdmin={["owner", "admin"].includes(props.role)} settings={props.settings} signature={props.signature} onClose={() => setSettingsOpen(false)} />}
       <ReminderPopup brand={brand.id} />
@@ -444,7 +508,7 @@ function InboxInner(props: InboxProps) {
 
 // ---------------------------------------------------------------- search with field:value autocomplete
 
-function SearchBox({ initial, fields, onSearch }: { initial: string; fields: FieldDef[]; onSearch: (q: string) => void }) {
+function SearchBox({ queued, initial, fields, onSearch }: { queued: boolean; initial: string; fields: FieldDef[]; onSearch: (q: string) => void }) {
   const [q, setQ] = useState(initial);
   const [focus, setFocus] = useState(false);
   const [idx, setIdx] = useState(0);
@@ -464,7 +528,7 @@ function SearchBox({ initial, fields, onSearch }: { initial: string; fields: Fie
           if (e.key === "ArrowUp") { e.preventDefault(); setIdx((i) => (i - 1 + sugg.length) % sugg.length); }
           if (e.key === "Tab") { e.preventDefault(); pick(sugg[idx].insert); }
         }}
-        placeholder="Search, or status:wip assignee:me post:<url> #123" className="h-8 pl-8 text-[13px]" aria-label="Search tickets" autoComplete="off"
+        placeholder={queued ? "Search queued tickets" : "Search, or status:wip assignee:me post:<url> #123"} className="h-8 pl-8 text-[13px]" aria-label={queued ? "Search queued tickets" : "Search tickets"} autoComplete="off"
         role="combobox" aria-expanded={sugg.length > 0} aria-controls="cx-search-sugg"
       />
       {sugg.length > 0 && (

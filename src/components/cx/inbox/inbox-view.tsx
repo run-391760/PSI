@@ -1,0 +1,198 @@
+import Link from "next/link";
+import { Callout } from "@/components/ui/feedback";
+import { ASSIGNMENT_TYPES } from "@/lib/cx/admin/pure/queue";
+import { listStatuses } from "@/lib/cx/admin/queue";
+import { can } from "@/lib/cx/admin/roles";
+import { queuedTickets, unqueuedCount } from "@/lib/cx/ops/queued";
+import { waitLabel } from "@/lib/cx/ops/model";
+import { listeningCards } from "@/lib/cx/inbox/streams";
+import { BrandSwitcher } from "@/components/cx/brand-switcher";
+import { InboxClient } from "@/components/cx/inbox/inbox-client";
+import { NoBrand } from "@/components/cx/inbox/ui";
+import { Page, PageHeader } from "@/components/shell/page";
+import { Badge } from "@/components/ui/badge";
+import { requirePageUser } from "@/lib/auth";
+import { aiConfigured } from "@/lib/cx/ai";
+import { cxContext } from "@/lib/cx/context";
+import { getFieldDefs } from "@/lib/cx/admin/fields";
+import { query } from "@/lib/db";
+import { listQuickActions } from "@/lib/cx/admin/quick-actions";
+import { ticketSignals } from "@/lib/cx/insights/signals";
+import { getInboxSettings } from "@/lib/cx/inbox/settings";
+import { maintainInboxAfterRender } from "@/lib/cx/inbox/page-maintenance";
+import { inboxRevision } from "@/lib/cx/inbox/revision";
+import { SETTABLE_STATUSES } from "@/lib/cx/inbox/model";
+import { listCanned, listSeverities, listTeams, listTickets, getTicket, inboxStats, panelCounts, slaPolicyCount, viewCounts, VIEWS, type View } from "@/lib/cx/inbox/store";
+import { emailChannel, emailSuggestions, getSignature } from "@/lib/cx/inbox/workspace";
+import { listChannels } from "@/lib/cx/inbox/channels";
+import { ticketBookmarks } from "@/lib/cx/ops/bookmarks";
+import { listGroups } from "@/lib/cx/ops/groups";
+import { streamPageData } from "@/lib/cx/inbox/page-data";
+import { streamDateRange } from "@/lib/cx/inbox/stream";
+import { listTasks } from "@/lib/cx/ops/tasks";
+
+/**
+ * The Conversations inbox (All conversations), also used by Waiting queue (`queue`): the same list, filters, select
+ * all and bulk actions, fixed to the Queued view, oldest first, with the queue's controls (Pick next, Run queue…).
+ */
+export async function InboxView({ sp, queue = false }: { sp: Record<string, string | string[] | undefined>; queue?: boolean }) {
+  const user = await requirePageUser();
+  const { brand, switcher } = await cxContext(user.id, sp);
+  const title = queue ? "Queued tickets" : "Conversations";
+  const crumbs = queue ? [{ label: "CX" }, { label: "Conversations" }, { label: "Queued tickets" }] : [{ label: "CX" }, { label: "Conversations" }];
+  if (!brand) return <NoBrand title={title} breadcrumbs={crumbs} redirect={queue ? "/cx/inbox/queued" : "/cx/inbox"} />;
+  const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
+  const view = (queue ? "queued" : VIEWS.some((v) => v.id === s("view")) ? s("view") : "open") as View;
+  const from = s("from");
+  const to = s("to");
+  const dates = streamDateRange(queue && !from && !to ? "all" : from, to);
+  const filters = {
+    view, q: s("q"), channel: s("channel"), priority: s("priority"), status: s("status"), tag: s("tag"), team: s("team"), sentiment: s("sentiment"), reviewed: s("reviewed") === "1" ? "1" : undefined,
+    ...dates, profile: s("profile"), topic: s("topic"), escalated: s("escalated"), email: s("email"), severity: s("severity"), assignee: s("assignee"),
+    // Konnect default: Date - Latest First.
+    sort: s("sort") ?? (queue ? "oldest" : "latest"),
+    // Legacy profile-group links (?group=<id>) still work; the Topic / Profile picker writes ?scope=.
+    group: s("group"), media: s("media"), post: s("post"), scope: s("scope"), lang: s("lang"), attach: s("attach"), cls: s("cls"),
+  };
+  // Type: everything (the All view's default: tickets, non-actionable tickets and listening mentions), actionable
+  // tickets only (other views' default), non-actionable (ignored / spam) tickets, or listening mentions only.
+  const TYPES = ["all", "actionable", "nonactionable", "listening"] as const;
+  const type = (TYPES as readonly string[]).includes(s("type") ?? "") ? (s("type") as (typeof TYPES)[number]) : view === "all" ? "all" : "actionable";
+  const includeListening = type === "all" || type === "listening";
+  const [revision, defs] = await Promise.all([
+    inboxRevision(brand.id, includeListening).catch(() => null),
+    getFieldDefs(brand.id).catch(() => []),
+  ]);
+  const fieldDefs = defs.filter((d) => d.scope === "ticket");
+  const fieldKeys = fieldDefs.map((d) => d.key);
+  const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group, actionable: type === "actionable" || type === "nonactionable" ? type : undefined };
+  const ticketId = s("t") ?? s("ticket");
+  const detail = ticketId ? getTicket(brand.id, ticketId).then(async (selected) => {
+    if (!selected) return null;
+    const id = selected.ticket.id;
+    const [signals, tasks, bookmarks] = await Promise.all([
+      ticketSignals(brand.id, id).catch(() => null),
+      listTasks(brand.id, user.id, { ticketId: id }),
+      ticketBookmarks(user.id, id),
+    ]);
+    return { selected, signals, ops: { tasks, bookmarks } };
+  }) : null;
+  const [tickets, counts, stats, teams, canned, policies, settings, signature, usedSeverities, suggestions, mailCh,
+    topics, listening, channels, groups, panel, quickActionRows, sd, qd, ticket] = await Promise.all([
+    type === "listening" ? [] : listTickets(brand.id, user.id, listFilters, 300, { fieldKeys }),
+    viewCounts(brand.id, user.id, listFilters),
+    inboxStats(brand.id),
+    listTeams(brand.id),
+    listCanned(brand.id),
+    slaPolicyCount(brand.id),
+    getInboxSettings(brand.id),
+    getSignature(brand.id, user.id),
+    listSeverities(brand.id),
+    emailSuggestions(brand.id),
+    emailChannel(brand.id),
+    query<{ id: string; name: string }>("SELECT id,name FROM cx_topics WHERE project_id=$1 ORDER BY name", [brand.id]),
+    includeListening ? listeningCards(brand.id, { from: filters.from ?? null, to: filters.to ?? null, q: filters.q ?? null, sentiment: filters.sentiment ?? null, topic: filters.topic ?? null }).catch(() => []) : [],
+    listChannels(brand.id),
+    listGroups(brand.id).catch(() => []),
+    panelCounts(brand.id, user.id, listFilters, { fieldKeys }),
+    listQuickActions(brand.id).catch(() => []),
+    streamPageData(brand, user),
+    queue ? queueData(brand.id, user.id, brand.role) : null,
+    detail,
+  ]);
+  maintainInboxAfterRender(brand, user.id, channels.some((c) => c.kind === "email" && c.status !== "paused"));
+  // Severity options: the admin-defined "severity" field (Settings → Fields) when present, else a standard scale.
+  const sevDef = defs.find((d) => d.key.toLowerCase() === "severity" && d.options.length);
+  const severities = [...new Set([...(sevDef?.options ?? ["Low", "Medium", "High", "Critical"]), ...usedSeverities])];
+  const quickActions = quickActionRows.map((q) => ({ id: q.id, name: q.name, description: q.description }));
+  return (
+    <Page wide>
+      <PageHeader
+        title={title}
+        subject={brand.name}
+        breadcrumbs={crumbs}
+        meta={
+          qd ? qd.meta : (
+          <>
+            <Badge tone="info">{channels.filter((c) => c.status !== "paused").length} channels</Badge>
+            <Badge>{policies ? `SLA policies for ${policies} of 4 priorities (others: 1h / 24h)` : "Default SLA: 1h first response · 24h resolution"}</Badge>
+          </>
+          )
+        }
+        actions={<BrandSwitcher brands={switcher} current={brand.id} />}
+      />
+      {qd && !qd.enabled && (
+        <Callout tone="warning" className="mb-4" title="Automatic assignment is off">
+          Tickets only enter this queue while the queue is on. {qd.controls.canManage ? <Link href={`/cx/settings/queue?brand=${brand.id}`} className="text-link hover:underline">Turn it on in Settings → Queue &amp; assignment →</Link> : "Ask a brand admin to turn it on."}
+        </Callout>
+      )}
+      <InboxClient
+        brand={{ id: brand.id, name: brand.name }}
+        me={{ id: user.id, name: user.name || user.email }}
+        filters={filters}
+        tickets={tickets}
+        counts={counts}
+        stats={stats}
+        agents={sd.ctx.agents}
+        teams={teams}
+        tags={sd.options.tags}
+        canned={canned}
+        channels={channels.map((c) => ({ id: c.id, kind: c.kind, name: c.name }))}
+        selected={ticket?.selected ?? null}
+        ai={aiConfigured()}
+        role={brand.role}
+        topics={topics}
+        severities={severities}
+        prefs={sd.prefs}
+        settings={settings}
+        signature={signature}
+        hasSignature={signature.enabled && (!!signature.body.trim() || !!signature.imageFileId)}
+        hasEmail={!!mailCh}
+        emailSuggestions={suggestions}
+        fieldDefs={fieldDefs.filter((d) => !d.hidden)}
+        tree={sd.classificationTree}
+        signals={ticket?.signals ?? null}
+        quickActions={quickActions}
+        groups={groups.map((g) => ({ id: g.id, name: g.name }))}
+        panel={panel}
+        ops={ticket?.ops ?? null}
+        act={s("act") ?? null}
+        scopeOptions={sd.scope}
+        agentStates={sd.ctx.agentStates}
+        listening={listening}
+        type={type}
+        revision={revision}
+        queue={qd ? { controls: qd.controls, positions: qd.positions } : undefined}
+        more={{ types: [["all", "All (tickets + listening)"], ["actionable", "Actionable tickets"], ["nonactionable", "Non-actionable (ignored / spam)"], ["listening", "Listening mentions"]], sentiment: true, status: SETTABLE_STATUSES.map((x) => [x.id, x.label] as [string, string]), assignees: sd.options.assignees, priority: true, tags: sd.options.tags, languages: sd.options.languages, attach: true, classifications: sd.options.classifications }}
+      />
+    </Page>
+  );
+}
+
+/** Queue header badges and the controls row (status, Pick next, Run queue, Queue unqueued). */
+async function queueData(brandId: string, userId: string, role: string) {
+  const [q, statuses, unqueued, manage] = await Promise.all([queuedTickets(brandId), listStatuses(brandId), unqueuedCount(brandId), can(brandId, userId, "manage_queue").catch(() => false)]);
+  const waiting = q.rows.filter((r) => !r.assignee_id);
+  const now = Date.now();
+  const oldest = waiting.length ? Math.max(0, ...waiting.map((r) => now - Date.parse(r.queued_at))) : null;
+  const meAgent = q.agents.find((a) => a.id === userId);
+  const next = [...waiting].sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9))[0];
+  const type = ASSIGNMENT_TYPES.find((t) => t.value === q.settings.assignmentType);
+  return {
+    enabled: q.settings.enabled,
+    positions: Object.fromEntries(q.rows.map((row) => [row.id, row.position])),
+    meta: (
+      <>
+        <Badge tone={q.settings.enabled ? "good" : "neutral"}>{q.settings.enabled ? "Queue on" : "Queue off"}</Badge>
+        {type && <Badge>{type.label}</Badge>}
+        <Badge tone="info">{waiting.length} waiting · {q.rows.length - waiting.length} assigned</Badge>
+        <Badge>{q.agents.length} {q.agents.length === 1 ? "agent" : "agents"} in rotation</Badge>
+        {oldest != null && <Badge tone={oldest > 3_600_000 ? "warning" : "neutral"}>Longest wait {waitLabel(oldest)}</Badge>}
+      </>
+    ),
+    controls: {
+      brand: brandId, me: { status: meAgent ? (meAgent.statusId ?? meAgent.status) : null, inQueue: !!meAgent }, statuses: statuses.map((x) => ({ id: x.id, name: x.name })),
+      nextId: next?.id ?? null, canManage: manage, readOnly: role === "viewer", enabled: q.settings.enabled, unqueued,
+    },
+  };
+}

@@ -52,7 +52,9 @@ export async function deleteStatus(projectId: string, id: string) {
 export type QueueAgentRow = { id: string; name: string; email: string; role: string; team: string | null; status: "available" | "break" | "offline"; statusName: string; statusId: string | null; since: string; paused: boolean; capacity: number; officeStart: string | null; officeEnd: string | null; timezone: string | null; load: number; limit: number | null; overrun: boolean; lastAssignedAt: string | null };
 
 export async function queueAgents(projectId: string): Promise<QueueAgentRow[]> {
-  const [agents, settings, statuses] = await Promise.all([agentsOf(projectId), getQueueSettings(projectId), listStatuses(projectId)]);
+  const [members, settings, statuses] = await Promise.all([agentsOf(projectId), getQueueSettings(projectId), listStatuses(projectId)]);
+  // Only agents take queued tickets: the Super Admin (brand owner), Admins and Supervisors are never in the rotation.
+  const agents = members.filter((m) => m.role === "agent" && !m.owner);
   const rows = await query<{ user_id: string; status: string; status_id: string | null; since: string; paused: boolean; capacity: number | null; office_start: string | null; office_end: string | null; timezone: string | null; last_assigned_at: string | null }>(
     "SELECT user_id,status,status_id,since,paused,capacity,office_start,office_end,timezone,last_assigned_at FROM cx_admin_agents WHERE project_id=$1", [projectId]);
   const loads = await query<{ agent: string; n: number }>(
@@ -152,6 +154,20 @@ export async function runQueue(projectId: string) {
   await query("UPDATE cx_admin_ticket_state st SET queue_agent=t.assignee_id, assigned_at=COALESCE(st.assigned_at,now()) FROM cx_tickets t WHERE t.id=st.ticket_id AND st.project_id=$1 AND st.in_queue AND st.queue_agent IS NULL AND t.assignee_id IS NOT NULL", [projectId]);
   let cleaned = 0;
   const agents = await queueAgents(projectId);
+  // Tickets the queue gave to someone who isn't an agent (an Admin or the Super Admin, from before only agents were
+  // in the rotation) and who hasn't worked on them yet go back to the waiting list for the agents.
+  const misplaced = await query<{ ticket_id: string; queue_agent: string }>(
+    `SELECT s.ticket_id,s.queue_agent FROM cx_admin_ticket_state s JOIN cx_tickets t ON t.id=s.ticket_id
+      WHERE s.project_id=$1 AND s.in_queue AND s.queue_agent IS NOT NULL AND t.assignee_id=s.queue_agent AND t.status NOT IN ('solved','closed')
+        AND NOT (s.queue_agent = ANY($2::text[]))
+        AND EXISTS (SELECT 1 FROM cx_inbox_events e WHERE e.ticket_id=t.id AND e.actor='Queue' AND e.detail LIKE 'Assigned to %')
+        AND NOT EXISTS (SELECT 1 FROM cx_messages m WHERE m.ticket_id=t.id AND m.author_user_id=s.queue_agent AND m.created_at >= COALESCE(s.assigned_at, s.queued_at))`,
+    [projectId, agents.map((a) => a.id)],
+  );
+  for (const m of misplaced) {
+    await unassign(m.ticket_id, m.queue_agent, "Queue", "only agents take queued tickets");
+    cleaned++;
+  }
   if (s.cleanupMinutes || s.resetAfterMinutes) {
     const busy = await query<{ ticket_id: string; queue_agent: string; assigned_at: string; last_action: string | null }>(
       `SELECT s.ticket_id,s.queue_agent,s.assigned_at,(SELECT max(m.created_at) FROM cx_messages m WHERE m.ticket_id=s.ticket_id AND m.author_user_id=s.queue_agent) AS last_action

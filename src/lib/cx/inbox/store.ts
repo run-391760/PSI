@@ -60,7 +60,7 @@ export const CRM_SQL = `(CASE WHEN tm.crm_status IN ('wip','reopened') AND t.sta
   WHEN t.status IN ('new','open') AND (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note' ORDER BY x.created_at DESC, x.id DESC LIMIT 1)='out' THEN 'responded'
   WHEN t.status IN ('new','open') AND t.assignee_id IS NOT NULL THEN 'assigned'
   ELSE t.status END)`;
-export type View = "mine" | "unassigned" | "all" | "open" | "pending" | "solved" | "breached";
+export type View = "mine" | "unassigned" | "all" | "open" | "pending" | "solved" | "breached" | "queued";
 export const VIEWS: { id: View; label: string }[] = [
   { id: "mine", label: "My tickets" },
   { id: "unassigned", label: "Unassigned" },
@@ -69,6 +69,7 @@ export const VIEWS: { id: View; label: string }[] = [
   { id: "breached", label: "SLA breached" },
   { id: "solved", label: "Solved" },
   { id: "all", label: "All tickets" },
+  { id: "queued", label: "Queued" },
 ];
 const BREACHED = `(t.status NOT IN ${DONE} AND ((t.first_response_at IS NULL AND t.first_response_due < now()) OR (t.resolution_due < now())))`;
 function viewSql(view: View, userParam: string) {
@@ -79,6 +80,8 @@ function viewSql(view: View, userParam: string) {
     case "pending": return `t.status IN ('pending','on_hold')`;
     case "solved": return `t.status IN ${DONE}`;
     case "breached": return BREACHED;
+    // The assignment queue: open tickets waiting for an agent, or given to one by the queue.
+    case "queued": return `(t.status NOT IN ${DONE} AND EXISTS (SELECT 1 FROM cx_admin_ticket_state qs WHERE qs.ticket_id=t.id AND qs.in_queue))`;
     default: return "true";
   }
 }
@@ -641,34 +644,52 @@ async function scheduleSlaChecks(projectId: string, ticketId: string, ...dues: s
 type TicketHead = TicketListRow & { external_thread_id: string | null; contact_phone: string | null; contact_handles: Record<string, string>; contact_tags: string[]; contact_attributes: Record<string, string>; sentiment_manual: boolean | null; reopen_count: number | null; escalated_to: string | null };
 
 export async function getTicket(projectId: string, id: string) {
-  const settings = await getInboxSettings(projectId);
-  const [t] = await query<TicketHead>(
-    `SELECT t.*,ch.name AS channel_name,c.name AS contact_name,c.email AS contact_email,c.phone AS contact_phone,c.handles AS contact_handles,c.tags AS contact_tags,c.attributes AS contact_attributes,u.name AS assignee_name,
-            ${CRM_SQL} AS crm_status, tm.crm_status AS overlay, tm.severity, tm.parent_id, tm.escalated_at, tm.escalated_to, tm.sentiment_manual, tm.reopen_count,
-            (SELECT count(*)::int FROM cx_inbox_ticket_meta k WHERE k.parent_id=t.id) AS children,
-            (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note' ORDER BY x.created_at DESC LIMIT 1) AS last_direction
-       FROM cx_tickets t LEFT JOIN cx_inbox_ticket_meta tm ON tm.ticket_id=t.id LEFT JOIN cx_contacts c ON c.id=t.contact_id LEFT JOIN cx_channels ch ON ch.id=t.channel_id LEFT JOIN users u ON u.id=t.assignee_id
-      WHERE t.project_id=$1 AND t.id=$2`,
-    [projectId, id],
-  );
+  const [settings, [t]] = await Promise.all([
+    getInboxSettings(projectId),
+    query<TicketHead>(
+      `SELECT t.*,ch.name AS channel_name,c.name AS contact_name,c.email AS contact_email,c.phone AS contact_phone,c.handles AS contact_handles,c.tags AS contact_tags,c.attributes AS contact_attributes,u.name AS assignee_name,
+              ${CRM_SQL} AS crm_status, tm.crm_status AS overlay, tm.severity, tm.parent_id, tm.escalated_at, tm.escalated_to, tm.sentiment_manual, tm.reopen_count,
+              (SELECT count(*)::int FROM cx_inbox_ticket_meta k WHERE k.parent_id=t.id) AS children,
+              (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note' ORDER BY x.created_at DESC LIMIT 1) AS last_direction
+         FROM cx_tickets t LEFT JOIN cx_inbox_ticket_meta tm ON tm.ticket_id=t.id LEFT JOIN cx_contacts c ON c.id=t.contact_id LEFT JOIN cx_channels ch ON ch.id=t.channel_id LEFT JOIN users u ON u.id=t.assignee_id
+        WHERE t.project_id=$1 AND t.id=$2`,
+      [projectId, id],
+    ),
+  ]);
   if (!t) return null;
   const ticket = normTicket(t);
-  const messages = (await query<MessageRow>(
-    `SELECT m.id,m.direction,m.author_name,m.author_user_id,m.body,m.html,m.attachments,m.delivery,m.delivery_error,m.created_at,m.external_id,mm.reply_to,mm.moderation,mm.edited_at,mm.rich,COALESCE(mm.mentions,'[]') AS mentions
-       FROM cx_messages m LEFT JOIN cx_inbox_message_meta mm ON mm.message_id=m.id WHERE m.ticket_id=$1 ORDER BY m.created_at, m.id`,
-    [id],
-  )).map((m) => ({ ...m, created_at: iso(m.created_at)!, edited_at: iso(m.edited_at ?? null) }));
-  const events = (await query<{ id: string; actor: string; kind: string; detail: string; created_at: string }>("SELECT id,actor,kind,detail,created_at FROM cx_inbox_events WHERE ticket_id=$1 ORDER BY created_at", [id])).map((e) => ({ ...e, created_at: iso(e.created_at)! }));
-  const related = t.contact_id
-    ? (await query<{ id: string; number: number; subject: string; status: string; channel_kind: string; created_at: string }>("SELECT id,number,subject,status,channel_kind,created_at FROM cx_tickets WHERE project_id=$1 AND contact_id=$2 AND id<>$3 ORDER BY created_at DESC LIMIT 8", [projectId, t.contact_id, id])).map((r) => ({ ...r, created_at: iso(r.created_at)! }))
-    : [];
-  const mentions = (await query<{ id: string; source: string; url: string | null; title: string; author: string; published_at: string | null }>("SELECT id,source,url,title,author,published_at FROM cx_mentions WHERE ticket_id=$1 AND project_id=$2 ORDER BY published_at DESC NULLS LAST LIMIT 10", [id, projectId])).map((m) => ({ ...m, published_at: iso(m.published_at) }));
-  const [chat] = await query<{ visitor_seen_at: string; visitor_typing_at: string | null; page_url: string | null }>("SELECT visitor_seen_at,visitor_typing_at,page_url FROM cx_inbox_chat_sessions WHERE ticket_id=$1 ORDER BY visitor_seen_at DESC LIMIT 1", [id]);
+  const [messageRows, eventRows, relatedRows, mentionRows, [chat], remindersRows, emailRows, fields, review] = await Promise.all([
+    query<MessageRow>(
+      `SELECT m.id,m.direction,m.author_name,m.author_user_id,m.body,m.html,m.attachments,m.delivery,m.delivery_error,m.created_at,m.external_id,mm.reply_to,mm.moderation,mm.edited_at,mm.rich,COALESCE(mm.mentions,'[]') AS mentions
+         FROM cx_messages m LEFT JOIN cx_inbox_message_meta mm ON mm.message_id=m.id WHERE m.ticket_id=$1 ORDER BY m.created_at, m.id`,
+      [id],
+    ),
+    query<{ id: string; actor: string; kind: string; detail: string; created_at: string }>("SELECT id,actor,kind,detail,created_at FROM cx_inbox_events WHERE ticket_id=$1 ORDER BY created_at", [id]),
+    t.contact_id
+      ? query<{ id: string; number: number; subject: string; status: string; channel_kind: string; created_at: string }>("SELECT id,number,subject,status,channel_kind,created_at FROM cx_tickets WHERE project_id=$1 AND contact_id=$2 AND id<>$3 ORDER BY created_at DESC LIMIT 8", [projectId, t.contact_id, id])
+      : [],
+    query<{ id: string; source: string; url: string | null; title: string; author: string; published_at: string | null }>("SELECT id,source,url,title,author,published_at FROM cx_mentions WHERE ticket_id=$1 AND project_id=$2 ORDER BY published_at DESC NULLS LAST LIMIT 10", [id, projectId]),
+    query<{ visitor_seen_at: string; visitor_typing_at: string | null; page_url: string | null }>("SELECT visitor_seen_at,visitor_typing_at,page_url FROM cx_inbox_chat_sessions WHERE ticket_id=$1 ORDER BY visitor_seen_at DESC LIMIT 1", [id]),
+    query<{ id: string; remind_at: string; note: string; user_ids: string[]; created_by: string | null; created_by_name: string; fired_at: string | null }>(
+      "SELECT id,remind_at,note,user_ids,created_by,created_by_name,fired_at FROM cx_inbox_reminders WHERE ticket_id=$1 ORDER BY remind_at", [id],
+    ),
+    query<{ id: string; kind: string; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; subject: string; body: string; attachments: Attachment[]; status: string; error: string | null; sent_by_name: string; created_at: string }>(
+      "SELECT id,kind,to_addrs,cc_addrs,bcc_addrs,subject,body,attachments,status,error,sent_by_name,created_at FROM cx_inbox_emails WHERE ticket_id=$1 ORDER BY created_at", [id],
+    ),
+    getTicketFields(id).catch(() => ({ classificationIds: [] as string[], values: {} as Record<string, unknown> })),
+    import("./reviews").then((r) => r.getTicketReview(projectId, id)).catch(() => null),
+  ]);
+  const messages = messageRows.map((m) => ({ ...m, created_at: iso(m.created_at)!, edited_at: iso(m.edited_at ?? null) }));
+  const events = eventRows.map((e) => ({ ...e, created_at: iso(e.created_at)! }));
+  const related = relatedRows.map((r) => ({ ...r, created_at: iso(r.created_at)! }));
+  const mentions = mentionRows.map((m) => ({ ...m, published_at: iso(m.published_at) }));
   // Parent–child family: parent, children, and notes of the other family members merged into this view.
   type Fam = { id: string; number: number; subject: string; status: string; crm_status: CrmStatus; assignee_name: string | null };
   const famSql = `SELECT t.id,t.number,t.subject,t.status,${CRM_SQL} AS crm_status,u.name AS assignee_name FROM cx_tickets t LEFT JOIN cx_inbox_ticket_meta tm ON tm.ticket_id=t.id LEFT JOIN users u ON u.id=t.assignee_id WHERE t.project_id=$1`;
-  const [parent] = t.parent_id ? await query<Fam>(`${famSql} AND t.id=$2`, [projectId, t.parent_id]) : [];
-  const children = await query<Fam>(`${famSql} AND tm.parent_id=$2 ORDER BY t.number`, [projectId, id]);
+  const [[parent], children] = await Promise.all([
+    t.parent_id ? query<Fam>(`${famSql} AND t.id=$2`, [projectId, t.parent_id]) : [],
+    query<Fam>(`${famSql} AND tm.parent_id=$2 ORDER BY t.number`, [projectId, id]),
+  ]);
   const famIds = [...(parent ? [parent.id] : []), ...children.map((c) => c.id)];
   const familyNotes = famIds.length
     ? (await query<MessageRow & { from_ticket: number }>(
@@ -676,16 +697,8 @@ export async function getTicket(projectId: string, id: string) {
         [famIds],
       )).map((m) => ({ ...m, created_at: iso(m.created_at)! }))
     : [];
-  const reminders = (await query<{ id: string; remind_at: string; note: string; user_ids: string[]; created_by: string | null; created_by_name: string; fired_at: string | null }>(
-    "SELECT id,remind_at,note,user_ids,created_by,created_by_name,fired_at FROM cx_inbox_reminders WHERE ticket_id=$1 ORDER BY remind_at",
-    [id],
-  )).map((r) => ({ ...r, remind_at: iso(r.remind_at)!, fired_at: iso(r.fired_at) }));
-  const emails = (await query<{ id: string; kind: string; to_addrs: string[]; cc_addrs: string[]; bcc_addrs: string[]; subject: string; body: string; attachments: Attachment[]; status: string; error: string | null; sent_by_name: string; created_at: string }>(
-    "SELECT id,kind,to_addrs,cc_addrs,bcc_addrs,subject,body,attachments,status,error,sent_by_name,created_at FROM cx_inbox_emails WHERE ticket_id=$1 ORDER BY created_at",
-    [id],
-  )).map((e) => ({ ...e, created_at: iso(e.created_at)! }));
-  const fields = await getTicketFields(id).catch(() => ({ classificationIds: [] as string[], values: {} as Record<string, unknown> }));
-  const review = await import("./reviews").then((r) => r.getTicketReview(projectId, id)).catch(() => null);
+  const reminders = remindersRows.map((r) => ({ ...r, remind_at: iso(r.remind_at)!, fired_at: iso(r.fired_at) }));
+  const emails = emailRows.map((e) => ({ ...e, created_at: iso(e.created_at)! }));
   return {
     review,
     ticket: { ...ticket, crm_status: effectiveStatus({ status: t.status, overlay: t.overlay, assignee_id: t.assignee_id, last_direction: t.last_direction }) },

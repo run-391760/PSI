@@ -29,16 +29,18 @@ const MORE_KEYS = ["type", "sentiment", "status", "assignee", "priority", "tag",
  * multi-select, sort, More Filters, then the page's counter cards. All state lives in the URL. Carries
  * `data-focus-hide` so focus mode hides it.
  */
-export function StreamPanel({ scopeOptions, mediaCounts, sortOptions = SORT_OPTIONS, defaultSort = "latest", more, view, onView, counters, onClose, className, children }: {
+export function StreamPanel({ scopeOptions, mediaCounts, sortOptions = SORT_OPTIONS, defaultSort = "latest", allTimeDefault = false, more, view, onView, counters, onClose, className, children, modal = false }: {
   scopeOptions: ScopeOptions; mediaCounts: { id: string; n: number }[]; sortOptions?: [string, string][]; defaultSort?: string; more: MoreConfig;
-  view?: ViewKind; onView?: (v: ViewKind) => void; counters: ReactNode; onClose?: () => void; className?: string; children?: ReactNode;
+  view?: ViewKind; onView?: (v: ViewKind) => void; counters: ReactNode; onClose?: () => void; className?: string; children?: ReactNode; modal?: boolean; allTimeDefault?: boolean;
 }) {
   const { href, go, search } = useStreamHref();
+  const from = search.get("from") ?? undefined;
+  const to = search.get("to") ?? undefined;
   const media = parseMediaParam(search.get("media"));
   const moreActive = MORE_KEYS.filter((k) => search.get(k)).length;
   const [moreOpen, setMoreOpen] = useState(moreActive > 0);
   return (
-    <aside data-focus-hide className={cn("cx-filter-panel flex min-h-0 flex-col bg-surface", className)} aria-label="Filter">
+    <aside data-focus-hide={modal ? undefined : true} className={cn("cx-filter-panel flex w-full min-h-0 min-w-0 flex-col bg-surface", className)} aria-label="Filter">
       <div className="flex items-center justify-between gap-2 px-1 pt-1 pb-3">
         <span className="text-[12px] font-bold tracking-[0.14em] text-text uppercase">Refine your view</span>
         <span className="flex items-center gap-1">
@@ -46,10 +48,10 @@ export function StreamPanel({ scopeOptions, mediaCounts, sortOptions = SORT_OPTI
           {onClose && <button type="button" onClick={onClose} className="rounded p-1 text-text-3 hover:bg-surface-3 hover:text-text" aria-label="Hide filter panel" title="Hide filter panel"><PanelRightClose className="h-4 w-4" /></button>}
         </span>
       </div>
-      <div className="scroll-thin min-h-0 flex-1 space-y-2.5 overflow-y-auto px-1 pb-6">
+      <div className={cn("scroll-thin min-h-0 min-w-0 flex-1 space-y-2.5 overflow-y-auto px-1 pb-6", modal && "overscroll-y-contain")}>
         <ScopePicker options={scopeOptions} className="w-full" />
         {search.get("brand") && <Link href={`/cx/settings/clusters?brand=${search.get("brand")}`} className="-mt-1 block px-1 text-right text-[11.5px] text-link hover:underline">Manage clusters →</Link>}
-        <DateRange from={search.get("from") ?? undefined} to={search.get("to") ?? undefined} onChange={(from, to) => go({ from, to, t: null })} />
+        <DateRange from={allTimeDefault && !from && !to ? "all" : from} to={to} onChange={(from, to) => go({ from, to, t: null })} />
         <MediaSelect selected={media} counts={mediaCounts} href={(id) => href({ media: id === null ? null : toggleListValue(media, id), t: null })} />
         <Select value={search.get("sort") ?? defaultSort} onChange={(e) => go({ sort: e.target.value === defaultSort ? null : e.target.value, t: null })} className="h-9 bg-surface text-[13px]" aria-label="Sort">
           {sortOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -192,7 +194,7 @@ function MoreFilters({ more }: { more: MoreConfig }) {
   );
   const active = MORE_KEYS.filter((k) => search.get(k));
   return (
-    <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-surface p-2.5">
+    <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-surface p-2.5 [&>label]:min-w-0">
       {more.types && sel("type", "Type", more.types)}
       {more.sentiment && sel("sentiment", "Sentiment", [["positive", "Positive"], ["neutral", "Neutral"], ["negative", "Negative"], ["mixed", "Mixed"]])}
       {more.status && sel("status", "Status", more.status)}

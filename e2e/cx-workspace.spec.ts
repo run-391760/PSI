@@ -133,6 +133,37 @@ test.describe("CX workspace redesign", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
+  test("waiting queue keeps its controls and filters in both layouts", async ({ page }) => {
+    await page.getByRole("link", { name: "Waiting queue", exact: true }).first().click();
+    await expect(page.getByRole("heading", { name: "Queued tickets", exact: true })).toBeVisible();
+    const tickets = page.getByRole("region", { name: "Tickets", exact: true });
+    await expect(tickets.getByRole("button", { name: "Pick next" })).toBeVisible();
+    const filterButton = page.getByRole("button", { name: "Filter panel", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Filter", exact: true });
+    await filterButton.click();
+    await dialog.getByRole("button", { name: "Layout", exact: true }).click();
+    await dialog.getByRole("menuitemradio", { name: "Conversation cards", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(tickets.getByRole("button", { name: "Pick next" })).toBeVisible();
+    const desktopFilter = page.getByRole("complementary", { name: "Filter", exact: true });
+    await expect(desktopFilter.getByRole("combobox", { name: "Sort" })).toHaveValue("oldest");
+    await expect(desktopFilter.getByRole("button", { name: "All time", exact: true })).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await filterButton.click();
+    await expect(dialog.getByRole("combobox", { name: "Sort" })).toHaveValue("oldest");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(filterButton).toBeFocused();
+
+    await filterButton.click();
+    await dialog.getByRole("button", { name: "Layout", exact: true }).click();
+    await dialog.getByRole("menuitemradio", { name: /^Left aligned/ }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".cx-conversation-layout")).toBeVisible();
+  });
+
   test("CX headings stay compact and theme preferences are independent", async ({ page }) => {
     await page.evaluate(() => localStorage.setItem("synapse.theme", "dark"));
     await page.reload({ waitUntil: "networkidle" });
