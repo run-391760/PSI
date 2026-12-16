@@ -31,4 +31,6 @@ VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3200)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 # exec so Node receives SIGTERM directly (the app flushes the embedded database on shutdown).
-CMD ["sh", "-c", "exec node_modules/.bin/next start --hostname 0.0.0.0 --port ${PORT:-3200}"]
+# keepAliveTimeout above Caddy's 2-minute idle pool: Node's 5 s default closes idle connections Caddy is about
+# to reuse, and the request sent on them fails with "connection reset by peer" (502).
+CMD ["sh", "-c", "exec node_modules/.bin/next start --hostname 0.0.0.0 --port ${PORT:-3200} --keepAliveTimeout 130000"]

@@ -73,7 +73,11 @@ umask 022
 cat > "$CONF_DIR/Caddyfile" <<CADDY
 $DOMAIN {
 	encode zstd gzip
-	reverse_proxy synapseseo:3200
+	# While the app restarts (deploys), hold requests for up to 60 s instead of failing them.
+	reverse_proxy synapseseo:3200 {
+		lb_try_duration 60s
+		lb_try_interval 500ms
+	}
 }
 CADDY
 
