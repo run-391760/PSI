@@ -48,7 +48,7 @@ export function StreamPanel({ scopeOptions, mediaCounts, sortOptions = SORT_OPTI
           {onClose && <button type="button" onClick={onClose} className="rounded p-1 text-text-3 hover:bg-surface-3 hover:text-text" aria-label="Hide filter panel" title="Hide filter panel"><PanelRightClose className="h-4 w-4" /></button>}
         </span>
       </div>
-      <div className={cn("scroll-thin min-h-0 min-w-0 flex-1 space-y-2.5 overflow-y-auto px-1 pb-6", modal && "overscroll-y-contain")}>
+      <div className={cn("scroll-thin min-h-0 min-w-0 flex-1 space-y-2.5 overflow-y-auto px-1 pb-3", modal && "overscroll-y-contain")}>
         <ScopePicker options={scopeOptions} className="w-full" />
         {search.get("brand") && <Link href={`/cx/settings/clusters?brand=${search.get("brand")}`} className="-mt-1 block px-1 text-right text-[11.5px] text-link hover:underline">Manage clusters →</Link>}
         <DateRange from={allTimeDefault && !from && !to ? "all" : from} to={to} onChange={(from, to) => go({ from, to, t: null })} />

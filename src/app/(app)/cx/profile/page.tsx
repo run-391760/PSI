@@ -49,7 +49,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-4">
           <Card>
-            <CardHeader title="Account" description="How teammates see you on tickets, notes and tasks." actions={<ButtonLink href="/settings" size="sm" variant="secondary"><KeyRound className="h-3.5 w-3.5" /> Change password</ButtonLink>} />
+            <CardHeader title="Account" description="How teammates see you on tickets, notes and tasks." actions={<ButtonLink href="/account?back=/cx/profile" size="sm" variant="secondary"><KeyRound className="h-3.5 w-3.5" /> Change password</ButtonLink>} />
             <CardBody>
               <NameForm name={profile.name} email={profile.email} />
             </CardBody>

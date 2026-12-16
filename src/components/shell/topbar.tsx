@@ -15,6 +15,7 @@ import { CustomizeMenuDialog } from "./customize-menu";
 import { ALL_TOOLS, POPULAR_TOOLS, SEARCH_ONLY } from "./nav";
 import { ColorThemePicker } from "./color-theme-picker";
 import { useUiPrefs } from "./ui-prefs";
+import { useShellAccess } from "./access";
 
 type Suggestion = { label: string; sub: string; href: string };
 
@@ -294,6 +295,10 @@ export function AlertsBell({ unread, variant, href = "/alerts", label = "Alerts"
 
 /** Avatar menu: account settings (profile included), sign out. `extra` adds workspace-specific entries. */
 export function AccountMenu({ user, logoutAction, variant, extra }: { user: { name: string; email: string }; logoutAction: () => Promise<void>; variant?: BarVariant; extra?: ReactNode }) {
+  // Super Admin and Admins: full Settings. Agents, supervisors and viewers: their own account page, outside the workspace.
+  const { fullSettings = true } = useShellAccess();
+  const pathname = usePathname();
+  const settingsHref = fullSettings ? "/settings" : `/account?back=${encodeURIComponent(pathname || "/cx")}`;
   return (
     <Menu
       align="right"
@@ -308,7 +313,7 @@ export function AccountMenu({ user, logoutAction, variant, extra }: { user: { na
         <div className="truncate text-[12px] text-text-3">{user.email}</div>
       </div>
       {extra}
-      <MenuItem href="/settings" icon={<Settings className="h-4 w-4 text-text-3" />}>
+      <MenuItem href={settingsHref} icon={<Settings className="h-4 w-4 text-text-3" />}>
         Account settings
       </MenuItem>
       <form action={logoutAction}>

@@ -148,6 +148,11 @@ test.describe("CX workspace redesign", () => {
     const desktopFilter = page.getByRole("complementary", { name: "Filter", exact: true });
     await expect(desktopFilter.getByRole("combobox", { name: "Sort" })).toHaveValue("oldest");
     await expect(desktopFilter.getByRole("button", { name: "All time", exact: true })).toBeVisible();
+    const filterBody = desktopFilter.locator(".scroll-thin").first();
+    await expect.poll(() => filterBody.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return el.getBoundingClientRect().bottom - el.lastElementChild!.getBoundingClientRect().bottom;
+    })).toBeLessThanOrEqual(14);
 
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -162,6 +167,57 @@ test.describe("CX workspace redesign", () => {
     await dialog.getByRole("menuitemradio", { name: /^Left aligned/ }).click();
     await page.keyboard.press("Escape");
     await expect(page.locator(".cx-conversation-layout")).toBeVisible();
+  });
+
+  test("card classification stays open through search and saves to the ticket", async ({ page }) => {
+    const customer = `Classification check ${Date.now()}`;
+    await page.getByRole("button", { name: "New ticket", exact: true }).click();
+    const create = page.getByRole("dialog", { name: "New ticket" });
+    await create.getByLabel("Customer name").fill(customer);
+    await create.getByLabel("Subject").fill("Classification check");
+    await create.getByLabel("What the customer said").fill("How can I check my application status?");
+    await create.getByRole("button", { name: "Create ticket" }).click();
+    await expect(create).toBeHidden();
+    await page.goto("/cx/inbox?from=all");
+
+    const filter = page.getByRole("complementary", { name: "Filter", exact: true });
+    if (!await filter.isVisible()) await page.getByRole("button", { name: "Filter panel", exact: true }).click();
+    await filter.getByRole("button", { name: "Layout", exact: true }).click();
+    await filter.getByRole("menuitemradio", { name: "Conversation cards", exact: true }).click();
+    if (await page.getByRole("dialog", { name: "Filter", exact: true }).isVisible()) await page.keyboard.press("Escape");
+    const card = page.getByRole("article", { name: `Ticket from ${customer}`, exact: true });
+    const trigger = card.locator('button[aria-label="Classify"]');
+    const picker = page.getByRole("dialog", { name: "Classify ticket" });
+    const search = picker.getByRole("textbox", { name: "Search classifications" });
+    await card.hover();
+    await trigger.click();
+    await expect(search).toBeFocused();
+    const starter = picker.getByRole("button", { name: "Add the university starter set" });
+    const options = picker.getByRole("list", { name: "Classifications" });
+    await expect(starter.or(options)).toBeVisible();
+    if (await starter.isVisible()) await starter.click();
+    const firstOption = options.getByRole("button").first();
+    const label = await firstOption.innerText();
+    await search.fill(label);
+    await picker.getByRole("button", { name: label, exact: true }).hover();
+    await expect(picker).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expect(search).toHaveValue("");
+    await search.fill(label);
+    await picker.getByRole("button", { name: label, exact: true }).click();
+    await expect(picker).toBeHidden();
+    await expect(trigger).toHaveAttribute("title", `Classified: ${label}`);
+    await page.reload();
+    await card.hover();
+    await trigger.click();
+    await expect(picker.getByText(`Current classification: ${label}`, { exact: true })).toBeVisible();
+    await picker.getByRole("button", { name: "Clear classification" }).click();
+    await expect(picker).toBeHidden();
+    await expect(trigger).toHaveAttribute("title", "Classify");
+    await filter.getByRole("button", { name: "Layout", exact: true }).click();
+    await filter.getByRole("menuitemradio", { name: /^Left aligned/ }).click();
   });
 
   test("CX headings stay compact and theme preferences are independent", async ({ page }) => {

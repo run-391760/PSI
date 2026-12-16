@@ -273,7 +273,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
   const { href } = useStreamHref();
   const done = !!c.status && DONE.has(c.status);
   const ignored = c.status === "ignored" || c.mentionStatus === "ignored";
-  const wrap = "flex flex-wrap items-center gap-0.5 sm:hidden sm:group-hover/card:flex sm:group-focus-within/card:flex";
+  const wrap = "flex flex-wrap items-center gap-0.5 sm:hidden sm:group-hover/card:flex sm:group-focus-within/card:flex sm:[&:has([data-classify-open])]:flex";
   // Like as the brand's own profile on the network (Publishing → Channels & roles). Instagram's API has no like.
   const [liked, setLiked] = useState(false);
   const likeable = ["facebook", "linkedin", "youtube", "x"].includes(c.network);

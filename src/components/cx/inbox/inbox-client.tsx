@@ -161,14 +161,16 @@ function InboxInner(props: InboxProps) {
     const url = `/api/cx/inbox/refresh?brand=${encodeURIComponent(brand.id)}&listening=${includeListening ? "1" : "0"}`;
     let timer: ReturnType<typeof setTimeout>;
     let inFlight = false;
+    const canRefresh = () => document.visibilityState === "visible" && window.location.href === pageUrl
+      && !document.querySelector(".cx-inbox [data-classify-open]");
     const check = async () => {
-      if (inFlight || document.visibilityState !== "visible" || window.location.href !== pageUrl) return;
+      if (inFlight || !canRefresh()) return;
       inFlight = true;
       try {
         const response = await fetch(url, { cache: "no-store", signal: controller.signal });
         if (response.ok) {
           const data = await response.json() as { revision: string };
-          if (!controller.signal.aborted && window.location.href === pageUrl && data.revision !== props.revision) {
+          if (!controller.signal.aborted && canRefresh() && data.revision !== props.revision) {
             refresh(() => router.refresh());
           }
         }
@@ -185,7 +187,7 @@ function InboxInner(props: InboxProps) {
       }, 4_000);
     };
     const fallback = setInterval(() => {
-      if (!inFlight && document.visibilityState === "visible" && window.location.href === pageUrl) refresh(() => router.refresh());
+      if (!inFlight && canRefresh()) refresh(() => router.refresh());
     }, 40_000);
     if (!hasSelection) {
       schedule();
@@ -263,7 +265,7 @@ function InboxInner(props: InboxProps) {
     </>
   );
   const panelEl = (modal: boolean) => (
-    <StreamPanel scopeOptions={props.scopeOptions} mediaCounts={pc.media} sortOptions={TICKET_SORT_OPTIONS} defaultSort={queue ? "oldest" : "latest"} allTimeDefault={!!queue} more={props.more} view={viewKind} onView={setView} counters={counters} onClose={modal ? undefined : () => setPrefs({ panel: false })} className="h-full" modal={modal} />
+    <StreamPanel scopeOptions={props.scopeOptions} mediaCounts={pc.media} sortOptions={TICKET_SORT_OPTIONS} defaultSort={queue ? "oldest" : "latest"} allTimeDefault={!!queue} more={props.more} view={viewKind} onView={setView} counters={counters} onClose={modal ? undefined : () => setPrefs({ panel: false })} className={modal ? "h-full" : undefined} modal={modal} />
   );
   const searchBox = <SearchBox queued={!!queue} initial={filters.q ?? ""} fields={props.fieldDefs} onSearch={(q) => go({ q: q || null, t: null })} />;
 
@@ -494,7 +496,7 @@ function InboxInner(props: InboxProps) {
             </div>
           )}
         </div>
-        {staticPanel && <div data-focus-hide className="sticky top-12 hidden h-[calc(100dvh-4rem)] max-h-[max(16rem,calc(100dvh-var(--cx-header-height)-10rem))] w-[clamp(256px,24vw,330px)] min-w-0 self-start shrink-0 lg:flex">{panelEl(false)}</div>}
+        {staticPanel && <div data-focus-hide className="sticky top-12 hidden h-auto! max-h-[calc(100dvh-var(--cx-header-height)-40px)] w-[clamp(256px,24vw,330px)] min-w-0 self-start shrink-0 lg:flex">{panelEl(false)}</div>}
       </div>
       <Dialog open={drawer} onClose={() => setDrawer(false)} title="Filter" size="sm" initialFocus="none">
         <div className="h-[min(66dvh,40rem)] min-w-0">{panelEl(true)}</div>

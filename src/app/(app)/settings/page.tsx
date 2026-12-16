@@ -1,6 +1,8 @@
 import { CircleCheck, CircleDashed, ExternalLink, Info, KeyRound, Palette, Plug, ShieldAlert, User, Users, Wallet } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { listCxBrands } from "@/lib/cx/context";
 import { requirePageUser } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { dateLabel, money } from "@/lib/format";
@@ -38,6 +40,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const user = await requirePageUser();
   const sp = await searchParams;
   const manager = await isSeoManager(user.id);
+  // Agents, supervisors and viewers have only their own account page (no workspace settings).
+  if (!manager && !(await listCxBrands(user.id)).some((b) => b.role === "owner" || b.role === "admin")) redirect("/account");
   const visibleTabs = TABS.filter((t) => manager || !("managerOnly" in t && t.managerOnly));
   const tab: TabId = visibleTabs.some((t) => t.id === sp.tab) ? (sp.tab as TabId) : "profile";
   const usersData = tab === "users" && manager ? { members: await listSeoMembers(user.id), groups: seoTabsByGroup() } : null;

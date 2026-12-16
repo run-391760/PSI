@@ -59,7 +59,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const allowedTools = access.tabs === "all" ? null : access.tabs;
 
   return (
-    <AppShell user={{ name: user.name, email: user.email }} unread={count} cxUnread={cx_count} logoutAction={logoutAction} available={demoAllowed() ? undefined : providerStatus()} allowedTools={allowedTools} access={{ seo: access.seo, cxAdmin, cxTabs, cxItems, brandRoles: brands.map((b) => [b.id, b.role] as [string, string]) }}>
+    <AppShell user={{ name: user.name, email: user.email }} unread={count} cxUnread={cx_count} logoutAction={logoutAction} available={demoAllowed() ? undefined : providerStatus()} allowedTools={allowedTools} access={{ seo: access.seo, cxAdmin, fullSettings: cxAdmin || access.manager, cxTabs, cxItems, brandRoles: brands.map((b) => [b.id, b.role] as [string, string]) }}>
       <IdleLogout action={logoutAction} />
       {children}
     </AppShell>

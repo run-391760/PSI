@@ -10,7 +10,8 @@ import { createContext, useContext, type ReactNode } from "react";
  */
 export type ShellAccess = { seo: boolean; cxAdmin: boolean; /** CX tabs the user may open; null = every tab. */ cxTabs?: string[] | null;
   /** CX pages (sidebar hrefs) the user may open; null = every page of their tabs. */ cxItems?: string[] | null;
-  /** The user's role in each brand, default brand first. */ brandRoles?: [string, string][] };
+  /** The user's role in each brand, default brand first. */ brandRoles?: [string, string][];
+  /** Full Settings (Super Admin, Admins); everyone else gets the standalone Account settings page. */ fullSettings?: boolean };
 const Ctx = createContext<ShellAccess>({ seo: true, cxAdmin: true, cxTabs: null, cxItems: null, brandRoles: [] });
 /** The user's role in the brand of the page (?brand=, else their default brand). */
 export function roleIn(a: ShellAccess, brand: string | null): string | null {
