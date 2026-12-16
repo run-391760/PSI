@@ -128,9 +128,45 @@ export async function saveTopic(projectId: string, input: TopicInput, id?: strin
       [topicId, ...opts.map((o) => o[1])],
     );
   });
+  const removed = id ? await pruneExcludedMentions(projectId, topicId, t.excluded as string[]).catch(() => 0) : 0;
   const { track } = await import("@/lib/cx/admin/activity");
-  await track(projectId, id ? "topic.save" : "topic.create", t.name, [t.keywords?.length ? `keywords: ${(t.keywords as string[]).slice(0, 8).join(", ")}` : ""].filter(Boolean).join(""));
+  await track(projectId, id ? "topic.save" : "topic.create", t.name, [
+    t.keywords?.length ? `keywords: ${(t.keywords as string[]).slice(0, 8).join(", ")}` : "",
+    removed ? `removed ${removed} stored mention${removed === 1 ? "" : "s"} that match its exclusions` : "",
+  ].filter(Boolean).join(" · "));
   return topicId;
+}
+
+/**
+ * Exclusions apply to what is already stored, not only to the next fetch: mentions of this topic whose text
+ * contains an excluded word ("Zwarte Piet") are taken off the topic. A mention that then belongs to no topic
+ * and never became a ticket is deleted; one still found by another topic stays there. Returns how many left.
+ */
+export async function pruneExcludedMentions(projectId: string, topicId: string, excluded: string[]) {
+  const terms = [...new Set(excluded.map((w) => w.replace(/[()"“”]/g, " ").replace(/\s+/g, " ").trim().toLowerCase()).filter(Boolean))];
+  if (!terms.length) return 0;
+  const { isExcluded } = await import("./sources");
+  // SQL narrows to rows containing a term anywhere; the whole-word check (Piet ≠ Pieter) is done here.
+  const like = terms.map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+  const rows = await query<{ id: string; text: string }>(
+    `SELECT m.id, m.title || ' ' || m.body AS text FROM cx_mentions m
+      WHERE m.project_id=$1 AND (m.topic_id=$2 OR EXISTS (SELECT 1 FROM cx_mention_topics l WHERE l.mention_id=m.id AND l.topic_id=$2))
+        AND (m.title || ' ' || m.body) ILIKE ANY($3::text[])`,
+    [projectId, topicId, like],
+  );
+  const ids = rows.filter((r) => isExcluded(r.text, terms)).map((r) => r.id);
+  if (!ids.length) return 0;
+  await transaction(async (q) => {
+    await q("DELETE FROM cx_mention_topics WHERE topic_id=$1 AND mention_id = ANY($2::text[])", [topicId, ids]);
+    // First topic moves to another topic that still holds it, if any.
+    await q(
+      `UPDATE cx_mentions m SET topic_id=(SELECT l.topic_id FROM cx_mention_topics l WHERE l.mention_id=m.id ORDER BY l.created_at LIMIT 1)
+        WHERE m.id = ANY($1::text[]) AND m.topic_id=$2`,
+      [ids, topicId],
+    );
+    await q("DELETE FROM cx_mentions WHERE id = ANY($1::text[]) AND topic_id IS NULL AND ticket_id IS NULL AND project_id=$2", [ids, projectId]);
+  });
+  return ids.length;
 }
 
 /** Copy a topic (name gets a "(copy)" suffix; starts paused so it doesn't double-fetch until reviewed). */
