@@ -67,6 +67,8 @@ export async function storeMentions(projectId: string, topicId: string | null, s
       ],
     );
     const row = res[0] as { id?: string; inserted?: boolean } | undefined;
+    // Every topic that finds the mention (another topic may have found it first).
+    if (row?.id && topicId) await query("INSERT INTO cx_mention_topics(mention_id,topic_id,project_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", [row.id, topicId, projectId]).catch(() => {});
     if (row?.inserted) inserted++;
     if (row?.id && row?.inserted) ids.push(row.id); // new mentions only (used for auto-ticketing)
     if (row?.id && r.media?.length)

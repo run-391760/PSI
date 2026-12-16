@@ -41,7 +41,9 @@ export type CrisisEvent = {
 export type CrisisNote = { id: string; author_name: string; kind: "note" | "status" | "system"; body: string; created_at: string };
 export type ScopeResult = { key: string; name: string; topicId: string | null; result: SpikeResult; risk?: Risk };
 
-type Row = { id: string; topic_id: string | null; published_at: string | null; sentiment: string | null; author_followers?: number | null; kind?: "mention" | "ticket" };
+type Row = { id: string; topic_id: string | null; published_at: string | null; sentiment: string | null; author_followers?: number | null; kind?: "mention" | "ticket"; topics?: string[] | null };
+/** Whether a mention belongs to a topic: any topic that found it, not only the first. */
+const inTopic = (r: Row, id: string) => r.topic_id === id || !!r.topics?.includes(id);
 
 /** Social-channel tickets in a time range (tickets made from a listening mention are counted as the mention). */
 async function ticketRows(projectId: string, from: string, to: string): Promise<Row[]> {
@@ -77,7 +79,7 @@ export function coveredSince(sources: { start: number; count: number }[], share 
   return list[list.length - 1].start;
 }
 async function coverage(projectId: string) {
-  const rows = await query<{ topic_id: string | null; t: string | Date; n: number }>("SELECT topic_id, min(published_at) t, count(*)::int n FROM cx_mentions WHERE project_id=$1 AND published_at IS NOT NULL GROUP BY topic_id, source", [projectId]);
+  const rows = await query<{ topic_id: string | null; t: string | Date; n: number }>("SELECT COALESCE(mt.topic_id, m.topic_id) AS topic_id, min(m.published_at) t, count(*)::int n FROM cx_mentions m LEFT JOIN cx_mention_topics mt ON mt.mention_id=m.id WHERE m.project_id=$1 AND m.published_at IS NOT NULL GROUP BY 1, m.source", [projectId]);
   const byTopic = new Map<string, { start: number; count: number }[]>();
   for (const r of rows) {
     const k = r.topic_id ?? "";
@@ -98,12 +100,12 @@ export async function runDetection(project: Project) {
   const since = new Date(now.getTime() - (baselineWindows + 1) * s.windowHours * 3600_000);
   const tickets = await ticketRows(project.id, since.toISOString(), now.toISOString());
   const [ticketStart] = await query<{ t: string | null }>("SELECT min(created_at) t FROM cx_tickets WHERE project_id=$1 AND channel_kind = ANY($2)", [project.id, CRISIS_CHANNELS]);
-  const rows = await query<Row>("SELECT id, topic_id, published_at, sentiment, author_followers FROM cx_mentions WHERE project_id=$1 AND published_at > $2 AND published_at <= now() AND status <> 'ignored'", [project.id, since.toISOString()]);
+  const rows = await query<Row>("SELECT m.id, m.topic_id, m.published_at, m.sentiment, m.author_followers, ARRAY(SELECT mt.topic_id FROM cx_mention_topics mt WHERE mt.mention_id=m.id) AS topics FROM cx_mentions m WHERE m.project_id=$1 AND m.published_at > $2 AND m.published_at <= now() AND m.status <> 'ignored'", [project.id, since.toISOString()]);
   const since_ = await coverage(project.id);
   type Scope = { key: string; name: string; topicId: string | null; rows: Row[]; coverage: Date | null };
   const mentionStart = (ids: string[]) => since_(ids);
   const later = (...ds: (Date | null)[]) => { const ts = ds.filter((d): d is Date => !!d).map((d) => d.getTime()); return ts.length ? new Date(Math.max(...ts)) : null; };
-  const scopes: Scope[] = topics.map((t) => ({ key: `topic:${t.id}`, name: t.name, topicId: t.id, rows: rows.filter((r) => r.topic_id === t.id), coverage: mentionStart([t.id]) }));
+  const scopes: Scope[] = topics.map((t) => ({ key: `topic:${t.id}`, name: t.name, topicId: t.id, rows: rows.filter((r) => inTopic(r, t.id)), coverage: mentionStart([t.id]) }));
   const tStart = ticketStart?.t ? new Date(ticketStart.t) : null;
   // Everything (all topics + social-channel tickets) is always a scope; social tickets also get their own.
   if (topics.length || tickets.length) scopes.unshift({ key: "all", name: topics.length ? "All topics and social channels" : "Social channels", topicId: null, rows: [...rows, ...tickets], coverage: topics.length ? later(mentionStart(topics.map((t) => t.id)), tickets.length ? tStart : null) : tStart });
@@ -212,7 +214,7 @@ export async function ensureCrisisSchedules(projectId: string) {
 /** The rows an event's scope counts: its topic's mentions, social-channel tickets ("social"), or both ("all"). */
 export async function eventScopeRows(projectId: string, e: Pick<CrisisEvent, "topic_id" | "scope_key">, from: string, to: string): Promise<Row[]> {
   const mentions = e.scope_key === "social" ? [] : await query<Row>(
-    "SELECT id, topic_id, published_at, sentiment FROM cx_mentions WHERE project_id=$1 AND ($2::text IS NULL OR topic_id=$2) AND published_at > $3 AND published_at <= $4 AND status<>'ignored'",
+    "SELECT m.id, m.topic_id, m.published_at, m.sentiment FROM cx_mentions m WHERE m.project_id=$1 AND ($2::text IS NULL OR m.topic_id=$2 OR EXISTS (SELECT 1 FROM cx_mention_topics mt WHERE mt.mention_id=m.id AND mt.topic_id=$2)) AND m.published_at > $3 AND m.published_at <= $4 AND m.status<>'ignored'",
     [projectId, e.topic_id, from, to],
   );
   const tickets = e.scope_key === "social" || e.scope_key === "all" ? await ticketRows(projectId, from, to) : [];

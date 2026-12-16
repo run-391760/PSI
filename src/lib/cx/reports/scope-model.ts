@@ -7,7 +7,8 @@ import type { Entity } from "./model";
  * belongs to. With nothing ticked the report compares every listening topic plus "Owned profiles" (tickets
  * that did not come from a mention) and "Other mentions" (mentions without a topic).
  */
-export type MentionRef = { topic_id: string | null; source: string };
+/** topic_ids: every topic that found the mention (the first is topic_id). */
+export type MentionRef = { topic_id: string | null; source: string; topic_ids?: string[] | null };
 export type TicketRef = { channel_id: string | null; channel_kind: string; mention_topic: string | null; from_mention: boolean };
 export type Scope = {
   value: ScopeValue;
@@ -40,8 +41,8 @@ export function buildScope(value: ScopeValue, options: ScopeOptions, brandName: 
       label: entities.map((e) => e.name).join(", "),
       topicKeywords,
       mentionEntities: (m) => [
-        ...clusters.filter((c) => c.src.has(m.source) || (m.topic_id != null && c.tp.has(m.topic_id))).map((c) => c.id),
-        ...topics.filter((t) => t.id === m.topic_id).map((t) => t.id),
+        ...clusters.filter((c) => c.src.has(m.source) || (m.topic_id != null && c.tp.has(m.topic_id)) || !!m.topic_ids?.some((x) => c.tp.has(x))).map((c) => c.id),
+        ...topics.filter((t) => t.id === m.topic_id || !!m.topic_ids?.includes(t.id)).map((t) => t.id),
         ...profiles.filter((p) => p.source === m.source).map((p) => p.id),
       ],
       ticketEntities: (t, dedupe) => {

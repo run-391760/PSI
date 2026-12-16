@@ -151,6 +151,44 @@ export function engineQueries(spec: Pick<TopicSpec, "contains" | "andContains" |
   return { queries, dropped };
 }
 
+/**
+ * Google News: one search per CONTAINS rule. Combining rules into one OR query makes Google News return far fewer
+ * results (6 risk rules together gave 16 articles; one of them alone gave 100), and it reads the word "AND"
+ * literally, so a rule's parts are joined by spaces (Google News ANDs them). Each query carries the AND CONTAINS
+ * group and the exclusions. Pure.
+ */
+export function newsQueries(spec: Pick<TopicSpec, "contains" | "andContains" | "excluded" | "excludeSites">, max = 12): string[] {
+  const and = cleanTerms(spec.andContains).map(engineTerm);
+  const andPart = and.length ? ` ${and.length > 1 ? `(${and.join(" OR ")})` : and[0]}` : "";
+  let tail = cleanTerms(spec.excluded).map((w) => ` -${engineTerm(w)}`).join("");
+  tail += cleanTerms(spec.excludeSites).map((s) => normalizeSite(s)).filter(Boolean).map((s) => ` -site:${s}`).join("");
+  if (tail.length > 240) { const cut = tail.lastIndexOf(" -", 240); tail = cut > 0 ? tail.slice(0, cut) : ""; }
+  const out: string[] = [];
+  for (const term of cleanTerms(spec.contains)) {
+    const parts = isRule(term) ? parseRule(term).map((alts) => (alts.length > 1 ? `(${alts.map(engineTerm).join(" OR ")})` : engineTerm(alts[0]))) : [engineTerm(term)];
+    const body = parts.filter(Boolean).join(" ").replace(/\s+AND\s+/g, " ").trim();
+    if (body && !out.includes(`${body}${andPart}${tail}`)) out.push(`${body}${andPart}${tail}`.trim());
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** Google News editions for a topic's languages: Hindi and Gujarati keywords only match in their own editions. */
+const NEWS_LANGS: Record<string, string> = { hi: "hi", gu: "gu", mr: "mr", ta: "ta", te: "te", bn: "bn", kn: "kn", ml: "ml", pa: "pa", ur: "ur" };
+export type NewsEdition = { hl: string; gl: string; ceid: string; language: string | null };
+/** English editions for the countries, plus each selected Indian-language edition (country: the topic's first, else IN). Pure. */
+export function newsEditionList(spec: Pick<TopicSpec, "countries" | "languages">, fallback: string, max = 5): NewsEdition[] {
+  const countries = newsEditions(spec, fallback);
+  const langs = [...new Set(spec.languages.map((l) => l.toLowerCase()))];
+  const out: NewsEdition[] = [];
+  // English editions unless the topic picked only non-English languages.
+  if (!langs.length || langs.includes("en") || langs.some((l) => !NEWS_LANGS[l]))
+    for (const cc of countries) out.push({ hl: `en-${cc}`, gl: cc, ceid: `${cc}:en`, language: null });
+  const gl = (countries.includes("IN") ? "IN" : countries[0]) || "IN";
+  for (const l of langs) if (NEWS_LANGS[l]) out.push({ hl: NEWS_LANGS[l]!, gl, ceid: `${gl}:${NEWS_LANGS[l]}`, language: l });
+  return out.slice(0, max);
+}
+
 /** Plain queries for engines without OR (Hacker News, Bluesky): one per CONTAINS term; AND CONTAINS is applied when matching. */
 export function plainQueries(spec: Pick<TopicSpec, "contains">, max = 6): string[] {
   const out: string[] = [];

@@ -47,8 +47,8 @@ export async function listTopics(projectId: string): Promise<Topic[]> {
        COALESCE(o.exclude_authors,'[]'::jsonb) exclude_authors, COALESCE(o.exclude_sites,'[]'::jsonb) exclude_sites, COALESCE(o.countries,'[]'::jsonb) countries,
        COALESCE(o.min_followers,0) min_followers, COALESCE(o.verified_only,false) verified_only, COALESCE(o.fetch_frequency,'hourly') fetch_frequency,
        COALESCE(o.objective,'') objective, o.created_by, u.name created_by_name, o.updated_at, o.last_fetched_at,
-       (SELECT count(*)::int FROM cx_mentions m WHERE m.topic_id=t.id) mentions,
-       (SELECT max(published_at) FROM cx_mentions m WHERE m.topic_id=t.id) last_mention
+       (SELECT count(*)::int FROM cx_mentions m WHERE m.topic_id=t.id OR EXISTS (SELECT 1 FROM cx_mention_topics mt WHERE mt.mention_id=m.id AND mt.topic_id=t.id)) mentions,
+       (SELECT max(m.published_at) FROM cx_mentions m WHERE m.topic_id=t.id OR EXISTS (SELECT 1 FROM cx_mention_topics mt WHERE mt.mention_id=m.id AND mt.topic_id=t.id)) last_mention
      FROM cx_topics t LEFT JOIN cx_listening_topic_opts o ON o.topic_id=t.id LEFT JOIN users u ON u.id=o.created_by
      WHERE t.project_id=$1 ORDER BY CASE t.kind WHEN 'brand' THEN 0 WHEN 'competitor' THEN 1 WHEN 'campaign' THEN 2 ELSE 3 END, t.created_at`,
     [projectId],
@@ -277,7 +277,7 @@ function where(projectId: string, f: MentionFilters) {
     params.push(v);
     conds.push(sql.replaceAll("?", `$${params.length}`));
   };
-  if (f.topic) add("m.topic_id=?", f.topic);
+  if (f.topic) add("(m.topic_id=? OR EXISTS (SELECT 1 FROM cx_mention_topics mt WHERE mt.mention_id=m.id AND mt.topic_id=?))", f.topic);
   if (f.source) add("m.source=?", f.source);
   if (f.sentiment && (SENTIMENTS as readonly string[]).includes(f.sentiment)) add("m.sentiment=?", f.sentiment);
   if (f.intent) add("m.intent=?", f.intent);

@@ -41,7 +41,7 @@ const bounds = (r: Range, off: number) => ({ start: new Date(Date.parse(`${r.fro
 const local = (v: unknown, off: number) => new Date(new Date(v as string).getTime() + off * 60000).toISOString();
 
 type MentionDb = {
-  id: string; topic_id: string | null; source: string; url: string | null; author: string; author_handle: string | null; title: string; body: string;
+  id: string; topic_id: string | null; topic_ids?: string[] | null; source: string; url: string | null; author: string; author_handle: string | null; title: string; body: string;
   at: string; sentiment: string | null; sentiment_score: number | null; engagement: Record<string, unknown> | null; ticket_id: string | null; ticket_number: number | null;
   emotion: string | null; sarcasm: boolean | null; humor: boolean | null;
 };
@@ -57,7 +57,7 @@ export async function loadMentionRows(ctx: ReportCtx, span: Range, basis: Basis 
   const { start, end } = bounds(span, ctx.offsetMin);
   const col = basis === "created" ? "m.fetched_at" : "COALESCE(m.published_at, m.fetched_at)";
   const rows = await query<MentionDb>(
-    `SELECT m.id,m.topic_id,m.source,m.url,m.author,m.author_handle,m.title,left(m.body,1200) AS body,${col} AS at,m.sentiment,m.sentiment_score,m.engagement,m.ticket_id,t.number AS ticket_number,m.emotion,m.sarcasm,m.humor
+    `SELECT m.id,m.topic_id,ARRAY(SELECT mt.topic_id FROM cx_mention_topics mt WHERE mt.mention_id=m.id) AS topic_ids,m.source,m.url,m.author,m.author_handle,m.title,left(m.body,1200) AS body,${col} AS at,m.sentiment,m.sentiment_score,m.engagement,m.ticket_id,t.number AS ticket_number,m.emotion,m.sarcasm,m.humor
        FROM cx_mentions m LEFT JOIN cx_tickets t ON t.id=m.ticket_id
       WHERE m.project_id=$1 AND m.status<>'ignored' AND ${col} >= $2 AND ${col} <= $3 ORDER BY ${col} DESC LIMIT ${LIMIT}`,
     [ctx.brandId, start, end],
@@ -68,7 +68,7 @@ export async function loadMentionRows(ctx: ReportCtx, span: Range, basis: Basis 
     at: local(m.at, ctx.offsetMin),
     sentiment: asSentiment(m.sentiment),
     emotion: m.emotion, sarcasm: m.sarcasm, humor: m.humor,
-    entities: ctx.scope.mentionEntities({ topic_id: m.topic_id, source: m.source }),
+    entities: ctx.scope.mentionEntities({ topic_id: m.topic_id, source: m.source, topic_ids: m.topic_ids }),
     mediaType: mentionMediaType(m.source),
     network: m.source,
     author: m.author || m.author_handle || "Unknown",

@@ -30,5 +30,18 @@ ALTER TABLE cx_members ADD COLUMN IF NOT EXISTS items jsonb;
 ALTER TABLE cx_settings_invites ADD COLUMN IF NOT EXISTS items jsonb;
 ALTER TABLE cx_settings_invites ADD COLUMN IF NOT EXISTS tabs jsonb;
 ALTER TABLE cx_settings_invites ADD COLUMN IF NOT EXISTS seo boolean NOT NULL DEFAULT false;
+-- Every topic that found a mention (a post can match several topics; cx_mentions.topic_id keeps only the first).
+CREATE TABLE IF NOT EXISTS cx_mention_topics (
+  mention_id text NOT NULL REFERENCES cx_mentions(id) ON DELETE CASCADE,
+  topic_id text NOT NULL REFERENCES cx_topics(id) ON DELETE CASCADE,
+  project_id text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (mention_id, topic_id)
+);
+CREATE INDEX IF NOT EXISTS cx_mention_topics_topic ON cx_mention_topics(topic_id);
+INSERT INTO cx_mention_topics(mention_id, topic_id, project_id)
+  SELECT m.id, m.topic_id, m.project_id FROM cx_mentions m JOIN cx_topics t ON t.id=m.topic_id
+   WHERE NOT EXISTS (SELECT 1 FROM cx_mention_topics LIMIT 1)
+  ON CONFLICT DO NOTHING;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_active_at timestamptz NOT NULL DEFAULT now();
 `;

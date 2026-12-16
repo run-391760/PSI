@@ -2,7 +2,7 @@ import { XMLParser } from "fast-xml-parser";
 import { fetchFollow } from "@/lib/crawler";
 import type { LiveReview } from "@/lib/local/dfs-map";
 import { booleanQuery, hashtagsFor, parseAppId, simpleQueries, type ListenSource } from "./sources";
-import { engineQueries, hashtagsOf, newsEditions, plainQueries, type TopicSpec } from "./topic-query";
+import { engineQueries, hashtagsOf, newsEditions, plainQueries, type TopicSpec, newsEditionList, newsQueries } from "./topic-query";
 
 /**
  * Listening connectors: pure mappers (API response → RawMention, fixture-tested) and fetchers.
@@ -670,6 +670,8 @@ function topicPlan(t: TopicQuery) {
       plain: (max = 2) => rules.flatMap((k) => simpleQueries(k, max)),
       hashtags: () => [...new Set(rules.flatMap(hashtagsFor))].slice(0, 6),
       editions: [(t.country || "US").toUpperCase()],
+      newsQueries: (max = 12) => newsQueries({ contains: rules, andContains: [], excluded: t.excluded, excludeSites: [] }, max),
+      newsEditions: newsEditionList({ countries: [], languages: [] }, t.country || "US"),
     };
   }
   const spec = t.spec;
@@ -678,6 +680,8 @@ function topicPlan(t: TopicQuery) {
     plain: () => plainQueries(spec, 6),
     hashtags: () => hashtagsOf(spec, 6),
     editions: newsEditions(spec, t.country || "US"),
+    newsQueries: (max = 12) => newsQueries(spec, max),
+    newsEditions: newsEditionList(spec, t.country || "US"),
   };
 }
 
@@ -687,11 +691,20 @@ export async function fetchSource(source: ListenSource, t: TopicQuery): Promise<
   const out: RawMention[] = [];
   switch (source) {
     case "news": {
-      const qs = plan.boolean(true, t.spec ? 4 : MAX_RULES);
-      for (const cc of plan.editions)
+      // One search per rule (Google News returns far fewer results for combined OR queries), in each edition the
+      // topic needs: English for its countries, plus the Hindi / Gujarati… editions of its selected languages.
+      const eds = plan.newsEditions;
+      // At most 24 Google News requests per topic and fetch, shared across its editions.
+      const qs = plan.newsQueries(Math.max(3, Math.floor(24 / Math.max(1, eds.length))));
+      const seen = new Set<string>();
+      for (const ed of eds)
         for (const q of qs) {
-          const res = await get(`https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:30d`)}&hl=en-${cc}&gl=${cc}&ceid=${cc}:en`);
-          out.push(...mapNewsRss(await res.text()).map((m) => (plan.editions.length > 1 || t.spec?.countries.length ? { ...m, country: cc } : m)));
+          const res = await get(`https://news.google.com/rss/search?q=${encodeURIComponent(`${q} when:30d`)}&hl=${ed.hl}&gl=${ed.gl}&ceid=${ed.ceid}`);
+          for (const m of mapNewsRss(await res.text())) {
+            if (seen.has(m.externalId)) continue;
+            seen.add(m.externalId);
+            out.push({ ...m, ...(eds.length > 1 || t.spec?.countries.length ? { country: ed.gl } : {}), ...(ed.language ? { language: ed.language } : {}) });
+          }
         }
       break;
     }
