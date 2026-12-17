@@ -112,6 +112,27 @@ export async function pauseAgent(projectId: string, userId: string, paused: bool
   if (!paused) await runQueue(projectId).catch(() => {});
 }
 
+/**
+ * A person (not the queue) changed the assignee of queued tickets, e.g. an agent handing a ticket they can't
+ * answer to a colleague, an Admin or the Super Admin with a note:
+ * - to an agent in the rotation: the ticket counts toward that agent's limit (no longer the previous agent's);
+ * - to anyone else (Super Admin, Admin, Supervisor): it leaves the queue, so the queue never takes it back
+ *   or hands it to someone else, and it stops counting toward the previous agent's limit;
+ * - to nobody: it goes back to the waiting list and the queue assigns it again.
+ */
+export async function handOff(projectId: string, ticketIds: string[], assigneeId: string | null) {
+  if (!ticketIds.length) return;
+  if (!assigneeId) {
+    await query("UPDATE cx_admin_ticket_state SET queue_agent=NULL, assigned_at=NULL, queued_at=now(), updated_at=now() WHERE project_id=$1 AND ticket_id = ANY($2) AND in_queue", [projectId, ticketIds]);
+    return;
+  }
+  const inRotation = (await agentsOf(projectId)).some((m) => m.id === assigneeId && m.role === "agent" && !m.owner);
+  if (inRotation)
+    await query("UPDATE cx_admin_ticket_state SET queue_agent=$3, assigned_at=now(), updated_at=now() WHERE project_id=$1 AND ticket_id = ANY($2) AND in_queue", [projectId, ticketIds, assigneeId]);
+  else
+    await query("UPDATE cx_admin_ticket_state SET in_queue=false, queue_agent=NULL, updated_at=now() WHERE project_id=$1 AND ticket_id = ANY($2) AND in_queue", [projectId, ticketIds]);
+}
+
 /** Return an agent's queued tickets they haven't worked on to the waiting queue. */
 export async function resetQueue(projectId: string, userId: string, actor: string) {
   const rows = await query<{ ticket_id: string }>(

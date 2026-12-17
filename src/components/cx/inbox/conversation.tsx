@@ -324,7 +324,7 @@ export function Conversation(props: Props) {
               <div className="flex gap-1">
                 <Select value={t.assignee_id ?? ""} disabled={editDisabled} onChange={(e) => patch({ assignee_id: e.target.value || null })} className="h-8 min-w-0 flex-1 text-[12.5px]" aria-label="Assignee">
                   <option value="">Unassigned</option>
-                  {agents.map((a) => <option key={a.id} value={a.id}>{a.id === me.id ? `${a.name} (me)` : a.name}</option>)}
+                  {agents.map((a) => <option key={a.id} value={a.id}>{a.id === me.id ? `${a.name} (me)` : a.name}{a.role ? ` · ${a.role}` : ""}</option>)}
                 </Select>
                 <button type="button" disabled={editDisabled} title="Assign with a note and media" onClick={() => setDialog({ kind: "assign" })} className="rounded-md border border-border-strong px-1.5 text-text-2 hover:bg-surface-3 disabled:opacity-40"><Paperclip className="h-3.5 w-3.5" /></button>
               </div>

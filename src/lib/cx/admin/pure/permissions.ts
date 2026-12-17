@@ -62,7 +62,7 @@ export const BUILT_IN: Record<BaseRole, { pages: PagePerm[]; actions: ActionPerm
   },
   agent: {
     pages: [...WORK_PAGES, "page:listening"],
-    actions: ["reply_public", "reply_private", "status:open", "status:wip", "status:follow_up", "status:pending", "status:on_hold", "status:solved", "quick_actions", "classify", "content_tags", "download_attachments"],
+    actions: ["reply_public", "reply_private", "status:open", "status:wip", "status:follow_up", "status:pending", "status:on_hold", "status:solved", "quick_actions", "classify", "content_tags", "download_attachments", "view_pii"],
   },
   viewer: { pages: ["page:insights", "page:analytics", "page:listening"], actions: [] },
 };

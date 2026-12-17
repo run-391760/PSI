@@ -386,15 +386,16 @@ export async function slaPolicyCount(projectId: string) {
   }
 }
 
-export type Agent = { id: string; name: string; email: string };
+/** `role`: Super Admin (brand owner), Admin, Supervisor or Agent, shown in assignee pickers. */
+export type Agent = { id: string; name: string; email: string; role?: string };
 /** Assignable agents: brand owner + Team & SLAs members except viewers. */
 export async function listAgents(projectId: string): Promise<Agent[]> {
   try {
     const a = await agentsOf(projectId);
-    if (a.length) return a.map((x) => ({ id: x.id, name: x.name || x.email, email: x.email }));
+    if (a.length) return a.map((x) => ({ id: x.id, name: x.name || x.email, email: x.email, role: x.owner ? "Super Admin" : x.role.charAt(0).toUpperCase() + x.role.slice(1) }));
   } catch {}
   const owner = await query<Agent>("SELECT u.id,u.name,u.email FROM projects p JOIN users u ON u.id=p.owner_id WHERE p.id=$1", [projectId]);
-  return owner.map((a) => ({ ...a, name: a.name || a.email }));
+  return owner.map((a) => ({ ...a, name: a.name || a.email, role: "Super Admin" }));
 }
 export async function listTeams(projectId: string): Promise<string[]> {
   const names = new Set<string>();
@@ -724,6 +725,16 @@ export async function updateTickets(projectId: string, ids: string[], patch: Tic
     const agents = await listAgents(projectId);
     if (!agents.some((a) => a.id === patch.assignee_id)) throw new AppError("That agent is not on this brand.");
   }
+  if ("assignee_id" in patch) {
+    const n = await updateTicketsInner(projectId, ids, patch, actor);
+    const { handOff } = await import("@/lib/cx/admin/queue");
+    await handOff(projectId, ids, patch.assignee_id ?? null).catch((e) => console.error("[cx] queue hand-off", e));
+    return n;
+  }
+  return updateTicketsInner(projectId, ids, patch, actor);
+}
+
+async function updateTicketsInner(projectId: string, ids: string[], patch: TicketPatch, actor: string) {
   const settings = await getInboxSettings(projectId);
   const target = patch.status ? toStored(patch.status as CrmStatus) : null;
   const dues = new Map<string, Awaited<ReturnType<typeof ticketDue>>>();

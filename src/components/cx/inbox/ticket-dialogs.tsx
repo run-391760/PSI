@@ -247,14 +247,14 @@ export function AssignDialog({ brand, detail, agents, me, onClose }: { brand: st
   const uploads = useUploads(brand);
   const s = useSubmit(onClose);
   return (
-    <Dialog open onClose={onClose} title={`Assign #${detail.ticket.number}`} description="Hand the ticket over with context. The note and files are added to the private messages and the assignee is notified."
+    <Dialog open onClose={onClose} title={`Assign #${detail.ticket.number}`} description="Hand the ticket to a colleague, an Admin or the Super Admin with context. The note and files are added to the private messages and the assignee is notified."
       error={s.error}
       footer={<Footer onClose={onClose} busy={s.busy} label="Assign" disabled={uploads.busy} onSubmit={() => s.submit(assignAction(brand, detail.ticket.id, { assigneeId: assignee || null, note, attachmentIds: uploads.ids }))} />}>
       <div className="space-y-3">
         <Field label="Assign to" htmlFor="as-a">
           <Select id="as-a" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
             <option value="">Unassigned</option>
-            {agents.map((a) => <option key={a.id} value={a.id}>{a.id === me.id ? `${a.name} (me)` : a.name}</option>)}
+            {agents.map((a) => <option key={a.id} value={a.id}>{a.id === me.id ? `${a.name} (me)` : a.name}{a.role ? ` · ${a.role}` : ""}</option>)}
           </Select>
         </Field>
         <Field label="Note (optional)" htmlFor="as-n"><Textarea id="as-n" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should they know?" /></Field>

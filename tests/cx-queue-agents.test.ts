@@ -47,3 +47,63 @@ test("the queue hands tickets only to agents, in turn; tickets it gave an admin 
     await query("DELETE FROM users WHERE id = ANY($1::text[])", [[owner, admin, a1, a2]]);
   }
 });
+
+test("an agent can hand a queued ticket to a colleague, an Admin or the Super Admin; the queue respects it", async () => {
+  const { query } = await import("../src/lib/db");
+  const { saveQueueSettings, setAgentStatus, runQueue, queueTicket, queueAgents } = await import("../src/lib/cx/admin/queue");
+  const { createTicket, updateTickets, listAgents } = await import("../src/lib/cx/inbox/store");
+  const { assignWithNote } = await import("../src/lib/cx/inbox/workspace");
+  const tag = randomUUID().slice(0, 8);
+  const user = async (name: string) => { const id = randomUUID(); await query("INSERT INTO users(id,email,name,password_hash) VALUES($1,$2,$3,'x')", [id, `${name}-${tag}@h.test`, name]); return id; };
+  const owner = await user("owner"), admin = await user("admin"), a1 = await user("agent1"), a2 = await user("agent2");
+  const pid = randomUUID();
+  await query("INSERT INTO projects(id,owner_id,name,domain) VALUES($1,$2,'Hand-off test',$3)", [pid, owner, `h-${tag}.test`]);
+  const state = async (id: string) => (await query<{ in_queue: boolean; queue_agent: string | null; assignee_id: string | null }>(
+    "SELECT s.in_queue, s.queue_agent, t.assignee_id FROM cx_admin_ticket_state s JOIN cx_tickets t ON t.id=s.ticket_id WHERE s.ticket_id=$1", [id]))[0]!;
+  try {
+    for (const [u, role] of [[admin, "admin"], [a1, "agent"], [a2, "agent"]] as const) await query("INSERT INTO cx_members(id,project_id,user_id,role) VALUES($1,$2,$3,$4)", [randomUUID(), pid, u, role]);
+    await saveQueueSettings(pid, { enabled: true, assignmentType: "round_robin", maxPerAgent: 10, cleanupMinutes: null, resetOnStatus: false, resetAfterMinutes: 0, removeOn: ["solved", "closed"], segments: [], byTimezone: false }, { id: owner, name: "Owner" });
+    await setAgentStatus(pid, a1, "available", "x"); // only agent1 is available, so the queue gives everything to them
+
+    const roles = Object.fromEntries((await listAgents(pid)).map((a) => [a.id, a.role]));
+    assert.equal(roles[owner], "Super Admin");
+    assert.equal(roles[admin], "Admin");
+    assert.equal(roles[a2], "Agent");
+
+    const make = async (n: number) => {
+      const t = await createTicket({ projectId: pid, channelKind: "email", contact: { name: `C${n}`, email: `c${n}-${tag}@h.test` } as never, subject: `t${n}`, body: "hi" }) as { id: string };
+      await queueTicket(pid, t.id);
+      return t.id;
+    };
+    const toAdmin = await make(1), toOwner = await make(2), toColleague = await make(3), toNobody = await make(4);
+    await runQueue(pid);
+    for (const id of [toAdmin, toOwner, toColleague, toNobody]) assert.equal((await state(id)).assignee_id, a1);
+
+    const agent1 = { id: a1, name: "agent1" };
+    await assignWithNote(pid, toAdmin, agent1, { assigneeId: admin, note: "Not sure about the fee rule, please clarify", attachmentIds: [] });
+    await assignWithNote(pid, toOwner, agent1, { assigneeId: owner, note: "Escalating", attachmentIds: [] });
+    await assignWithNote(pid, toColleague, agent1, { assigneeId: a2, note: "You handled this student before", attachmentIds: [] });
+    await updateTickets(pid, [toNobody], { assignee_id: null }, "agent1");
+
+    // The note is kept on the ticket.
+    const [note] = await query<{ body: string; direction: string }>("SELECT body, direction FROM cx_messages WHERE ticket_id=$1 AND direction='note'", [toAdmin]);
+    assert.match(note!.body, /Assigned to admin: Not sure about the fee rule/);
+
+    // Handed to an Admin / the Super Admin: out of the queue, and the queue doesn't take it back.
+    await setAgentStatus(pid, a2, "available", "x");
+    await runQueue(pid);
+    assert.deepEqual(await state(toAdmin), { in_queue: false, queue_agent: null, assignee_id: admin });
+    assert.deepEqual(await state(toOwner), { in_queue: false, queue_agent: null, assignee_id: owner });
+    // Handed to a colleague: counts toward the colleague's limit, not agent1's.
+    assert.deepEqual(await state(toColleague), { in_queue: true, queue_agent: a2, assignee_id: a2 });
+    // Unassigned: back to the waiting list, and the queue assigns it again to an agent.
+    const back = await state(toNobody);
+    assert.ok(back.in_queue && (back.assignee_id === a1 || back.assignee_id === a2), `re-queued and reassigned: ${JSON.stringify(back)}`);
+    const load = Object.fromEntries((await queueAgents(pid)).map((a) => [a.id, a.load]));
+    assert.equal(load[a2], 1 + (back.assignee_id === a2 ? 1 : 0));
+    assert.equal(load[a1], back.assignee_id === a1 ? 1 : 0);
+  } finally {
+    await query("DELETE FROM projects WHERE id=$1", [pid]);
+    await query("DELETE FROM users WHERE id = ANY($1::text[])", [[owner, admin, a1, a2]]);
+  }
+});
