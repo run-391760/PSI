@@ -117,6 +117,8 @@ CREATE TABLE IF NOT EXISTS cx_mentions (
   UNIQUE(project_id, source, external_id)
 );
 CREATE INDEX IF NOT EXISTS cx_mentions_feed ON cx_mentions(project_id, published_at DESC);
+-- Ticket lists look up each ticket's mention (topic, profile, link): without this every ticket scans all mentions.
+CREATE INDEX IF NOT EXISTS cx_mentions_ticket ON cx_mentions(ticket_id) WHERE ticket_id IS NOT NULL;
 -- English translation of Indian-language mentions (Sarvam AI), shown under the original text.
 ALTER TABLE cx_mentions ADD COLUMN IF NOT EXISTS translation text;
 -- Where a sentiment label came from: 'ai' (Gemini/Sarvam), 'manual' (a person), 'rating' (stars); NULL = word list.

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createContext, useCallback, useContext, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import type { Agent } from "@/lib/cx/inbox/store";
 import { patchQuery } from "@/lib/cx/inbox/stream";
 import type { TreeNode } from "@/components/cx/ops/task-dialog";
@@ -32,15 +32,33 @@ export function useStream(): StreamCtx {
   return v;
 }
 
+// Filter changes reload the page on the server; while one is on its way the filter panel shows "Updating…" (so a
+// slow answer doesn't look like the click did nothing).
+let navPending = 0;
+const navListeners = new Set<() => void>();
+const emitNav = () => navListeners.forEach((l) => l());
+const subscribeNav = (l: () => void) => { navListeners.add(l); return () => { navListeners.delete(l); }; };
+/** True while a filter / view change started through useStreamHref is loading. */
+export function useNavPending() {
+  return useSyncExternalStore(subscribeNav, () => navPending > 0, () => false);
+}
+
 /** href builder for URL filter state on the current page: drops ?page= and ?act= unless patched. */
 export function useStreamHref() {
   const pathname = usePathname();
   const search = useSearchParams();
   const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  useEffect(() => {
+    if (!pending) return;
+    navPending++; emitNav();
+    return () => { navPending--; emitNav(); };
+  }, [pending]);
   const href = useCallback((patch: Record<string, string | null | undefined>) => {
     const qs = patchQuery(search.toString(), { act: null, ...patch });
     return `${pathname}${qs === "?" ? "" : qs}`;
   }, [pathname, search]);
-  const go = useCallback((patch: Record<string, string | null | undefined>) => router.push(href(patch), { scroll: false }), [router, href]);
-  return { href, go, search };
+  const nav = useCallback((url: string) => startTransition(() => router.push(url, { scroll: false })), [router]);
+  const go = useCallback((patch: Record<string, string | null | undefined>) => nav(href(patch)), [nav, href]);
+  return { href, go, nav, search, pending };
 }

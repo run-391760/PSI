@@ -231,7 +231,22 @@ export async function listTickets(projectId: string, userId: string, f: TicketFi
     : f.sort === "updated" ? "t.updated_at DESC"
     : f.sort === "latest" ? "COALESCE(lm.created_at, t.updated_at) DESC"
     : "CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, t.updated_at DESC";
-  const lim = p(fieldTerms.length ? Math.max(limit, 2000) : limit);
+  // Two steps: find the page's ticket ids (filters + sort + limit, cheap), then load the card details for just
+  // those. Computing the ~20 per-ticket details for every matching ticket before the limit made large inboxes slow.
+  // (Custom-field search filters after loading, so it keeps the single query over a larger page.)
+  let lim: string;
+  let fullWhere = where;
+  let fullParams = params;
+  if (fieldTerms.length) lim = p(Math.max(limit, 2000));
+  else {
+    lim = p(limit);
+    const latest = f.sort === "latest" ? "LEFT JOIN LATERAL (SELECT created_at FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction<>'note' ORDER BY created_at DESC LIMIT 1) lm ON true" : "";
+    const ids = (await query<{ id: string }>(`SELECT t.id ${FROM_TICKETS} ${latest} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${lim}`, params)).map((r) => r.id);
+    if (!ids.length) return [];
+    fullWhere = ["t.project_id=$1", "t.id = ANY($3::text[])"];
+    fullParams = [projectId, userId, ids];
+    lim = String(ids.length);
+  }
   const rows = await query<TicketListRow>(
     `SELECT t.id,t.number,t.subject,t.status,t.priority,t.channel_kind,t.channel_id,t.external_thread_id,ch.name AS channel_name,t.emotion,t.sarcasm,t.humor,t.contact_id,c.name AS contact_name,c.email AS contact_email,
             t.assignee_id,u.name AS assignee_name,t.team,t.tags,t.sentiment,t.intent,t.language,t.first_response_due,t.resolution_due,t.first_response_at,t.resolved_at,
@@ -257,10 +272,10 @@ export async function listTickets(projectId: string, userId: string, f: TicketFi
        LEFT JOIN cx_ops_ticket_posts tp ON tp.ticket_id=t.id
        LEFT JOIN LATERAL (SELECT id,body,direction,created_at,attachments FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction<>'note' ORDER BY created_at DESC LIMIT 1) lm ON true
        LEFT JOIN LATERAL (SELECT id,body,created_at,author_name,attachments FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction<>'note' ORDER BY created_at, id LIMIT 1) fm ON true
-      WHERE ${where.join(" AND ")}
+      WHERE ${fullWhere.join(" AND ")}
       ORDER BY ${order}
       LIMIT ${lim}`,
-    params,
+    fullParams,
   );
   let out = rows.map(normTicket);
   if (fieldTerms.length) {

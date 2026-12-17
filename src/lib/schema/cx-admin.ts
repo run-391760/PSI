@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS cx_admin_ticket_state (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS cx_admin_state_queue ON cx_admin_ticket_state(project_id, queue_agent);
+CREATE INDEX IF NOT EXISTS cx_admin_state_in_queue ON cx_admin_ticket_state(project_id, queued_at) WHERE in_queue;
 
 CREATE TABLE IF NOT EXISTS cx_admin_queue_settings (
   project_id text PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,

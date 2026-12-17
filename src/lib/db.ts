@@ -57,6 +57,7 @@ async function connect(): Promise<Database> {
   const pg = new PGlite(dir);
   await pg.exec(schema);
   closeOnShutdown(() => pg.close());
+  if (dir !== "memory://") scheduleMaintenance((sql) => pg.exec(sql).then(() => undefined));
   return {
     close: () => pg.close(),
     exec: async (sql) => void (await pg.exec(sql)),
@@ -98,6 +99,44 @@ function acquireLock(dir: string) {
       /* already gone */
     }
   });
+}
+
+/**
+ * PGlite runs PostgreSQL as a single standalone backend: autovacuum and autoanalyze never run. Without statistics the
+ * planner guesses row counts and, as tickets and mentions grow, picks plans that scan everything (a 6,000-ticket inbox
+ * took 18 s per page); without VACUUM, tables updated all the time (queue state, sessions) keep their dead rows and
+ * every scan slows down. So the server does it: ANALYZE a minute after start and then hourly, VACUUM (ANALYZE) once a
+ * night around 03:30 IST. Each takes about a second on a 100 MB database. Server process only (not tests or scripts).
+ */
+function scheduleMaintenance(exec: (sql: string) => Promise<void>) {
+  const g = globalThis as unknown as { synapseDbMaintenance?: boolean };
+  if (g.synapseDbMaintenance || process.env.NEXT_RUNTIME !== "nodejs" || process.env.PGLITE_MAINTENANCE === "off") return;
+  g.synapseDbMaintenance = true;
+  let busy = false;
+  const run = async (sql: string) => {
+    if (busy) return;
+    busy = true;
+    const started = Date.now();
+    try {
+      await exec(sql);
+      console.log(`[db] ${sql} took ${Date.now() - started} ms`);
+    } catch (error) {
+      console.error(`[db] ${sql} failed:`, error instanceof Error ? error.message : error);
+    } finally {
+      busy = false;
+    }
+  };
+  setTimeout(() => void run("ANALYZE"), 60_000).unref();
+  setInterval(() => void run("ANALYZE"), 60 * 60_000).unref();
+  let lastVacuumDay = "";
+  setInterval(() => {
+    const ist = new Date(Date.now() + 5.5 * 3_600_000);
+    const day = ist.toISOString().slice(0, 10);
+    if (ist.getUTCHours() === 3 && ist.getUTCMinutes() >= 30 && lastVacuumDay !== day) {
+      lastVacuumDay = day;
+      void run("VACUUM (ANALYZE)");
+    }
+  }, 10 * 60_000).unref();
 }
 
 /** Flush and close the embedded database when the server is stopped (Ctrl+C / SIGTERM). */

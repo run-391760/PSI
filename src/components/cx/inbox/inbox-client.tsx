@@ -5,7 +5,7 @@ import { publicLink } from "@/lib/cx/inbox/links";
 import { activeInboxFilters, clearInboxFilters } from "@/lib/cx/inbox/filter-query";
 import { cxLabel } from "@/components/shell/cx-labels";
 import { useUiPrefs } from "@/components/shell/ui-prefs";
-import { AlarmClock, ArrowUpRight, ChevronDown, Download, Expand, Filter, GitBranch, Inbox, ListOrdered, MessagesSquare, Paperclip, Plus, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
+import { AlarmClock, ArrowUpRight, ChevronDown, Download, Expand, Filter, GitBranch, Inbox, ListOrdered, Loader2, MessagesSquare, Paperclip, Plus, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils";
 import { Conversation } from "./conversation";
 import { BreakIcon, CounterCard, CounterRow, PresenceDot, ProfileIcon, StreamPanel, type MoreConfig, type ViewKind } from "./filter-panel";
 import { StreamCard } from "./stream-card";
-import { StreamProvider, type AgentState } from "./stream-ui";
+import { StreamProvider, useNavPending, useStreamHref, type AgentState } from "./stream-ui";
 import type { ScopeOptions } from "@/lib/cx/ops/scope-model";
 import { MEDIA_TYPES } from "@/lib/cx/ops/model";
 import { type CardItem, profilePatch, sameStatusList, selectedProfileKey, statusBuckets, ticketCard, ticketHref, TICKET_SORT_OPTIONS, toggleListValue } from "@/lib/cx/inbox/stream";
@@ -125,6 +125,10 @@ function InboxInner(props: InboxProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [refreshing, refresh] = useTransition();
+  // Last automatic refresh (see the polling effect) and how many tickets are ticked, read without re-subscribing.
+  const lastRefresh = useRef(Date.now());
+  const checkedRef = useRef(0);
+  useEffect(() => { checkedRef.current = checked.size; }, [checked]);
   const activeMore = MORE_KEYS.filter((k) => k === "from" ? search.get(k) && search.get(k) !== "all" : k === "to" ? search.get(k) : filters[k]);
   const [moreOpen, setMoreOpen] = useState(activeMore.length > 0);
   const cards = prefs.mode === "cards";
@@ -136,12 +140,15 @@ function InboxInner(props: InboxProps) {
     if (!("act" in patch)) p.delete("act");
     return `${pathname}?${p.toString()}`;
   };
-  const go = (patch: Record<string, string | null>) => router.push(href(patch), { scroll: false });
+  // Tracked navigation: the toolbar and filter panel show "Updating…" until the filtered page arrives.
+  const { nav } = useStreamHref();
+  const updating = useNavPending();
+  const go = (patch: Record<string, string | null>) => nav(href(patch));
   const clearFilters = () => {
     setMoreOpen(false);
     setChecked(new Set());
     const query = new URLSearchParams(clearInboxFilters(search.toString()));
-    router.push(query.size ? `${pathname}?${query}` : pathname, { scroll: false });
+    nav(query.size ? `${pathname}?${query}` : pathname);
   };
   const setView = (v: ViewKind) => setPrefs(v === "cards" ? { mode: "cards" } : { mode: "split", align: v });
   const toggleFilters = () => {
@@ -154,15 +161,36 @@ function InboxInner(props: InboxProps) {
   const hasSelection = !!selected;
   const liveQuery = search.toString();
   // Poll a small revision response; keep a slower refresh for time-based counts and ancillary data.
+  // With many agents on the same brand, every change would otherwise make every open tab re-render the whole page at
+  // the same moment (the embedded database answers one query at a time, so their clicks would wait behind those
+  // renders). So: a tab re-renders at most every MIN_GAP, after a random delay, and never while its agent is busy
+  // (a dialog or menu open, typing a reply, tickets ticked for a bulk action).
   useEffect(() => {
     if (refreshing) return;
     const controller = new AbortController();
     const pageUrl = window.location.href;
     const url = `/api/cx/inbox/refresh?brand=${encodeURIComponent(brand.id)}&listening=${includeListening ? "1" : "0"}`;
+    const MIN_GAP = 15_000;
     let timer: ReturnType<typeof setTimeout>;
+    let pending: ReturnType<typeof setTimeout> | undefined;
     let inFlight = false;
-    const canRefresh = () => document.visibilityState === "visible" && window.location.href === pageUrl
-      && !document.querySelector(".cx-inbox [data-classify-open]");
+    const busy = () => {
+      const el = document.activeElement as HTMLElement | null;
+      const typing = !!el && (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && (el as HTMLInputElement).type !== "checkbox") || el.isContentEditable);
+      const drafted = [...document.querySelectorAll<HTMLTextAreaElement>("main textarea")].some((t) => t.value.trim());
+      return typing || drafted || !!document.querySelector("dialog[open], [aria-modal='true'], [role='menu'], [role='listbox'], [data-classify-open]") || checkedRef.current > 0;
+    };
+    const canRefresh = () => document.visibilityState === "visible" && window.location.href === pageUrl && !busy();
+    const doRefresh = () => {
+      if (pending) return;
+      const wait = Math.max(0, lastRefresh.current + MIN_GAP - Date.now()) + Math.random() * 2_500;
+      pending = setTimeout(() => {
+        pending = undefined;
+        if (controller.signal.aborted || !canRefresh()) return;
+        lastRefresh.current = Date.now();
+        refresh(() => router.refresh());
+      }, wait);
+    };
     const check = async () => {
       if (inFlight || !canRefresh()) return;
       inFlight = true;
@@ -170,9 +198,7 @@ function InboxInner(props: InboxProps) {
         const response = await fetch(url, { cache: "no-store", signal: controller.signal });
         if (response.ok) {
           const data = await response.json() as { revision: string };
-          if (!controller.signal.aborted && canRefresh() && data.revision !== props.revision) {
-            refresh(() => router.refresh());
-          }
+          if (!controller.signal.aborted && canRefresh() && data.revision !== props.revision) doRefresh();
         }
       } catch {
         // Keep the current view if the network is temporarily unavailable.
@@ -184,11 +210,12 @@ function InboxInner(props: InboxProps) {
       timer = setTimeout(async () => {
         await check();
         if (!controller.signal.aborted) schedule();
-      }, 4_000);
+      }, 5_000 + Math.random() * 2_000);
     };
+    // Time-based counts (SLA timers, "x min ago") drift slowly: a full refresh every 2 minutes is enough.
     const fallback = setInterval(() => {
-      if (!inFlight && canRefresh()) refresh(() => router.refresh());
-    }, 40_000);
+      if (!inFlight && canRefresh()) doRefresh();
+    }, 120_000);
     if (!hasSelection) {
       schedule();
       document.addEventListener("visibilitychange", check);
@@ -196,6 +223,7 @@ function InboxInner(props: InboxProps) {
     return () => {
       controller.abort();
       clearTimeout(timer);
+      clearTimeout(pending);
       clearInterval(fallback);
       document.removeEventListener("visibilitychange", check);
     };
@@ -352,7 +380,7 @@ function InboxInner(props: InboxProps) {
       <button onClick={() => setSettingsOpen(true)} className="rounded-md border border-border-strong bg-surface p-2 text-text-2 hover:bg-surface-3" aria-label="Inbox settings" title="Inbox settings"><Settings2 className="h-4 w-4" /></button>
       {(hasFilters || filters.q || (!queue && filters.view && filters.view !== "open")) && (
         <div className="flex w-full flex-wrap items-center gap-1.5 text-[12px]">
-          <span className="text-text-3">{tickets.length}{tickets.length >= 300 ? "+" : ""} ticket{tickets.length === 1 ? "" : "s"}</span>
+          <span className="text-text-3">{tickets.length}{tickets.length >= 300 ? "+" : ""} ticket{tickets.length === 1 ? "" : "s"}{updating && <span role="status" className="ml-2 inline-flex items-center gap-1 text-link"><Loader2 className="h-3.5 w-3.5 animate-spin" />Updating…</span>}</span>
           {filters.post && <Link href={href({ post: null, t: null })} className="inline-flex items-center gap-1 rounded-full border border-link/40 bg-brand-soft px-2 py-0.5 text-link"><MessagesSquare className="h-3 w-3" />Same post<X className="h-3 w-3" /></Link>}
           <button className="inline-flex items-center gap-1 px-1 text-link hover:underline" onClick={clearFilters}><X className="h-3 w-3" />Clear all filters</button>
         </div>
@@ -395,7 +423,7 @@ function InboxInner(props: InboxProps) {
   const listToolbar = (
     <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[12px] text-text-3">
       {superAdmin && <Checkbox checked={tickets.length > 0 && checked.size === tickets.length} onChange={(e) => setChecked(e.target.checked ? new Set(tickets.map((t) => t.id)) : new Set())} aria-label="Select all" title="Select all (Super Admin)" />}
-      <span className="flex-1">{tickets.length} ticket{tickets.length === 1 ? "" : "s"}{tickets.length >= 300 ? " (first 300)" : ""}{listening?.length ? ` + ${listening.length} listening` : ""}</span>
+      <span className="flex-1">{tickets.length} ticket{tickets.length === 1 ? "" : "s"}{tickets.length >= 300 ? " (first 300)" : ""}{listening?.length ? ` + ${listening.length} listening` : ""}{updating && <span role="status" className="ml-2 inline-flex items-center gap-1 text-link"><Loader2 className="h-3.5 w-3.5 animate-spin" />Updating…</span>}</span>
       <Segmented value={prefs.layout} onChange={(v) => setPrefs({ layout: v })} options={[{ value: "ticket", label: "List" }, { value: "chat", label: "Chat" }]} />
       <button type="button" onClick={() => setView("cards")} className="inline-flex h-6 items-center rounded px-1.5 text-[12px] text-link hover:bg-surface-3" title="Ticket view (Konnect cards)">Cards</button>
       <Menu align="right" trigger={() => <span className="inline-flex h-6 items-center rounded px-1 hover:bg-surface-3" title="Export"><Download className="h-3.5 w-3.5" /></span>}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
-import { Calendar, Check, ChevronDown, Circle, Info, MessageCircle, PanelRightClose, Pause } from "lucide-react";
+import { Calendar, Check, ChevronDown, Circle, Info, Loader2, MessageCircle, Minus, PanelRightClose, Pause } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NetworkIcon } from "@/components/cx/network-icon";
@@ -12,7 +12,7 @@ import type { ScopeOptions } from "@/lib/cx/ops/scope-model";
 import { DATE_PRESETS, matchPreset, presetRange, rangeLabel, SORT_OPTIONS, streamDateRange, toggleListValue } from "@/lib/cx/inbox/stream";
 import { num } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { ACTIVE_ROW, useStreamHref } from "./stream-ui";
+import { ACTIVE_ROW, useNavPending, useStreamHref } from "./stream-ui";
 
 /** "Ticket view" = card stream; "split" / "left" = conversational view, left-right aligned or left aligned. */
 export type ViewKind = "cards" | "split" | "left";
@@ -33,7 +33,8 @@ export function StreamPanel({ scopeOptions, mediaCounts, sortOptions = SORT_OPTI
   scopeOptions: ScopeOptions; mediaCounts: { id: string; n: number }[]; sortOptions?: [string, string][]; defaultSort?: string; more: MoreConfig;
   view?: ViewKind; onView?: (v: ViewKind) => void; counters: ReactNode; onClose?: () => void; className?: string; children?: ReactNode; modal?: boolean; allTimeDefault?: boolean;
 }) {
-  const { href, go, search } = useStreamHref();
+  const { href, go, nav, search } = useStreamHref();
+  const updating = useNavPending();
   const from = search.get("from") ?? undefined;
   const to = search.get("to") ?? undefined;
   const media = parseMediaParam(search.get("media"));
@@ -42,7 +43,9 @@ export function StreamPanel({ scopeOptions, mediaCounts, sortOptions = SORT_OPTI
   return (
     <aside data-focus-hide={modal ? undefined : true} className={cn("cx-filter-panel flex w-full min-h-0 min-w-0 flex-col bg-surface", className)} aria-label="Filter">
       <div className="flex items-center justify-between gap-2 px-1 pt-1 pb-3">
-        <span className="text-[12px] font-bold tracking-[0.14em] text-text uppercase">Refine your view</span>
+        <span className="flex items-center gap-2 text-[12px] font-bold tracking-[0.14em] text-text uppercase">Refine your view
+          {updating && <span role="status" className="inline-flex items-center gap-1 text-[11px] font-medium tracking-normal text-link normal-case"><Loader2 className="h-3.5 w-3.5 animate-spin" />Updating…</span>}
+        </span>
         <span className="flex items-center gap-1">
           {onView && <ChangeView value={view ?? "cards"} onChange={onView} />}
           {onClose && <button type="button" onClick={onClose} className="rounded p-1 text-text-3 hover:bg-surface-3 hover:text-text" aria-label="Hide filter panel" title="Hide filter panel"><PanelRightClose className="h-4 w-4" /></button>}
@@ -52,7 +55,8 @@ export function StreamPanel({ scopeOptions, mediaCounts, sortOptions = SORT_OPTI
         <ScopePicker options={scopeOptions} className="w-full" />
         {search.get("brand") && <Link href={`/cx/settings/clusters?brand=${search.get("brand")}`} className="-mt-1 block px-1 text-right text-[11.5px] text-link hover:underline">Manage clusters →</Link>}
         <DateRange from={allTimeDefault && !from && !to ? "all" : from} to={to} onChange={(from, to) => go({ from, to, t: null })} />
-        <MediaSelect selected={media} counts={mediaCounts} href={(id) => href({ media: id === null ? null : toggleListValue(media, id), t: null })} />
+        <MediaSelect selected={media} counts={mediaCounts} pick={(id) => nav(href({ media: id === null ? null : toggleListValue(media, id), t: null }))}
+          pickAll={(ids) => nav(href({ media: ids.length ? ids.join(",") : null, t: null }))} />
         <Select value={search.get("sort") ?? defaultSort} onChange={(e) => go({ sort: e.target.value === defaultSort ? null : e.target.value, t: null })} className="h-9 bg-surface text-[13px]" aria-label="Sort">
           {sortOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </Select>
@@ -153,25 +157,37 @@ function DateRange({ from, to, onChange }: { from?: string; to?: string; onChang
 
 // ---------------------------------------------------------------- media types
 
-function MediaSelect({ selected, counts, href }: { selected: string[]; counts: { id: string; n: number }[]; href: (id: string | null) => string }) {
+function MediaSelect({ selected, counts, pick, pickAll }: { selected: string[]; counts: { id: string; n: number }[]; pick: (id: string | null) => void; pickAll: (ids: string[]) => void }) {
   const n = (id: string) => counts.find((x) => x.id === id)?.n ?? 0;
   const list = MEDIA_TYPES.filter((m) => m.konnect || n(m.id) > 0 || selected.includes(m.id));
+  // "Select all": ticks every listed type (then untick the ones you don't want); when all are ticked it clears.
+  const allOn = list.length > 0 && list.every((m) => selected.includes(m.id));
+  const someOn = !allOn && selected.length > 0;
+  const total = list.reduce((sum, m) => sum + n(m.id), 0);
   return (
-    <MenuButton full label={<><span className={cn("min-w-0 flex-1 truncate", !selected.length && "text-text")}>{selected.length ? selected.map(mediaLabel).join(", ") : "All media types"}</span><ChevronDown className="h-4 w-4 shrink-0 text-text-3" /></>}
+    <MenuButton full label={<><span className={cn("min-w-0 flex-1 truncate", !selected.length && "text-text")}>{!selected.length ? "All media types" : selected.length > 3 ? `${selected.length} media types` : selected.map(mediaLabel).join(", ")}</span><ChevronDown className="h-4 w-4 shrink-0 text-text-3" /></>}
       buttonClass={cn("flex h-9 w-full items-center gap-2 rounded-md border bg-surface px-3 text-left text-[13px]", selected.length ? "border-link text-link" : "border-border-strong")}>
       {() => (
         <div className="scroll-thin max-h-80 overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-pop" role="menu" aria-label="Media types">
+          <button type="button" onClick={() => pickAll(allOn ? [] : list.map((m) => m.id))} role="menuitemcheckbox" aria-checked={allOn ? true : someOn ? "mixed" : false}
+            className="mb-1 flex w-full items-center gap-2 rounded border-b border-border px-2 py-1.5 text-left text-[13px] font-semibold hover:bg-surface-3">
+            <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded border", allOn || someOn ? "border-brand bg-brand text-white" : "border-border-strong")}>
+              {allOn ? <Check className="h-3 w-3" /> : someOn ? <Minus className="h-3 w-3" /> : null}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-text">Select all</span>
+            <span className="text-[12px] font-normal text-text-3 tabular-nums">{num(total)}</span>
+          </button>
           {list.map((m) => {
             const on = selected.includes(m.id);
             return (
-              <Link key={m.id} href={href(m.id)} scroll={false} role="menuitemcheckbox" aria-checked={on} className="flex items-center gap-2 rounded px-2 py-1.5 text-[13px] hover:bg-surface-3">
+              <button type="button" key={m.id} onClick={() => pick(m.id)} role="menuitemcheckbox" aria-checked={on} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[13px] hover:bg-surface-3">
                 <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded border", on ? "border-brand bg-brand text-white" : "border-border-strong")}>{on && <Check className="h-3 w-3" />}</span>
                 <span className={cn("min-w-0 flex-1 truncate", n(m.id) ? "text-text" : "text-text-3")}>{m.label}</span>
                 <span className="text-[12px] text-text-3 tabular-nums">{num(n(m.id))}</span>
-              </Link>
+              </button>
             );
           })}
-          {selected.length > 0 && <Link href={href(null)} scroll={false} className="mt-1 block border-t border-border px-2 pt-1.5 pb-1 text-[12px] font-semibold text-link uppercase hover:underline">Clear</Link>}
+          {selected.length > 0 && <button type="button" onClick={() => pick(null)} className="mt-1 block w-full border-t border-border px-2 pt-1.5 pb-1 text-left text-[12px] font-semibold text-link uppercase hover:underline">Clear</button>}
         </div>
       )}
     </MenuButton>
