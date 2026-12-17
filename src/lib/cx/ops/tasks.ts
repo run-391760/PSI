@@ -16,6 +16,8 @@ export type Task = {
   due_at: string | null; remind_minutes: number; reminded_at: string | null; assignee_id: string | null; assignee_name: string | null;
   classification_id: string | null; classification_path: string; ticket_id: string | null; ticket_number: number | null; ticket_subject: string | null;
   contact_id: string | null; contact_name: string | null; created_by: string | null; created_by_name: string; completed_at: string | null; created_at: string; updated_at: string;
+  /** "handoff" = the linked ticket was assigned to the assignee by created_by, with handoff_note. */
+  source: string; handoff_note: string;
 };
 export type TaskInput = {
   title: string; description?: string; status?: TaskStatus; priority?: TaskPriority; dueAt?: string | null; remindMinutes?: number;
@@ -34,7 +36,7 @@ export const TASK_VIEWS: { id: TaskView; label: string }[] = [
 const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
 const SELECT = `SELECT k.id,k.number,k.title,k.description,k.status,k.priority,k.due_at,k.remind_minutes,k.reminded_at,k.assignee_id,COALESCE(NULLIF(u.name,''),u.email) AS assignee_name,
   k.classification_id,k.classification_path,k.ticket_id,t.number AS ticket_number,t.subject AS ticket_subject,k.contact_id,c.name AS contact_name,
-  k.created_by,k.created_by_name,k.completed_at,k.created_at,k.updated_at
+  k.created_by,k.created_by_name,k.completed_at,k.created_at,k.updated_at,k.source,k.handoff_note
   FROM cx_ops_tasks k LEFT JOIN users u ON u.id=k.assignee_id LEFT JOIN cx_tickets t ON t.id=k.ticket_id LEFT JOIN cx_contacts c ON c.id=k.contact_id`;
 const norm = (r: Task): Task => ({ ...r, due_at: iso(r.due_at), reminded_at: iso(r.reminded_at), completed_at: iso(r.completed_at), created_at: iso(r.created_at)!, updated_at: iso(r.updated_at)! });
 
@@ -49,12 +51,13 @@ function viewSql(view: TaskView, user: string) {
   }
 }
 
-export async function listTasks(projectId: string, userId: string, f: { view?: TaskView; q?: string; status?: string; priority?: string; assignee?: string; ticketId?: string } = {}) {
+export async function listTasks(projectId: string, userId: string, f: { view?: TaskView; q?: string; status?: string; priority?: string; assignee?: string; ticketId?: string; source?: "handoff" | "other" } = {}) {
   const params: unknown[] = [projectId, userId];
   const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
   const where = ["k.project_id=$1", "$2::text IS NOT NULL"];
   if (!f.ticketId) where.push(viewSql(f.view ?? "mine", "$2"));
   if (f.ticketId) where.push(`k.ticket_id=${p(f.ticketId)}`);
+  if (f.source) where.push(f.source === "handoff" ? "k.source='handoff'" : "k.source<>'handoff'");
   if (f.status) where.push(`k.status=${p(f.status)}`);
   if (f.priority) where.push(`k.priority=${p(f.priority)}`);
   if (f.assignee) where.push(f.assignee === "none" ? "k.assignee_id IS NULL" : `k.assignee_id=${p(f.assignee)}`);
@@ -116,7 +119,7 @@ async function resolveRefs(projectId: string, input: TaskInput) {
   return { agents, classificationPathText, ticket };
 }
 
-export async function createTask(projectId: string, user: { id: string; name: string }, input: TaskInput) {
+export async function createTask(projectId: string, user: { id: string; name: string }, input: TaskInput, opts: { source?: string; silent?: boolean; note?: string } = {}) {
   const err = taskInputError(input);
   if (err) throw new AppError(err);
   const { classificationPathText, ticket } = await resolveRefs(projectId, input);
@@ -125,18 +128,114 @@ export async function createTask(projectId: string, user: { id: string; name: st
     const [{ n }] = await q<{ n: number }>("SELECT COALESCE(MAX(number),0)+1 AS n FROM cx_ops_tasks WHERE project_id=$1", [projectId]);
     const id = randomUUID();
     await q(
-      `INSERT INTO cx_ops_tasks(id,project_id,number,title,description,status,priority,due_at,remind_minutes,assignee_id,classification_id,classification_path,ticket_id,contact_id,created_by,created_by_name,completed_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      `INSERT INTO cx_ops_tasks(id,project_id,number,title,description,status,priority,due_at,remind_minutes,assignee_id,classification_id,classification_path,ticket_id,contact_id,created_by,created_by_name,completed_at,source,handoff_note)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
       [id, projectId, n, input.title.trim().slice(0, 200), (input.description ?? "").slice(0, 10_000), status, input.priority ?? "normal", input.dueAt ? new Date(input.dueAt).toISOString() : null,
-        Math.round(input.remindMinutes ?? 0), input.assigneeId || null, input.classificationId || null, classificationPathText, ticket?.id ?? null, ticket?.contact_id ?? null, user.id, user.name, TASK_DONE.has(status) ? new Date().toISOString() : null],
+        Math.round(input.remindMinutes ?? 0), input.assigneeId || null, input.classificationId || null, classificationPathText, ticket?.id ?? null, ticket?.contact_id ?? null, user.id, user.name, TASK_DONE.has(status) ? new Date().toISOString() : null, opts.source ?? "", (opts.note ?? "").slice(0, 5000)],
     );
     await taskEvent(q, id, user.name, "create", "created the task");
     if (ticket) await logEvent(q, ticket.id, user.name, "task", `created task T-${n}: ${input.title.trim().slice(0, 120)}`);
     return { id, number: n };
   });
-  if (input.assigneeId && input.assigneeId !== user.id)
+  if (input.assigneeId && input.assigneeId !== user.id && !opts.silent)
     await notifyUser(input.assigneeId, "taskAssigned", { projectId, title: `${user.name} assigned you task T-${r.number}: ${input.title.trim()}`, body: input.dueAt ? `Due ${new Date(input.dueAt).toUTCString()}` : undefined, link: taskLink(projectId, r.id) });
   return r;
+}
+
+// ---------------------------------------------------------------- hand-off tasks
+
+/**
+ * Someone assigned tickets to another person (an agent handing a ticket to a colleague, an Admin or the Super
+ * Admin, or a supervisor assigning): each new owner gets a task "Respond to ticket #N" in My Tasks, linked to
+ * the ticket, due at its next SLA time, with the note. The ticket notification already reached them, so the
+ * task is created silently. Queue and automation assignments don't create tasks. Never throws.
+ */
+export async function createHandOffTasks(projectId: string, ticketIds: string[], actor: { id: string; name: string }, assigneeId: string | null, note = "", lead?: string) {
+  try {
+    await settleHandOffTasks(projectId, ticketIds);
+    if (!assigneeId || assigneeId === actor.id || !ticketIds.length) return 0;
+    const rows = await query<{ id: string; number: number; subject: string; priority: string; first_response_at: string | null; first_response_due: string | null; resolution_due: string | null }>(
+      `SELECT t.id,t.number,t.subject,t.priority,t.first_response_at,t.first_response_due,t.resolution_due FROM cx_tickets t
+        WHERE t.project_id=$1 AND t.id = ANY($2) AND t.assignee_id=$3 AND t.status NOT IN ('solved','closed')
+          AND NOT EXISTS (SELECT 1 FROM cx_ops_tasks k WHERE k.ticket_id=t.id AND k.assignee_id=$3 AND k.source='handoff' AND k.status NOT IN ('done','cancelled'))`,
+      [projectId, ticketIds, assigneeId],
+    );
+    const text = note.trim();
+    for (const r of rows) {
+      const due = r.first_response_at ? r.resolution_due : r.first_response_due ?? r.resolution_due;
+      await createTask(projectId, actor, {
+        title: `Respond to ticket #${r.number}: ${r.subject || "(no subject)"}`.slice(0, 200),
+        description: `${lead ?? `${actor.name} assigned you this ticket.`}${text ? `\n\n${text}` : ""}\n\nReply to the customer from the ticket card, or use “Respond to ${actor.name}” to send your answer back. The task completes when you reply or the ticket is resolved.`,
+        priority: (TASK_PRIORITY_OF[r.priority] ?? "normal"), dueAt: due ? iso(due) : null, assigneeId, ticketId: r.id,
+      }, { source: "handoff", silent: true, note: text });
+    }
+    return rows.length;
+  } catch (e) {
+    console.error("[cx] hand-off tasks", e);
+    return 0;
+  }
+}
+const TASK_PRIORITY_OF: Record<string, TaskPriority> = { low: "low", normal: "normal", high: "high", urgent: "urgent" };
+
+/**
+ * Settle open hand-off tasks of tickets: done once the assignee replied to the customer after the task was
+ * created, or the ticket is resolved/closed; cancelled when the ticket now belongs to someone else. `null` = every open
+ * hand-off task of the brand (the Tasks page does this, so replies sent by quick actions or the API count too). Never throws.
+ */
+export async function settleHandOffTasks(projectId: string, ticketIds: string[] | null) {
+  if (ticketIds && !ticketIds.length) return 0;
+  try {
+    const rows = await query<{ id: string; status: string; ticket_id: string; number: number; title: string }>(
+      `UPDATE cx_ops_tasks k SET status = CASE WHEN t.assignee_id IS DISTINCT FROM k.assignee_id AND t.status NOT IN ('solved','closed')
+              AND NOT EXISTS (SELECT 1 FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction='out' AND m.author_user_id=k.assignee_id AND m.created_at >= k.created_at)
+            THEN 'cancelled' ELSE 'done' END,
+            completed_at=now(), updated_at=now()
+         FROM cx_tickets t
+        WHERE k.ticket_id=t.id AND k.project_id=$1 AND ($2::text[] IS NULL OR k.ticket_id = ANY($2)) AND k.source='handoff' AND k.status NOT IN ('done','cancelled')
+          AND (t.status IN ('solved','closed') OR t.assignee_id IS DISTINCT FROM k.assignee_id
+               OR EXISTS (SELECT 1 FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction='out' AND m.author_user_id=k.assignee_id AND m.created_at >= k.created_at))
+        RETURNING k.id,k.status,k.ticket_id,k.number,k.title`,
+      [projectId, ticketIds],
+    );
+    if (rows.length)
+      await transaction(async (q) => {
+        for (const r of rows) await taskEvent(q, r.id, "Nerve Signal", "update", r.status === "done" ? "completed: the ticket was answered or resolved" : "cancelled: the ticket was assigned to someone else");
+      });
+    return rows.length;
+  } catch (e) {
+    console.error("[cx] hand-off tasks", e);
+    return 0;
+  }
+}
+
+/**
+ * The person a ticket was handed to answers the one who handed it over, instead of the customer: the answer is
+ * kept as an internal note, their task completes, and the ticket goes back to that person with the answer in a
+ * new task in their My Tasks, so they decide how to reply to the customer.
+ */
+export async function respondToAssigner(projectId: string, user: { id: string; name: string }, taskId: string, text: string) {
+  const body = text.trim();
+  if (!body) throw new AppError("Write your response first.");
+  if (body.length > 5000) throw new AppError("The response is too long.");
+  const cur = await getTask(projectId, taskId);
+  if (!cur) throw new AppError("Task not found.", 404);
+  const t = cur.task;
+  if (t.source !== "handoff" || !t.ticket_id) throw new AppError("This task isn't an assigned ticket.");
+  if (t.assignee_id !== user.id) throw new AppError("Only the person the ticket was assigned to can respond.", 403);
+  if (TASK_DONE.has(t.status)) throw new AppError("This task is already completed.");
+  const to = t.created_by;
+  if (!to || to === user.id) throw new AppError("There's nobody to respond to on this ticket.");
+  const { insertMessage, updateTickets } = await import("@/lib/cx/inbox/store");
+  await transaction(async (q) => {
+    await q("UPDATE cx_ops_tasks SET status='done', completed_at=now(), updated_at=now() WHERE id=$1 AND project_id=$2", [taskId, projectId]);
+    await taskEvent(q, taskId, user.name, "update", `responded to ${t.created_by_name}`);
+    await insertMessage(q, t.ticket_id!, { direction: "note", authorName: user.name, authorUserId: user.id, body: `Response to ${t.created_by_name}: ${body}` });
+    await logEvent(q, t.ticket_id!, user.name, "handoff", `responded to ${t.created_by_name} and handed the ticket back`);
+  });
+  await updateTickets(projectId, [t.ticket_id], { assignee_id: to }, user.name);
+  await createHandOffTasks(projectId, [t.ticket_id], user, to, body, `${user.name} responded to your question on this ticket and handed it back to you.`);
+  const { notify } = await import("@/lib/jobs/queue");
+  await notify({ ownerId: to, projectId, tool: "CX Tasks", severity: "info", title: `${user.name} responded on #${t.ticket_number}`.slice(0, 200), body: body.slice(0, 300), link: `/cx/tasks?brand=${projectId}&view=mine` }).catch(() => {});
 }
 
 export async function updateTask(projectId: string, user: { id: string; name: string }, id: string, patch: Partial<TaskInput>) {

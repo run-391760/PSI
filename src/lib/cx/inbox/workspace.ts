@@ -299,6 +299,8 @@ export async function assignWithNote(projectId: string, ticketId: string, user: 
   if (input.note.trim() || files.length)
     await transaction((q) => insertMessage(q, ticketId, { direction: "note", authorName: user.name, authorUserId: user.id, body: `Assigned to ${who}${input.note.trim() ? `: ${input.note.trim()}` : ""}`, attachments: files.map(asAttachment) }));
   await claimFiles(projectId, ticketId, input.attachmentIds);
+  const { createHandOffTasks } = await import("@/lib/cx/ops/tasks");
+  await createHandOffTasks(projectId, [ticketId], user, input.assigneeId, input.note);
   if (input.assigneeId && input.assigneeId !== user.id)
     await notifyUser({ ownerId: input.assigneeId, projectId, title: `${user.name} assigned you #${t.number}`, body: `${t.subject}${input.note.trim() ? `\n${input.note.trim()}` : ""}`.slice(0, 300), link: ticketLink(projectId, ticketId), pref: "ticketAssigned" });
 }

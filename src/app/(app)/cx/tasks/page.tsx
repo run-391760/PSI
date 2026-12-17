@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import { BrandSwitcher } from "@/components/cx/brand-switcher";
 import { NoBrand } from "@/components/cx/inbox/ui";
+import { AssignedTickets } from "@/components/cx/ops/assigned-tickets";
 import { TasksClient } from "@/components/cx/ops/tasks-client";
+import { streamPageData } from "@/lib/cx/inbox/page-data";
+import { ticketCard } from "@/lib/cx/inbox/stream";
+import { ticketCardRows } from "@/lib/cx/inbox/streams";
 import { Page, PageHeader } from "@/components/shell/page";
 import { Metric, MetricStrip } from "@/components/ui/metric";
 import { TabsNav } from "@/components/ui/tabs";
@@ -9,7 +13,7 @@ import { requirePageUser } from "@/lib/auth";
 import { getClassificationTree } from "@/lib/cx/admin/fields";
 import { cxContext } from "@/lib/cx/context";
 import { listAgents } from "@/lib/cx/inbox/store";
-import { fireDueTasks, getTask, listTasks, taskCounts, TASK_VIEWS, type TaskView } from "@/lib/cx/ops/tasks";
+import { fireDueTasks, getTask, listTasks, settleHandOffTasks, taskCounts, TASK_VIEWS, type TaskView } from "@/lib/cx/ops/tasks";
 import { num } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Tasks" };
@@ -23,14 +27,28 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
   const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const view = (TASK_VIEWS.some((v) => v.id === s("view")) ? s("view") : "mine") as TaskView;
   await fireDueTasks(brand.id).catch(() => 0);
+  await settleHandOffTasks(brand.id, null);
   const filters = { view, q: s("q"), status: s("status"), priority: s("priority"), assignee: s("assignee") };
-  const [tasks, counts, agents, tree, open] = await Promise.all([
-    listTasks(brand.id, user.id, filters),
+  // Tickets handed to someone show as ticket cards (open ones); the table lists the other tasks (and, under
+  // Completed, everything).
+  const cardsToo = view !== "done";
+  const [tasks, handed, counts, agents, tree, open] = await Promise.all([
+    listTasks(brand.id, user.id, { ...filters, source: cardsToo ? "other" : undefined }),
+    cardsToo ? listTasks(brand.id, user.id, { ...filters, source: "handoff" }) : Promise.resolve([]),
     taskCounts(brand.id, user.id),
     listAgents(brand.id),
     getClassificationTree(brand.id).catch(() => []),
     s("task") ? getTask(brand.id, s("task")!) : Promise.resolve(null),
   ]);
+  const openHanded = handed.filter((k) => k.ticket_id && !["done", "cancelled"].includes(k.status));
+  const [stream, rows] = openHanded.length
+    ? await Promise.all([streamPageData(brand, user), ticketCardRows(brand.id, user.id, openHanded.map((k) => k.ticket_id!))])
+    : [null, new Map()];
+  const cards = openHanded.flatMap((k) => {
+    const row = rows.get(k.ticket_id!);
+    if (!row) return [];
+    return [{ ...ticketCard(row), key: `k:${k.id}`, assigned: { taskId: k.id, fromId: k.created_by, fromName: k.created_by_name || "a teammate", toId: k.assignee_id, toName: k.assignee_name, note: k.handoff_note || null } }];
+  });
   const base = `/cx/tasks?brand=${brand.id}`;
   return (
     <Page>
@@ -49,6 +67,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
         <Metric label="Completed" value={num(counts.done)} size="sm" href={`${base}&view=done`} />
       </MetricStrip>
       <TabsNav param="view" className="mb-3" items={TASK_VIEWS.map((v) => ({ href: `${base}&view=${v.id}`, label: v.label, count: counts[v.id], match: v.id }))} />
+      {stream && <AssignedTickets ctx={stream.ctx} cards={cards} title={view === "mine" ? "Tickets assigned to you" : "Assigned tickets"} />}
       <TasksClient
         brand={brand.id}
         me={{ id: user.id, name: user.name || user.email }}
@@ -59,6 +78,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
         agents={agents.map((a) => ({ id: a.id, name: a.name }))}
         tree={tree}
         open={open}
+        withCards={cards.length > 0}
       />
     </Page>
   );

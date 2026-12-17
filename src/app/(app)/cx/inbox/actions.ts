@@ -9,6 +9,7 @@ import { AppError } from "@/lib/domain";
 import { useCanned } from "@/lib/cx/inbox/automation";
 import { postReply, sendSurveysOnSolve, type Delivery, type ReplyInput } from "@/lib/cx/inbox/dispatch";
 import { brandUser } from "@/lib/cx/inbox/guard";
+import { createHandOffTasks, settleHandOffTasks } from "@/lib/cx/ops/tasks";
 import type { InboxPrefs, InboxSettings } from "@/lib/cx/inbox/model";
 import { saveInboxSettings, savePrefs } from "@/lib/cx/inbox/settings";
 import { createTicket, getTicket, mergeTickets, updateTickets, type TicketPatch } from "@/lib/cx/inbox/store";
@@ -32,6 +33,7 @@ export async function updateTicketsAction(brand: string, ids: string[], patch: T
     if (new Set(ids).size > 1 && (patch.status === "closed" || patch.status === "ignored") && role !== "owner")
       throw new AppError("Only the Super Admin can close or ignore several tickets at once. Close them one at a time, or ask the Super Admin.", 403);
     const n = await updateTickets(brand, ids.slice(0, 500), patch, user.name);
+    if ("assignee_id" in patch) await createHandOffTasks(brand, ids.slice(0, 500), user, patch.assignee_id ?? null);
     if (patch.status === "solved") await sendSurveysOnSolve(brand, ids.slice(0, 500), user.name);
     return n;
   });
@@ -40,6 +42,7 @@ export async function updateTicketsAction(brand: string, ids: string[], patch: T
 export async function replyAction(brand: string, ticketId: string, input: ReplyInput): Promise<ActionResult<Delivery>> {
   return run(brand, async (user) => {
     const r = await postReply(brand, ticketId, user, input);
+    if (!input.note) await settleHandOffTasks(brand, [ticketId]);
     if (input.status === "solved" && !input.note) await sendSurveysOnSolve(brand, [ticketId], user.name);
     return r;
   });

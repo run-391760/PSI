@@ -30,9 +30,11 @@ export function DueBadge({ t }: { t: Pick<Task, "status" | "due_at"> }) {
   return <span suppressHydrationWarning><Badge tone={DUE_TONE[s]} title={dateTimeLabel(t.due_at)}>{s === "overdue" ? `Overdue · ${timeAgo(t.due_at)}` : dateTimeLabel(t.due_at)}</Badge></span>;
 }
 
-export function TasksClient({ brand, me, role, view, filters, tasks, agents, tree, open }: {
+export function TasksClient({ brand, me, role, view, filters, tasks, agents, tree, open, withCards = false }: {
   brand: string; me: { id: string; name: string }; role: string; view: TaskView; filters: { q: string; status: string; priority: string; assignee: string };
   tasks: Task[]; agents: AgentOpt[]; tree: TreeNode[]; open: Detail | null;
+  /** Assigned tickets are shown as cards above: the empty state then speaks of the other tasks. */
+  withCards?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -55,7 +57,7 @@ export function TasksClient({ brand, me, role, view, filters, tasks, agents, tre
       key: "title", header: "Task", sortValue: (t) => t.title, csv: (t) => `T-${t.number} ${t.title}`,
       render: (t) => (
         <div className="min-w-0 max-w-[420px]">
-          <button type="button" onClick={() => go({ task: t.id })} className={cn("block truncate text-left font-medium hover:underline", ["done", "cancelled"].includes(t.status) ? "text-text-3 line-through" : "text-link")}><span className="text-text-3">T-{t.number}</span> {t.title}</button>
+          <button type="button" onClick={() => go({ task: t.id })} title={t.title} className={cn("block w-full truncate text-left font-medium hover:underline", ["done", "cancelled"].includes(t.status) ? "text-text-3 line-through" : "text-link")}><span className="text-text-3">T-{t.number}</span> {t.title}</button>
           <div className="truncate text-[11.5px] text-text-3">
             {t.ticket_id ? <Link href={`/cx/inbox?brand=${brand}&view=all&t=${t.ticket_id}`} className="hover:underline">Ticket #{t.ticket_number} {t.ticket_subject}</Link> : "Standalone"}
             {t.classification_path && <> · {t.classification_path}</>}
@@ -90,7 +92,7 @@ export function TasksClient({ brand, me, role, view, filters, tasks, agents, tre
       {error && <Callout tone="critical">{error}</Callout>}
       <Card>
         {tasks.length === 0 ? (
-          <EmptyState icon={<ClipboardList className="h-5 w-5" />} title={view === "mine" ? "No open tasks assigned to you" : "No tasks here"} description="Create a task here or from any ticket (ticket menu → Create task, or the card's “Create task” action)." action={!readOnly && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="h-3.5 w-3.5" />New task</Button>} />
+          <EmptyState icon={<ClipboardList className="h-5 w-5" />} title={withCards ? "No other tasks" : view === "mine" ? "No open tasks assigned to you" : "No tasks here"} description="Create a task here or from any ticket (ticket menu → Create task, or the card's “Create task” action)." action={!readOnly && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="h-3.5 w-3.5" />New task</Button>} />
         ) : (
           <DataTable rows={tasks} columns={columns} rowKey={(t) => t.id} exportName={`tasks-${view}`} pageSize={50} dense />
         )}

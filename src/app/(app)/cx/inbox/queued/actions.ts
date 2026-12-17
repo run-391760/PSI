@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/cx/admin/roles";
 import { runQueue } from "@/lib/cx/admin/queue";
 import { updateTickets } from "@/lib/cx/inbox/store";
 import { runOps } from "@/lib/cx/ops/run";
+import { createHandOffTasks } from "@/lib/cx/ops/tasks";
 import { markQueueAssigned, queueAllUnassigned, removeFromQueue } from "@/lib/cx/ops/queued";
 
 const PATHS = ["/cx/inbox/queued", "/cx/inbox"];
@@ -23,6 +24,7 @@ export const assignQueuedAction = async (brand: string, ids: string[], agentId: 
     await requirePermission(brand, u.id, "manage_queue", "assign queued tickets");
     const n = await updateTickets(brand, ids.slice(0, 200), { assignee_id: agentId }, u.name);
     await markQueueAssigned(ids.slice(0, 200), agentId);
+    await createHandOffTasks(brand, ids.slice(0, 200), u, agentId);
     return n;
   }, { paths: PATHS });
 

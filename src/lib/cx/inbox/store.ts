@@ -725,13 +725,16 @@ export async function updateTickets(projectId: string, ids: string[], patch: Tic
     const agents = await listAgents(projectId);
     if (!agents.some((a) => a.id === patch.assignee_id)) throw new AppError("That agent is not on this brand.");
   }
+  const n = await updateTicketsInner(projectId, ids, patch, actor);
   if ("assignee_id" in patch) {
-    const n = await updateTicketsInner(projectId, ids, patch, actor);
     const { handOff } = await import("@/lib/cx/admin/queue");
     await handOff(projectId, ids, patch.assignee_id ?? null).catch((e) => console.error("[cx] queue hand-off", e));
-    return n;
   }
-  return updateTicketsInner(projectId, ids, patch, actor);
+  if ("assignee_id" in patch || patch.status) {
+    const { settleHandOffTasks } = await import("@/lib/cx/ops/tasks");
+    await settleHandOffTasks(projectId, ids);
+  }
+  return n;
 }
 
 async function updateTicketsInner(projectId: string, ids: string[], patch: TicketPatch, actor: string) {

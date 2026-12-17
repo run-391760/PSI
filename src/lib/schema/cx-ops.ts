@@ -51,6 +51,10 @@ export const cxOpsSchema = [
     ["completed_at", "timestamptz"],
     ["created_at", "timestamptz NOT NULL DEFAULT now()"],
     ["updated_at", "timestamptz NOT NULL DEFAULT now()"],
+    // "handoff": created when someone assigned the linked ticket to the assignee; settles itself with the ticket.
+    ["source", "text NOT NULL DEFAULT ''"],
+    // The note written when the ticket was handed over (or the answer sent back), shown on the ticket card.
+    ["handoff_note", "text NOT NULL DEFAULT ''"],
   ], [
     "CREATE INDEX IF NOT EXISTS cx_ops_tasks_project ON cx_ops_tasks(project_id, status, due_at);",
     "CREATE INDEX IF NOT EXISTS cx_ops_tasks_ticket ON cx_ops_tasks(ticket_id);",

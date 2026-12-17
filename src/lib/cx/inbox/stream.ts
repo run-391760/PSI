@@ -197,6 +197,8 @@ export type CardItem = {
   tagged?: { name: string; urn: string }[];
   /** AI emotion and tone of the conversation (null until AI has read it). */
   emotion?: string | null; sarcasm?: boolean; humor?: boolean;
+  /** Tasks page: the ticket was handed to toId by fromId, with a note; toId can respond to fromId. */
+  assigned?: { taskId: string; fromId: string | null; fromName: string; toId: string | null; toName: string | null; note: string | null } | null;
 };
 
 type Att = { url?: string | null; type?: string | null; name?: string | null };

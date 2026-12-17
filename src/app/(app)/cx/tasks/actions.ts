@@ -2,7 +2,7 @@
 
 import { AppError } from "@/lib/domain";
 import { runOps } from "@/lib/cx/ops/run";
-import { addTaskComment, createTask, deleteTask, getTask, updateTask, type TaskInput } from "@/lib/cx/ops/tasks";
+import { addTaskComment, createTask, deleteTask, getTask, respondToAssigner, updateTask, type TaskInput } from "@/lib/cx/ops/tasks";
 
 const PATHS = ["/cx/tasks", "/cx/inbox"];
 
@@ -18,3 +18,7 @@ export const deleteTaskAction = async (brand: string, id: string) =>
     return null;
   }, { paths: PATHS });
 export const taskDetailAction = async (brand: string, id: string) => runOps(brand, async () => getTask(brand, id), { write: false });
+
+/** Answer the person who handed you the ticket (internal note; the ticket and a task go back to them). */
+export const respondToAssignerAction = async (brand: string, taskId: string, text: string) =>
+  runOps(brand, async (u) => { await respondToAssigner(brand, u, taskId, text); return null; }, { paths: PATHS });

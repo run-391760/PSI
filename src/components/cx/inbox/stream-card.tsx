@@ -12,6 +12,7 @@ import { replyAction, translateTextAction, updateTicketsAction } from "@/app/(ap
 import { groundedReplyAction } from "@/app/(app)/cx/ask/actions";
 import { AskAi } from "./composer";
 import { removeFromQueueAction } from "@/app/(app)/cx/inbox/queued/actions";
+import { respondToAssignerAction } from "@/app/(app)/cx/tasks/actions";
 import { likeAction } from "@/app/(app)/cx/listening/actions";
 import { createTicketFromMentionAction, mentionSentimentAction, mentionStatusAction, ticketThreadAction, type ThreadMessage } from "@/app/(app)/cx/ticket/actions";
 import { EmotionChips } from "@/components/cx/emotion-chips";
@@ -44,7 +45,7 @@ const DONE = new Set(["solved", "closed", "ignored"]);
  * `align` renders the conversational view (inbound left; replies right for "split").
  */
 export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; variant: CardVariant; align?: "split" | "left" | null; detailUrl?: string }) {
-  const { brand, readOnly } = useStream();
+  const { brand, readOnly, me } = useStream();
   const router = useRouter();
   const { href } = useStreamHref();
   const [bm, setBm] = useState(c.bookmarked);
@@ -53,7 +54,7 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [replying, setReplying] = useState(false);
-  const [dialog, setDialog] = useState<null | "task" | "note">(null);
+  const [dialog, setDialog] = useState<null | "task" | "note" | "respond">(null);
   // Translate: the card's text in English, shown under the original (toggle).
   const [tr, setTr] = useState<{ busy: boolean; text: string | null; error?: string } | null>(null);
   const translate = async () => {
@@ -135,6 +136,15 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
               </div>
             )}
             {c.note && <p className="mt-1.5 rounded bg-surface-2 px-2 py-1 text-[12px] text-text-2"><span className="font-medium">Bookmark note:</span> {c.note}</p>}
+            {c.assigned && (
+              <div className="mt-2 rounded border-l-2 border-link bg-brand-soft/50 px-3 py-2 text-[12.5px] text-text">
+                <div className="flex flex-wrap items-center gap-x-1.5 text-[11.5px] font-semibold tracking-wide text-link uppercase">
+                  <UserPlus className="h-3.5 w-3.5" />
+                  {c.assigned.toId === me.id ? `Assigned to you by ${c.assigned.fromName}` : `Assigned to ${c.assigned.toName ?? "someone"} by ${c.assigned.fromName}`}
+                </div>
+                {c.assigned.note && <p className="mt-1 break-words whitespace-pre-line">{c.assigned.note}</p>}
+              </div>
+            )}
             {/* first conversation */}
             {c.first && (c.first.body || c.first.media.length > 0) && (
               <div className="relative mt-4 rounded bg-surface-3 px-3 pt-8 pb-3 sm:px-5">
@@ -151,6 +161,11 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
               ) : (
                 <button type="button" disabled={readOnly || !isTicket} onClick={() => setReplying((x) => !x)} className="inline-flex items-center gap-1.5 text-[14px] text-text-2 hover:text-text disabled:opacity-50" aria-expanded={replying}>
                   {c.isPublic ? <MessageCircle className="h-[18px] w-[18px]" /> : <Send className="h-[18px] w-[18px]" />}{c.isPublic ? "Comment" : "Reply"}
+                </button>
+              )}
+              {c.assigned && c.assigned.toId === me.id && c.assigned.fromId && c.assigned.fromId !== me.id && !readOnly && (
+                <button type="button" onClick={() => setDialog("respond")} className="inline-flex items-center gap-1.5 text-[14px] font-medium text-link hover:underline">
+                  <ArrowLeft className="h-[18px] w-[18px]" />Respond to {c.assigned.fromName}
                 </button>
               )}
               {variant === "queued" && isTicket && !readOnly && (
@@ -188,6 +203,7 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
       </article>
       {dialog === "task" && c.ticketId && <TaskFor c={c} onClose={() => setDialog(null)} />}
       {dialog === "note" && c.bookmarkId && <NoteDialog c={c} onClose={() => setDialog(null)} />}
+      {dialog === "respond" && c.assigned && <RespondDialog c={c} onClose={() => setDialog(null)} />}
     </li>
   );
 }
@@ -522,6 +538,30 @@ function NoteDialog({ c, onClose }: { c: CardItem; onClose: () => void }) {
   return (
     <Dialog open onClose={onClose} title="Bookmark note" size="sm" error={error} onSubmit={save} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" loading={saving}>Save</Button></>}>
       <Textarea rows={3} value={note} maxLength={500} autoFocus onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); } }} aria-label="Note" placeholder="Why you saved this (only you see it)" />
+    </Dialog>
+  );
+}
+
+/** Answer the person who handed over the ticket (not the customer): kept as an internal note, ticket goes back to them. */
+function RespondDialog({ c, onClose }: { c: CardItem; onClose: () => void }) {
+  const { brand } = useStream();
+  const router = useRouter();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const from = c.assigned!.fromName;
+  const send = async () => {
+    setBusy(true); setError(null);
+    const r = await respondToAssignerAction(brand, c.assigned!.taskId, text);
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    onClose(); router.refresh();
+  };
+  return (
+    <Dialog open onClose={onClose} title={`Respond to ${from}`} error={error}
+      description={`Your answer goes to ${from}, not to the customer. It's kept as an internal note on ticket #${c.number}, and the ticket goes back to ${from} to reply to the customer.`}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={busy || !text.trim()} onClick={send}>{!busy && <Send className="h-3.5 w-3.5" />}Send to {from}</Button></>}>
+      <Textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={`What should ${from} tell the customer?`} aria-label={`Response to ${from}`} autoFocus />
     </Dialog>
   );
 }
