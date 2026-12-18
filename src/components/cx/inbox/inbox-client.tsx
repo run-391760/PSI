@@ -25,6 +25,7 @@ import type { Task } from "@/lib/cx/ops/tasks";
 import { formatSpan } from "@/lib/cx/inbox/sla";
 import { dateTimeLabel, num } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 import { Conversation } from "./conversation";
 import { BreakIcon, CounterCard, CounterRow, PresenceDot, ProfileIcon, StreamPanel, type MoreConfig, type ViewKind } from "./filter-panel";
 import { StreamCard } from "./stream-card";
@@ -543,10 +544,12 @@ function SearchBox({ queued, initial, fields, onSearch }: { queued: boolean; ini
   const [focus, setFocus] = useState(false);
   const [idx, setIdx] = useState(0);
   const ref = useRef<HTMLInputElement>(null);
+  const suggRef = useRef<HTMLUListElement>(null);
   useEffect(() => setQ(initial), [initial]);
   const extra = useMemo(() => fields.filter((f) => f.scope === "ticket" && !f.hidden && !f.encrypted).map((f) => ({ key: f.key, label: f.label, options: f.options })), [fields]);
   const sugg = focus ? searchSuggestions(q, extra) : [];
   const pick = (insert: string) => { setQ(applySuggestion(q, insert)); setIdx(0); ref.current?.focus(); };
+  useFloating(sugg.length > 0, ref, suggRef, { matchWidth: true, maxHeight: 300 });
   return (
     <form className="relative min-w-0 flex-1" onSubmit={(e) => { e.preventDefault(); setFocus(false); onSearch(q.trim()); }}>
       <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-text-3" />
@@ -562,7 +565,7 @@ function SearchBox({ queued, initial, fields, onSearch }: { queued: boolean; ini
         role="combobox" aria-expanded={sugg.length > 0} aria-controls="cx-search-sugg"
       />
       {sugg.length > 0 && (
-        <ul id="cx-search-sugg" role="listbox" className="absolute top-full right-0 left-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-md border border-border bg-surface p-1 shadow-card">
+        <ul ref={suggRef} popover="manual" style={FLOATING_STYLE} id="cx-search-sugg" role="listbox" className="scroll-thin overflow-y-auto overscroll-contain rounded-md border border-border bg-surface p-1 text-text shadow-card">
           {sugg.map((s, i) => (
             <li key={s.insert} role="option" aria-selected={i === idx}>
               <button type="button" onMouseDown={(e) => { e.preventDefault(); pick(s.insert); }} className={cn("flex w-full items-center justify-between gap-3 rounded px-2 py-1 text-left text-[12.5px]", i === idx ? "bg-surface-3" : "hover:bg-surface-3")}>

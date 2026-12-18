@@ -53,6 +53,9 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  // Pointer over the card (shows its toolbar). Tracked with pointer events: the CSS :hover state can stay wrong after a
+  // menu choice until the next click, which hid the toolbar while the pointer was on the card.
+  const [hot, setHot] = useState(false);
   const [replying, setReplying] = useState(false);
   const [dialog, setDialog] = useState<null | "task" | "note" | "respond">(null);
   // Translate: the card's text in English, shown under the original (toggle).
@@ -95,7 +98,8 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
 
   const bubbleRight = align === "split" && (c.direction === "out" || c.direction === "note");
   return (
-    <li className={cn("group/card min-w-0 list-none", align && "flex", bubbleRight ? "justify-end" : "justify-start")}>
+    <li className={cn("group/card min-w-0 list-none", align && "flex", bubbleRight ? "justify-end" : "justify-start")} data-hot={hot || undefined}
+      onPointerEnter={() => setHot(true)} onPointerMove={() => { if (!hot) setHot(true); }} onPointerLeave={() => setHot(false)}>
       <article data-ui="conversation-card" className={cn("w-full min-w-0 rounded-md border border-border bg-surface shadow-card", align && "max-w-[88%]", c.direction === "note" && "border-warning/40", bubbleRight && c.direction === "out" && "bg-brand-soft/40")} aria-label={`${mention ? "Mention" : c.kind === "message" ? "Message" : "Ticket"} from ${c.author}`}>
         <div className="flex gap-3 px-3 pt-3 sm:gap-3.5 sm:px-5 sm:pt-4">
           <span className="relative h-fit shrink-0">
@@ -289,7 +293,12 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
   const { href } = useStreamHref();
   const done = !!c.status && DONE.has(c.status);
   const ignored = c.status === "ignored" || c.mentionStatus === "ignored";
-  const wrap = "flex flex-wrap items-center gap-0.5 sm:hidden sm:group-hover/card:flex sm:group-focus-within/card:flex sm:[&:has([data-classify-open])]:flex";
+  // Shown while the card is hovered or focused, and kept visible while one of its menus is open: Safari does not focus
+  // a clicked button, so without the last two the toolbar (and the open menu inside it) vanished as soon as the
+  // pointer left the card, and nothing in the menu could be clicked. Menus close on an outside click or Escape.
+  // The toolbar always keeps its space and only turns visible: toggling display made the footer wrap and the card
+  // change height under the cursor, so the hover flickered on and off.
+  const wrap = "flex flex-wrap items-center gap-0.5 transition-opacity duration-100 sm:invisible sm:opacity-0 sm:group-data-[hot]/card:visible sm:group-data-[hot]/card:opacity-100 sm:group-hover/card:visible sm:group-hover/card:opacity-100 sm:group-focus-within/card:visible sm:group-focus-within/card:opacity-100 sm:[&:has([data-classify-open])]:visible sm:[&:has([data-classify-open])]:opacity-100 sm:[&:has([aria-expanded=true])]:visible sm:[&:has([aria-expanded=true])]:opacity-100 sm:[&:has(:popover-open)]:visible sm:[&:has(:popover-open)]:opacity-100";
   // Like as the brand's own profile on the network (Publishing → Channels & roles). Instagram's API has no like.
   const [liked, setLiked] = useState(false);
   const likeable = ["facebook", "linkedin", "youtube", "x"].includes(c.network);

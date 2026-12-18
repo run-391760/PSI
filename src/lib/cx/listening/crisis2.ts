@@ -33,9 +33,21 @@ export async function saveExtraSettings(projectId: string, input: z.input<typeof
 }
 
 /** Create an inbox ticket for each freshly-stored mention (used by the ingest loop when auto_ticket_every is on). */
+/**
+ * Mentions older than this when fetched are kept for listening and reports but never become tickets automatically:
+ * news searches return articles from the past weeks, and a two-week-old article is not a conversation to answer.
+ */
+export const AUTO_TICKET_MAX_AGE_HOURS = 48;
+
 export async function ticketNewMentions(projectId: string, mentionIds: string[], cap = 200): Promise<number> {
   let created = 0;
-  for (const id of mentionIds.slice(0, cap)) {
+  const fresh = mentionIds.length
+    ? (await query<{ id: string }>(
+        `SELECT id FROM cx_mentions WHERE project_id=$1 AND id = ANY($2::text[]) AND COALESCE(published_at, fetched_at) > now() - ($3::int * interval '1 hour')`,
+        [projectId, mentionIds.slice(0, cap * 2), AUTO_TICKET_MAX_AGE_HOURS],
+      )).map((r) => r.id)
+    : [];
+  for (const id of fresh.slice(0, cap)) {
     try {
       const t = await createTicketFromMention(projectId, id);
       if (!t.existing) created++;
@@ -53,8 +65,9 @@ export async function ticketEventMentions(projectId: string, eventId: string, op
   const rows = await query<{ id: string }>(
     `SELECT m.id FROM cx_crisis_mentions cm JOIN cx_mentions m ON m.id=cm.mention_id
      WHERE cm.event_id=$1 AND m.project_id=$2 AND m.ticket_id IS NULL AND m.status<>'ignored' AND ($3::boolean OR m.sentiment='negative')
+       AND COALESCE(m.published_at, m.fetched_at) > now() - ($5::int * interval '1 hour')
      ORDER BY m.published_at DESC NULLS LAST LIMIT $4`,
-    [eventId, projectId, !!opts.all, opts.limit ?? 25],
+    [eventId, projectId, !!opts.all, opts.limit ?? 25, AUTO_TICKET_MAX_AGE_HOURS],
   );
   let created = 0;
   const numbers: number[] = [];

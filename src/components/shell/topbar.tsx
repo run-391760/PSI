@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { classifyQuery } from "@/lib/domain";
 import { cn } from "@/lib/utils";
+import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 import { Menu, MenuItem } from "@/components/ui/dialog";
 import { Segmented } from "@/components/ui/tabs";
 import { restorePanels } from "@/lib/cx/ui/prefs-logic";
@@ -36,6 +37,8 @@ export function GlobalSearch({ variant = "surface", className }: { variant?: Bar
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -96,6 +99,8 @@ export function GlobalSearch({ variant = "surface", className }: { variant?: Bar
     return [...out, ...byLabel.map(page), ...extra, ...byText.map(page)].slice(0, 8);
   }, [q, cx]);
 
+  // Results float in the top layer (never cut off by the header) and scroll when the window is short.
+  useFloating(open && suggestions.length > 0, inputRef, listRef, { matchWidth: true, maxHeight: 480 });
   const go = (s?: Suggestion) => {
     const target = s ?? suggestions[active];
     if (!target) return;
@@ -108,6 +113,7 @@ export function GlobalSearch({ variant = "surface", className }: { variant?: Bar
     <div ref={ref} className={cn("relative w-full max-w-xl", className)}>
       <Search className={cn("pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2", variant === "brand" ? "text-[var(--cx-header-muted)]" : "text-text-3")} />
       <input
+        ref={inputRef}
         value={q}
         onChange={(e) => (setQ(e.target.value), setOpen(true), setActive(0))}
         onFocus={() => setOpen(true)}
@@ -131,7 +137,7 @@ export function GlobalSearch({ variant = "surface", className }: { variant?: Bar
       />
       <kbd className={cn("pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded border px-1.5 text-[10.5px] sm:block", variant === "brand" ? "border-white/20 text-[var(--cx-header-muted)]" : "border-border bg-surface text-text-3")}>⌘K</kbd>
       {open && suggestions.length > 0 && (
-        <ul id="global-search-list" role="listbox" className="absolute z-50 mt-1 w-full min-w-72 overflow-hidden rounded-lg border border-border bg-surface py-1 text-text shadow-pop">
+        <ul ref={listRef} popover="manual" style={FLOATING_STYLE} id="global-search-list" role="listbox" className="scroll-thin min-w-72 overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface py-1 text-text shadow-pop">
           {!q.trim() && <li className="px-3 pt-1 pb-1.5 text-[11px] font-semibold tracking-wide text-text-3 uppercase">{cx ? "Go to" : "Popular tools"}</li>}
           {suggestions.map((s, i) => (
             <li key={s.href + s.label} role="option" aria-selected={i === active}>

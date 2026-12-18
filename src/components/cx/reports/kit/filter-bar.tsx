@@ -7,6 +7,7 @@ import { Checkbox, Select } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/feedback";
 import { INTERVALS, rangeLabel, type Interval, type Range } from "@/lib/cx/reports/model";
 import { cn } from "@/lib/utils";
+import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 
 /** Update URL params (null removes) keeping everything else; replace, no scroll jump. */
 export function useUrlParams() {
@@ -30,6 +31,9 @@ function DateRange({ range, today, onChange }: { range: Range; today: string; on
   const [from, setFrom] = useState(range.from);
   const [to, setTo] = useState(range.to);
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFloating(open, btnRef, panelRef, { maxHeight: 520 });
   useEffect(() => (setFrom(range.from), setTo(range.to)), [range.from, range.to]);
   useEffect(() => {
     if (!open) return;
@@ -52,13 +56,13 @@ function DateRange({ range, today, onChange }: { range: Range; today: string; on
   const pick = (r: Range) => (onChange(r), setOpen(false));
   return (
     <div ref={ref} className="relative min-w-0">
-      <button type="button" onClick={() => setOpen((o) => !o)} className="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-surface px-3 text-left text-[13px] text-text hover:border-border-strong" aria-expanded={open} aria-label="Date range">
+      <button ref={btnRef} type="button" onClick={() => setOpen((o) => !o)} className="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-surface px-3 text-left text-[13px] text-text hover:border-border-strong" aria-expanded={open} aria-label="Date range">
         <CalendarDays className="h-4 w-4 shrink-0 text-text-3" />
         <span className="truncate tabular">{rangeLabel(range)}</span>
         <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-text-3" />
       </button>
       {open && (
-        <div className="absolute left-0 z-50 mt-1 w-[min(92vw,420px)] rounded-lg border border-border bg-surface p-3 shadow-pop">
+        <div ref={panelRef} popover="manual" style={FLOATING_STYLE} className="scroll-thin w-[min(92vw,420px)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface p-3 text-text shadow-pop">
           <div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
             {presets.map((p) => (
               <button key={p.label} type="button" onClick={() => pick(p.r)} className={cn("rounded-md px-2 py-1.5 text-[12.5px] text-text-2 hover:bg-surface-3 hover:text-text", p.r.from === range.from && p.r.to === range.to && "bg-brand-soft text-brand-ink")}>
@@ -93,6 +97,9 @@ function MediaSelect({ options, selected, onChange }: { options: { id: string; l
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string[]>(selected);
   const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFloating(open, btnRef, panelRef, { align: "right", maxHeight: 460 });
   useEffect(() => setDraft(selected), [selected]);
   useEffect(() => {
     if (!open) return;
@@ -103,14 +110,14 @@ function MediaSelect({ options, selected, onChange }: { options: { id: string; l
   const label = selected.length ? options.filter((o) => selected.includes(o.id)).map((o) => o.label).join(", ") || `${selected.length} media types` : "All media types";
   return (
     <div ref={ref} className="relative min-w-0">
-      <button type="button" onClick={() => setOpen((o) => !o)} className="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-surface px-3 text-left text-[13px] text-text hover:border-border-strong" aria-expanded={open} aria-label="Media types">
+      <button ref={btnRef} type="button" onClick={() => setOpen((o) => !o)} className="flex h-9 w-full min-w-0 items-center gap-2 rounded-md border border-border bg-surface px-3 text-left text-[13px] text-text hover:border-border-strong" aria-expanded={open} aria-label="Media types">
         <Layers className="h-4 w-4 shrink-0 text-text-3" />
         <span className="truncate">{label}</span>
         <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-text-3" />
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-1 w-[min(92vw,320px)] rounded-lg border border-border bg-surface shadow-pop">
-          <div className="max-h-72 overflow-y-auto p-2">
+        <div ref={panelRef} popover="manual" style={FLOATING_STYLE} className="flex w-[min(92vw,320px)] flex-col overflow-hidden rounded-lg border border-border bg-surface text-text shadow-pop">
+          <div className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
             {options.length === 0 && <p className="px-2 py-3 text-[12.5px] text-text-3">No media types in this period.</p>}
             {options.map((o) => (
               <label key={o.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-[13px] text-text hover:bg-surface-3">

@@ -1,7 +1,8 @@
 "use client";
 
 import { ExternalLink } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 import { NetworkIcon } from "@/components/cx/network-icon";
 import { cn } from "@/lib/utils";
 
@@ -52,20 +53,25 @@ export function PersonDetails({ p }: { p: PersonLike }) {
   );
 }
 
-/** Wraps a trigger (a chip, a row) with a hover / focus card showing the person. */
+/**
+ * Wraps a trigger (a chip, a row) with a hover / focus card showing the person. The card floats in the top layer
+ * (the reply box scrolls, so a card positioned inside it would be cut off).
+ */
 export function PersonHover({ p, children, className, side = "top" }: { p: PersonLike; children: ReactNode; className?: string; side?: "top" | "right" }) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const card = useRef<HTMLSpanElement>(null);
+  useFloating(open, anchor, card, { prefer: side === "top" ? "above" : "below", maxHeight: 380 });
   return (
-    <span className={cn("group/person relative inline-flex", className)}>
+    <span ref={anchor} className={cn("relative inline-flex", className)}
+      onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false); }}>
       {children}
-      <span
-        role="tooltip"
-        className={cn(
-          "pointer-events-none invisible absolute z-30 w-72 rounded-md border border-border bg-surface p-3 text-left opacity-0 shadow-card transition-opacity group-focus-within/person:visible group-focus-within/person:opacity-100 group-hover/person:pointer-events-auto group-hover/person:visible group-hover/person:opacity-100",
-          side === "top" ? "bottom-full left-0 mb-1.5" : "top-0 left-full ml-2",
-        )}
-      >
-        <PersonDetails p={p} />
-      </span>
+      {open && (
+        <span ref={card} popover="manual" style={FLOATING_STYLE} role="tooltip" className="pointer-events-none w-72 overflow-y-auto rounded-md border border-border bg-surface p-3 text-left text-text shadow-card">
+          <PersonDetails p={p} />
+        </span>
+      )}
     </span>
   );
 }

@@ -17,6 +17,7 @@ import { BUILTIN_PLACEHOLDERS, crmLabel, fillTemplate, statusActions, type CrmSt
 import type { Agent, Canned, MessageRow, TicketDetail } from "@/lib/cx/inbox/store";
 import { dateTimeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 import { PersonAvatar, PersonHover, type PersonLike } from "./person-card";
 import { usePrefs } from "./prefs";
 import { AttachButton, PendingFiles, useUploads } from "./ticket-dialogs";
@@ -204,6 +205,12 @@ export function Composer(p: ComposerProps) {
   };
   const customPlaceholders = p.fieldDefs.filter((d) => d.scope === "ticket" && !d.hidden && !d.encrypted);
   const attrKeys = Object.keys(vars.contact);
+  // Suggestion lists float in the top layer next to the reply box: the composer scrolls (it is capped in height),
+  // so a list positioned inside it would be cut off.
+  const liListRef = useRef<HTMLUListElement>(null);
+  const mentionListRef = useRef<HTMLUListElement>(null);
+  useFloating(!!liQuery && liPeople.length > 0, taRef, liListRef, { prefer: "above", maxHeight: 340 });
+  useFloating(!!mention && mentionList.length > 0, taRef, mentionListRef, { prefer: "above", maxHeight: 300 });
 
   return (
     // At most 60% of the conversation's height (laptops at 100% zoom): extra content scrolls inside and the status /
@@ -326,7 +333,7 @@ export function Composer(p: ComposerProps) {
           aria-label={mode === "note" ? "Internal note" : "Reply"}
         />
         {liQuery && liPeople.length > 0 && (
-          <ul className="absolute bottom-full left-2 z-20 mb-1 w-96 rounded-md border border-border bg-surface p-1 shadow-card" role="listbox" aria-label="Tag a person on LinkedIn">
+          <ul ref={liListRef} popover="manual" style={FLOATING_STYLE} className="scroll-thin w-96 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-md border border-border bg-surface p-1 text-text shadow-card" role="listbox" aria-label="Tag a person on LinkedIn">
             {liPeople.map((x) => (
               <li key={x.urn}>
                 <button type="button" onMouseDown={(e) => { e.preventDefault(); pickPerson(x); }} className="flex w-full items-start gap-2 rounded px-2 py-1.5 text-left hover:bg-surface-3">
@@ -342,7 +349,7 @@ export function Composer(p: ComposerProps) {
           </ul>
         )}
         {mention && mentionList.length > 0 && (
-          <ul className="absolute bottom-full left-2 z-20 mb-1 w-64 rounded-md border border-border bg-surface p-1 shadow-card" role="listbox" aria-label="Mention a teammate">
+          <ul ref={mentionListRef} popover="manual" style={FLOATING_STYLE} className="scroll-thin w-64 overflow-y-auto overscroll-contain rounded-md border border-border bg-surface p-1 text-text shadow-card" role="listbox" aria-label="Mention a teammate">
             {mentionList.map((a) => (
               <li key={a.id}><button type="button" onMouseDown={(e) => { e.preventDefault(); pickMention(a); }} className="block w-full rounded px-2 py-1 text-left text-[12.5px] hover:bg-surface-3"><span className="font-medium text-text">{a.name}</span> <span className="text-text-3">{a.email}</span></button></li>
             ))}
