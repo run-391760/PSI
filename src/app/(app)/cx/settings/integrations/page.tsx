@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { NetworkIcon } from "@/components/cx/network-icon";
-import { AiProviders } from "@/components/cx/settings/ai-providers";
+import { AiProviders, type AiProviderCard } from "@/components/cx/settings/ai-providers";
+import { currentModel, DEFAULT_MODEL, listModels, MODEL_ENV } from "@/lib/providers/model-catalog";
+import { llmProviders, type LlmProvider } from "@/lib/providers/llm";
 import { AI_TASKS } from "@/lib/cx/ai-routing-model";
 import { ApiKeyMap } from "@/components/settings/api-key-map";
 import { Page } from "@/components/shell/page";
@@ -53,6 +55,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     return c && v ? [{ id: cid, label: c.label, env: v.name, set: v.set, app: v.app, configurable: v.configurable, detail: c.configured ? c.statusLabel : null }] : [];
   });
   const aiChoices = Object.fromEntries(AI_TASKS.map((t) => [t.env, (process.env[t.env] ?? "").trim().toLowerCase()]));
+  const aiCards = await aiProviderCards(aiRows, aiChoices);
   const host = (u: string) => { try { return new URL(u).host; } catch { return u; } };
   return (
     <Page>
@@ -60,7 +63,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       {/* AI providers: paste keys and choose which AI answers each task (Ask AI → Sarvam by default). */}
       <div className="mb-4">
         <Block icon={<Sparkles className="h-4 w-4 text-text-2" />} title="AI providers">
-          <AiProviders brand={id} providers={aiRows} choices={aiChoices} />
+          <AiProviders brand={id} providers={aiRows} cards={aiCards} choices={aiChoices} />
         </Block>
       </div>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -112,4 +115,34 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
       </div>
     </Page>
   );
+}
+
+const COMPANY: Record<string, string> = { sarvam: "Sarvam AI", gemini: "Google Gemini", openai: "OpenAI", anthropic: "Anthropic" };
+/**
+ * One card per AI provider: key status, the model requests use (picked from the provider's own list) and, in one
+ * word each, where that key and model are used in the tool.
+ */
+async function aiProviderCards(rows: { id: string; env: string; set: boolean; app: boolean; configurable: boolean }[], choices: Record<string, string>): Promise<AiProviderCard[]> {
+  const writing = llmProviders();
+  return Promise.all(rows.map(async (r) => {
+    const p = r.id as LlmProvider;
+    const used: string[] = [];
+    if (r.set) {
+      for (const t of AI_TASKS) {
+        const v = choices[t.env] || t.fallback;
+        if (v === p || (v === "auto" && writing[0] === p)) used.push(t.id === "ask" ? "Ask" : t.id === "sentiment" ? "Sentiment" : "Replies");
+      }
+      if (writing[0] === p) used.push("Writing");
+      else if (writing.includes(p)) used.push("Backup");
+      if (p === "sarvam") used.push("Translation");
+      if (p === "openai" || p === "gemini" || p === "anthropic") used.push("Visibility");
+      if (p === "openai") used.push("Images");
+    }
+    const { models, live } = r.set ? await listModels(p) : { models: [currentModel(p)], live: false };
+    return {
+      id: p, company: COMPANY[p] ?? r.id, keyEnv: r.env, keySet: r.set, keyApp: r.app, keyConfigurable: r.configurable,
+      modelEnv: MODEL_ENV[p], model: currentModel(p), defaultModel: DEFAULT_MODEL[p], modelIsDefault: !process.env[MODEL_ENV[p]]?.trim(),
+      models, modelsLive: live, used: [...new Set(used)],
+    };
+  }));
 }

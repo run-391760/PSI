@@ -197,6 +197,15 @@ export async function runQueue(projectId: string) {
     await unassign(m.ticket_id, m.queue_agent, "Queue", "only agents take queued tickets");
     cleaned++;
   }
+  // Queued tickets held by someone who isn't an agent (the Super Admin, an Admin or a Supervisor, e.g. from before
+  // only agents were in the rotation, or set by an automation rule) leave the queue and stay with that person: they
+  // never have a queue of their own.
+  const held = await query(
+    `UPDATE cx_admin_ticket_state s SET in_queue=false, queue_agent=NULL, updated_at=now() FROM cx_tickets t
+      WHERE t.id=s.ticket_id AND s.project_id=$1 AND s.in_queue AND t.assignee_id IS NOT NULL AND NOT (t.assignee_id = ANY($2::text[])) RETURNING s.ticket_id`,
+    [projectId, agents.map((a) => a.id)],
+  );
+  cleaned += held.length;
   if (s.cleanupMinutes || s.resetAfterMinutes) {
     const busy = await query<{ ticket_id: string; queue_agent: string; assigned_at: string; last_action: string | null }>(
       `SELECT s.ticket_id,s.queue_agent,s.assigned_at,(SELECT max(m.created_at) FROM cx_messages m WHERE m.ticket_id=s.ticket_id AND m.author_user_id=s.queue_agent) AS last_action

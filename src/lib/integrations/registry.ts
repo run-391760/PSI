@@ -52,7 +52,11 @@ const redditOwnApp = () => isSet("REDDIT_CLIENT_ID") && isSet("REDDIT_CLIENT_SEC
 const anySet = (groups: string[][]) => groups.some((g) => g.every(isSet));
 const seo = (feature: string, href: string): Power => ({ workspace: "SEO", feature, href });
 const cx = (feature: string, href: string): Power => ({ workspace: "CX", feature, href });
-const model = (id: string) => () => liveEngine(id)?.model() ?? null;
+/** The engine's model, marked when it is the app's built-in default rather than one set for this server. */
+const model = (id: string, envVar?: string) => () => {
+  const m = liveEngine(id)?.model();
+  return m ? (envVar && !process.env[envVar]?.trim() ? `${m} (app default model)` : m) : null;
+};
 /** Meta: the webhook pair, or the server-wide Page token (brands usually save their own Page token instead). */
 const META_ENV = [["META_APP_SECRET", "META_VERIFY_TOKEN"], ["META_PAGE_ACCESS_TOKEN"]];
 
@@ -94,7 +98,7 @@ export const CREDENTIALS: Credential[] = [
     env: [["OPENAI_API_KEY"]],
     optional: ["OPENAI_MODEL", "OPENAI_IMAGE_MODEL"],
     configured: () => isSet("OPENAI_API_KEY"),
-    detail: model("chatgpt"),
+    detail: model("chatgpt", "OPENAI_MODEL"),
     powers: [seo("AI Visibility: ChatGPT answers", "/ai-visibility"), ...SHARED_AI, cx("Publishing AI image generation", "/cx/publishing/assets")],
     note: `${SHARED_AI_NOTE} Image generation needs OpenAI.`,
     docs: "https://platform.openai.com/api-keys",
@@ -108,7 +112,7 @@ export const CREDENTIALS: Credential[] = [
     env: [["GEMINI_API_KEY"]],
     optional: ["GEMINI_MODEL"],
     configured: () => isSet("GEMINI_API_KEY"),
-    detail: model("gemini"),
+    detail: model("gemini", "GEMINI_MODEL"),
     powers: [seo("AI Visibility: Gemini answers", "/ai-visibility"), ...SHARED_AI],
     note: SHARED_AI_NOTE,
     docs: "https://aistudio.google.com/apikey",
@@ -122,7 +126,7 @@ export const CREDENTIALS: Credential[] = [
     env: [["SARVAM_API_KEY"]],
     optional: ["SARVAM_MODEL"],
     configured: () => isSet("SARVAM_API_KEY"),
-    detail: () => sarvamModel(),
+    detail: () => (process.env.SARVAM_MODEL?.trim() ? sarvamModel() : `${sarvamModel()} (app default model)`),
     powers: [
       ...SHARED_AI,
       cx("Listening: Indian-language detection, English translation and sentiment", "/cx/listening/platforms"),

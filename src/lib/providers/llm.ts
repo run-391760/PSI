@@ -17,7 +17,11 @@ import { sarvamChat, SarvamError } from "./sarvam";
 export type LlmProvider = "anthropic" | "openai" | "gemini" | "sarvam";
 export type LlmEffort = "low" | "medium" | "high";
 
-export const CLAUDE_MODEL = process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
+export const CLAUDE_DEFAULT_MODEL = "claude-opus-5-5";
+/** Read on every call: a model saved in Settings applies to the next request without a restart. */
+export const claudeModel = () => process.env.ANTHROPIC_MODEL?.trim() || CLAUDE_DEFAULT_MODEL;
+/** @deprecated the model at start-up; use claudeModel(). */
+export const CLAUDE_MODEL = process.env.ANTHROPIC_MODEL || CLAUDE_DEFAULT_MODEL;
 export const OPENAI_DEFAULT_MODEL = "gpt-6-astra";
 export const GEMINI_DEFAULT_MODEL = "gemini-3.8-flash";
 const openAiModel = () => process.env.OPENAI_MODEL || OPENAI_DEFAULT_MODEL;
@@ -108,15 +112,21 @@ async function postJson(url: string, headers: Record<string, string>, body: unkn
   const data = (await res.json().catch(() => ({}))) as Record<string, any>;
   if (res.ok) return data;
   const msg = String(data?.error?.message ?? res.statusText ?? "").slice(0, 300);
+  const code = String(data?.error?.code ?? "");
   if (res.status === 401 || res.status === 403) throw new AppError(`${env} was rejected (${res.status}). Check the key on the server.`, 401);
+  // OpenAI: a key with no prepaid API credit answers 429 insufficient_quota (a ChatGPT subscription doesn't include API credit).
+  if (code === "insufficient_quota" || /insufficient[_ ]quota|billing hard limit|credit balance is too low/i.test(msg))
+    throw new AppError(`${name}: no API credit left on this account. Add credit in the provider's billing page, or remove the key so it isn't tried.`, 402);
   if (res.status === 429) throw new AppError(`${name} rate limit or quota reached. Try again in a minute.`, 429);
+  if ((res.status === 404 || res.status === 400) && code === "model_not_found" || /model .*(does not exist|not found|do not have access|is not supported)/i.test(msg))
+    throw new AppError(`${name}: this key can't use the configured model (${msg}). Set the model setting to one your account has.`, 404);
   if (res.status === 400) throw new AppError(`${name} rejected the request: ${msg}`, 400);
   throw new AppError(`${name} API error (${res.status}): ${msg}`, 502);
 }
 
 async function callAnthropic(c: Call, schema?: z.ZodType): Promise<Raw> {
   const base = {
-    model: CLAUDE_MODEL,
+    model: claudeModel(),
     max_tokens: c.maxTokens,
     // Server-side refusal fallbacks: a declined request is re-run on Anthropic's recommended model.
     betas: [FALLBACK_BETA],
@@ -129,12 +139,12 @@ async function callAnthropic(c: Call, schema?: z.ZodType): Promise<Raw> {
     if (res.stop_reason === "refusal") throw new AppError("Claude declined this request.", 422);
     if (res.stop_reason === "max_tokens") throw new AppError("Claude's answer was cut off. Try a smaller section.", 502);
     if (!res.parsed_output) throw new AppError("Claude returned an answer in an unexpected format. Try again.", 502);
-    return { text: "", parsed: res.parsed_output, model: res.model ?? CLAUDE_MODEL };
+    return { text: "", parsed: res.parsed_output, model: res.model ?? claudeModel() };
   }
   const res = await anthropicClient().beta.messages.create({ ...base, ...(c.effort ? { output_config: { effort: c.effort } } : {}) }, { timeout: c.timeoutMs });
   if (res.stop_reason === "refusal") throw new AppError("Claude declined this request.", 422);
   const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
-  return { text, model: res.model ?? CLAUDE_MODEL };
+  return { text, model: res.model ?? claudeModel() };
 }
 
 async function callOpenAi(c: Call): Promise<Raw> {
@@ -193,22 +203,59 @@ const callText = (p: LlmProvider, c: Call) => (p === "anthropic" ? callAnthropic
  * Try each provider in order (the configured ones, or the caller's pinned subset of them); the first
  * success wins, otherwise the first error is thrown.
  */
+/**
+ * Providers that just failed for account reasons (no credit, rejected key: 15 min) or were rate limited (1 min) are
+ * tried last for a while, so every request doesn't first wait on a provider that can't answer. Still tried when
+ * they're the only ones; a success or a Test in Settings clears the mark.
+ */
+const resting = ((globalThis as { synapseLlmResting?: Map<LlmProvider, { until: number; reason: string }> }).synapseLlmResting ??= new Map());
+/** Forget which providers are resting (tests, or after keys change). */
+export const clearResting = () => resting.clear();
+export const restingProviders = () => [...resting.entries()].filter(([, v]) => v.until > Date.now()).map(([p, v]) => ({ provider: p, until: new Date(v.until).toISOString(), reason: v.reason }));
+function rest(p: LlmProvider, err: AppError) {
+  const ms = err.status === 402 || err.status === 401 ? 15 * 60_000 : err.status === 429 ? 60_000 : 0;
+  if (ms) resting.set(p, { until: Date.now() + ms, reason: err.message });
+}
+
 async function firstSuccess<T>(attempt: (p: LlmProvider) => Promise<T>, only?: LlmProvider[], ignorePin = false): Promise<T & { provider: LlmProvider }> {
   const configured = ignorePin ? llmKeyed() : llmProviders();
   // A caller's list is tried in ITS order (e.g. "Sarvam first, then Gemini"); otherwise the configured order.
-  const providers = only?.length ? only.filter((p, i) => configured.includes(p) && only.indexOf(p) === i) : configured;
-  if (!providers.length) throw new AppError(LLM_NOT_CONFIGURED, 400);
+  const listed = only?.length ? only.filter((p, i) => configured.includes(p) && only.indexOf(p) === i) : configured;
+  if (!listed.length) throw new AppError(LLM_NOT_CONFIGURED, 400);
+  const isResting = (p: LlmProvider) => (resting.get(p)?.until ?? 0) > Date.now();
+  const providers = [...listed.filter((p) => !isResting(p)), ...listed.filter(isResting)];
   let first: AppError | null = null;
   for (const [i, p] of providers.entries()) {
     try {
-      return { ...(await attempt(p)), provider: p };
+      const out = { ...(await attempt(p)), provider: p };
+      resting.delete(p);
+      return out;
     } catch (e) {
       const err = llmError(e);
+      rest(p, err);
       first ??= err;
       if (i < providers.length - 1) console.warn(`[llm] ${info(p).name} failed, trying ${info(providers[i + 1]).name}: ${err.message}`);
     }
   }
   throw first!;
+}
+
+/**
+ * One tiny request to a provider with its configured model (Settings → AI providers → Test). Says plainly whether
+ * it works: no credit, rejected key, model not available, rate limited or unreachable.
+ */
+export async function testProvider(p: LlmProvider): Promise<{ ok: true; model: string; ms: number } | { ok: false; error: string; status: number }> {
+  if (!process.env[info(p).env]?.trim()) return { ok: false, error: `No ${info(p).name} key is set.`, status: 400 };
+  const started = Date.now();
+  try {
+    const r = await callText(p, { system: "You are a connection check. Reply with the single word OK.", prompt: "OK?", maxTokens: 64 + THINKING_HEADROOM, timeoutMs: 25_000, effort: "low" });
+    resting.delete(p);
+    return { ok: true, model: r.model, ms: Date.now() - started };
+  } catch (e) {
+    const err = llmError(e);
+    rest(p, err);
+    return { ok: false, error: err.message, status: err.status };
+  }
 }
 
 // ------------------------------------------------------------------------------------------ text

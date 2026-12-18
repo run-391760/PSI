@@ -2,7 +2,7 @@
 
 import { AppError } from "@/lib/domain";
 import { requirePermission } from "@/lib/cx/admin/roles";
-import { runQueue } from "@/lib/cx/admin/queue";
+import { queueAgents, runQueue } from "@/lib/cx/admin/queue";
 import { updateTickets } from "@/lib/cx/inbox/store";
 import { runOps } from "@/lib/cx/ops/run";
 import { createHandOffTasks } from "@/lib/cx/ops/tasks";
@@ -13,6 +13,8 @@ const PATHS = ["/cx/inbox/queued", "/cx/inbox"];
 /** Agent picks queued tickets for themselves. */
 export const pickQueuedAction = async (brand: string, ids: string[]) =>
   runOps(brand, async (u) => {
+    // Only agents take queued tickets (the Super Admin, Admins and Supervisors are never in the rotation).
+    if (!(await queueAgents(brand)).some((a) => a.id === u.id)) throw new AppError("Only agents take tickets from the queue.", 403);
     const n = await updateTickets(brand, ids.slice(0, 200), { assignee_id: u.id }, u.name);
     await markQueueAssigned(ids.slice(0, 200), u.id);
     return n;

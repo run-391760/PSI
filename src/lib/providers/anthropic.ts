@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { AppError } from "@/lib/domain";
-import { anthropicClient, CLAUDE_MODEL, llmError } from "./llm";
+import { anthropicClient, CLAUDE_MODEL, claudeModel, llmError } from "./llm";
 
 /**
  * Claude (Anthropic Messages API) with the server-side web search tool — used by AI Visibility to ask
@@ -42,7 +42,7 @@ export async function askClaude(prompt: string, opts: { country?: string; maxSea
   for (let i = 0; i <= MAX_CONTINUATIONS; i++) {
     try {
       response = await anthropicClient().beta.messages.create({
-        model: CLAUDE_MODEL,
+        model: claudeModel(),
         max_tokens: 16000,
         // Server-side refusal fallbacks: a declined prompt is re-run on Anthropic's recommended model.
         betas: ["server-side-fallback-2026-07-01"],
@@ -85,5 +85,5 @@ export async function askClaude(prompt: string, opts: { country?: string; maxSea
     if (b.type !== "web_search_tool_result" || !Array.isArray(b.content)) continue;
     for (const r of b.content) if (r.type === "web_search_result" && r.url) searchResults.push({ url: r.url, title: r.title ?? "" });
   }
-  return { text, citations, searchResults, model: response.model ?? CLAUDE_MODEL, stopReason: response.stop_reason ?? "", usage };
+  return { text, citations, searchResults, model: response.model ?? claudeModel(), stopReason: response.stop_reason ?? "", usage };
 }

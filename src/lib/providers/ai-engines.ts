@@ -1,6 +1,6 @@
 import { AppError } from "@/lib/domain";
-import { askClaude, anthropicEnabled, CLAUDE_MODEL } from "./anthropic";
-import { GEMINI_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL } from "./llm";
+import { askClaude, anthropicEnabled } from "./anthropic";
+import { claudeModel, GEMINI_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL } from "./llm";
 import { dfs, market } from "./dataforseo";
 import { liveEnabled } from "./source";
 
@@ -45,7 +45,7 @@ export const LIVE_ENGINES: EngineDef[] = [
     model: () => process.env.PERPLEXITY_MODEL || `preset:${process.env.PERPLEXITY_PRESET || "low"}`,
   },
   { id: "google-aio", name: "Google AI Overviews", env: ["DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD"], enabled: liveEnabled, model: () => "Google SERP (DataForSEO)" },
-  { id: "claude", name: "Claude", env: ["ANTHROPIC_API_KEY"], enabled: anthropicEnabled, model: () => CLAUDE_MODEL },
+  { id: "claude", name: "Claude", env: ["ANTHROPIC_API_KEY"], enabled: anthropicEnabled, model: () => claudeModel() },
 ];
 export const liveEngine = (id: string) => LIVE_ENGINES.find((e) => e.id === id);
 export const enabledLiveEngines = () => LIVE_ENGINES.filter((e) => e.enabled());

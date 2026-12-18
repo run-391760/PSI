@@ -68,7 +68,9 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   // Queued tickets show each person their own queue (handed to them, or still waiting); supervisors and admins can
   // switch to everyone's (?who=all), or pick an assignee in the filters.
   const canManageQueue = queue ? await can(brand.id, user.id, "manage_queue").catch(() => false) : false;
-  const who: "mine" | "all" = queue && canManageQueue && (s("who") === "all" || !!s("assignee")) ? "all" : "mine";
+  // Only agents have a queue of their own; the Super Admin, Admins and Supervisors see the team's queue.
+  const isAgent = brand.role === "agent";
+  const who: "mine" | "all" = !queue ? "mine" : !isAgent ? "all" : canManageQueue && (s("who") === "all" || !!s("assignee")) ? "all" : "mine";
   const [revision, defs] = await Promise.all([
     inboxRevision(brand.id, includeListening).catch(() => null),
     getFieldDefs(brand.id).catch(() => []),

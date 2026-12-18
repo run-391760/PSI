@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { z } from "zod";
 import { AppError } from "../src/lib/domain";
-import { CLAUDE_MODEL, complete, completeOrThrow, GEMINI_DEFAULT_MODEL, jsonSchemaOf, llmConfigured, llmKeyed, llmLabel, llmProviders, OPENAI_DEFAULT_MODEL, providersFor, structured } from "../src/lib/providers/llm";
+import { clearResting, restingProviders, testProvider, CLAUDE_MODEL, complete, completeOrThrow, GEMINI_DEFAULT_MODEL, jsonSchemaOf, llmConfigured, llmKeyed, llmLabel, llmProviders, OPENAI_DEFAULT_MODEL, providersFor, structured } from "../src/lib/providers/llm";
 import { SARVAM_DEFAULT_MODEL } from "../src/lib/providers/sarvam";
 
 // No network: every provider call goes through this fetch stub, routed by host.
@@ -30,6 +30,7 @@ beforeEach(() => {
   }
   routes = {};
   seen = [];
+  clearResting();
   console.warn = () => {};
 });
 afterEach(() => {
@@ -140,9 +141,10 @@ test("falls back to OpenAI when Claude fails, then to Gemini", async () => {
   routes.gemini = () => geminiText("from gemini");
   const r = await completeOrThrow("sys", "hi");
   assert.deepEqual([r.provider, r.text, r.model], ["gemini", "from gemini", GEMINI_DEFAULT_MODEL]);
-  assert.deepEqual(seen.map((s) => s.host), ["anthropic", "openai", "gemini"]);
-  assert.match(seen[2].url, /models\/gemini-test:generateContent$/);
-  assert.equal(seen[2].body.systemInstruction.parts[0].text, "sys");
+  // Claude's key was rejected on the first request, so for a while it is tried last (after OpenAI and Gemini).
+  assert.deepEqual(seen.map((s) => s.host), ["openai", "gemini"]);
+  assert.match(seen[1].url, /models\/gemini-test:generateContent$/);
+  assert.equal(seen[1].body.systemInstruction.parts[0].text, "sys");
 });
 
 test("an empty answer counts as a failure and moves on", async () => {
@@ -303,4 +305,31 @@ test("a Sarvam answer cut off by its reasoning is retried once with low effort a
   routes.sarvam = () => sarvamText('{"title":"T","lev', "length");
   await assert.rejects(structured(Schema, "sys", "prompt", { maxTokens: 8000 }), /cut off/);
   assert.equal(seen.length, 2, "only one retry");
+});
+
+test("OpenAI with no API credit: reported as no credit, then tried last so requests don't wait on it", async () => {
+  process.env.OPENAI_API_KEY = "sk-test";
+  process.env.GEMINI_API_KEY = "g-test";
+  routes.openai = () => ({ status: 429, body: { error: { message: "You exceeded your current quota, please check your plan and billing details.", type: "insufficient_quota", code: "insufficient_quota" } } });
+  routes.gemini = () => geminiText("from gemini");
+  const t = await testProvider("openai");
+  assert.equal(t.ok, false);
+  assert.ok(!t.ok && t.status === 402 && /no API credit/.test(t.error), JSON.stringify(t));
+  assert.deepEqual(restingProviders().map((r) => r.provider), ["openai"]);
+  seen = [];
+  const r = await completeOrThrow("sys", "hi");
+  assert.equal(r.text, "from gemini");
+  assert.deepEqual(seen.map((s) => s.host), ["gemini"], "OpenAI is not tried first while it has no credit");
+});
+
+test("a model the key can't use is named in the error; a working provider tests OK", async () => {
+  process.env.OPENAI_API_KEY = "sk-test";
+  routes.openai = () => ({ status: 404, body: { error: { message: "The model `gpt-6-astra` does not exist or you do not have access to it.", code: "model_not_found" } } });
+  const bad = await testProvider("openai");
+  assert.ok(!bad.ok && bad.status === 404 && /can't use the configured model/.test(bad.error), JSON.stringify(bad));
+  routes.openai = () => openAiText("OK");
+  const good = await testProvider("openai");
+  assert.ok(good.ok, JSON.stringify(good));
+  assert.deepEqual(restingProviders(), [], "a successful test clears the mark");
+  assert.deepEqual(await testProvider("sarvam"), { ok: false, error: "No Sarvam key is set.", status: 400 });
 });
