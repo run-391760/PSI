@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/components/ui/toast";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { createTaskAction, updateTaskAction } from "@/app/(app)/cx/tasks/actions";
@@ -54,6 +55,7 @@ export function TaskDialog({ brand, agents, tree, me, ticket, existing, onClose,
     setBusy(false);
     if (!r.ok) return setError(r.error);
     router.refresh();
+    toast(existing ? "Task updated" : "Task created");
     onSaved?.(existing ? existing.id : (r.data as { id: string }).id);
     onClose();
   };

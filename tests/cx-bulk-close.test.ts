@@ -96,3 +96,17 @@ test("only recent mentions become tickets automatically (old news stays in liste
     await query("DELETE FROM users WHERE id=$1", [owner]);
   }
 });
+
+test("action notices say what happened", async () => {
+  const { describeChange } = await import("../src/lib/cx/inbox/model");
+  const nameOf = (id: string) => ({ r1: "Rumeen" } as Record<string, string>)[id];
+  assert.equal(describeChange({ status: "closed" }), "Ticket closed");
+  assert.equal(describeChange({ status: "solved" }, { count: 3 }), "3 tickets resolved");
+  assert.equal(describeChange({ status: "reopened" }), "Ticket reopened");
+  assert.equal(describeChange({ assignee_id: "r1" }, { nameOf }), "Ticket assigned to Rumeen");
+  assert.equal(describeChange({ assignee_id: "me" }, { meId: "me" }), "Ticket assigned to you");
+  assert.equal(describeChange({ assignee_id: null }), "Ticket unassigned");
+  assert.equal(describeChange({ priority: "high" }), "Priority set to High");
+  assert.equal(describeChange({ sentiment: "negative" }), "Sentiment set to Negative");
+  assert.equal(describeChange({ status: "pending", assignee_id: "r1" }, { nameOf }), "Ticket marked pending · Ticket assigned to Rumeen");
+});

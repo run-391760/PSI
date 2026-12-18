@@ -16,7 +16,8 @@ import { Dialog, Menu } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { mentionHref, type LinkedInSpan, hasLittleMarkup, parseLittleText } from "@/lib/cx/inbox/linkedin-text";
-import { crmLabel, linkSegments, sentReplyActions, SETTABLE_STATUSES, type CrmStatus } from "@/lib/cx/inbox/model";
+import { crmLabel, describeChange, linkSegments, sentReplyActions, SETTABLE_STATUSES, type CrmStatus } from "@/lib/cx/inbox/model";
+import { toast } from "@/components/ui/toast";
 import type { Attachment, MessageRow, TicketDetail } from "@/lib/cx/inbox/store";
 import { publicLink } from "@/lib/cx/inbox/links";
 import { slaStatus } from "@/lib/cx/inbox/sla";
@@ -62,6 +63,7 @@ export function Conversation(props: Props) {
   const toggleBm = async (messageId?: string) => {
     const r = await toggleBookmarkAction(brand.id, { ticketId: t.id, messageId: messageId ?? null });
     if (!r.ok) return setError(r.error);
+    toast(r.data.bookmarked ? (messageId ? "Message bookmarked" : "Ticket bookmarked") : "Bookmark removed");
     setBm((x) => messageId ? { ...x, messages: r.data.bookmarked ? [...x.messages, messageId] : x.messages.filter((m) => m !== messageId) } : { ...x, ticket: r.data.bookmarked });
   };
   const tasks = props.ops?.tasks ?? [];
@@ -92,7 +94,7 @@ export function Conversation(props: Props) {
     if (action === "delete" && !(await confirm({ title: "Delete this comment on the platform?", description: "It is removed from the network for everyone. This can't be undone." }))) return;
     const r = await moderateCommentAction(brand.id, t.id, m.id, action);
     if (!r.ok) setError(r.error);
-    else router.refresh();
+    else { toast(action === "delete" ? "Comment deleted" : action === "hide" ? "Comment hidden" : "Comment unhidden"); router.refresh(); }
   };
   // The team's own public replies on Facebook / Instagram: edit (Facebook only) or delete them on the platform too.
   const net = t.channel_kind === "instagram" ? "Instagram" : "Facebook";
@@ -100,6 +102,7 @@ export function Conversation(props: Props) {
     if (action === "delete" && !(await confirm({ title: `Delete this reply on ${net}?`, description: `It is removed from ${net} for everyone. It stays in this conversation marked as deleted. This can't be undone.` }))) return false;
     const r = await manageReplyAction(brand.id, t.id, m.id, action, text);
     if (!r.ok) { setError(r.error); return false; }
+    toast(action === "delete" ? "Reply deleted" : "Reply edited");
     router.refresh();
     return true;
   };
@@ -159,6 +162,7 @@ export function Conversation(props: Props) {
     setError(null);
     const r = await updateTicketsAction(brand.id, [t.id], p);
     if (!r.ok) setError(r.error);
+    else toast(describeChange(p, { meId: me.id, nameOf: (id) => agents.find((a) => a.id === id)?.name }));
     router.refresh();
   };
   const done = ["solved", "closed", "ignored"].includes(t.crm_status);
@@ -220,7 +224,7 @@ export function Conversation(props: Props) {
                 <div className="w-60 p-1">
                   {props.quickActions.length > 0 && <>
                     <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium text-text-3 uppercase">Quick actions</div>
-                    {props.quickActions.map((q) => <MI key={q.id} icon={<Zap className="h-3.5 w-3.5" />} label={q.name} off={editDisabled} onClick={async () => { close(); setError(null); const r = await runQuickActionAction(brand.id, q.id, [t.id]); if (!r.ok) setError(r.error); else if (r.data.failed) setError("The quick action could not be applied to this ticket."); router.refresh(); }} />)}
+                    {props.quickActions.map((q) => <MI key={q.id} icon={<Zap className="h-3.5 w-3.5" />} label={q.name} off={editDisabled} onClick={async () => { close(); setError(null); const r = await runQuickActionAction(brand.id, q.id, [t.id]); if (!r.ok) setError(r.error); else if (r.data.failed) setError("The quick action could not be applied to this ticket."); else toast(`Quick action applied: ${q.name}`); router.refresh(); }} />)}
                     <div className="my-1 border-t border-border" />
                   </>}
                   <MI icon={<AlarmClock className="h-3.5 w-3.5" />} label="Set reminder" off={readOnly} onClick={go({ kind: "reminder" })} />
@@ -235,7 +239,7 @@ export function Conversation(props: Props) {
                   <div className="my-1 border-t border-border" />
                   <MI icon={<Plus className="h-3.5 w-3.5" />} label="New child ticket" off={readOnly || !!detail.parent} onClick={go({ kind: "child" })} />
                   {detail.parent
-                    ? <MI icon={<Unlink className="h-3.5 w-3.5" />} label={`Unlink from #${detail.parent.number}`} off={readOnly} onClick={async () => { close(); const r = await unlinkParentAction(brand.id, t.id); if (!r.ok) setError(r.error); router.refresh(); }} />
+                    ? <MI icon={<Unlink className="h-3.5 w-3.5" />} label={`Unlink from #${detail.parent.number}`} off={readOnly} onClick={async () => { close(); const r = await unlinkParentAction(brand.id, t.id); if (!r.ok) setError(r.error); else toast("Unlinked from the parent ticket"); router.refresh(); }} />
                     : <MI icon={<GitBranch className="h-3.5 w-3.5" />} label="Link to parent ticket" off={readOnly || detail.children.length > 0} onClick={go({ kind: "parent" })} />}
                   <MI icon={<GitMerge className="h-3.5 w-3.5" />} label="Merge tickets" off={editDisabled} onClick={go({ kind: "merge" })} />
                   <div className="my-1 border-t border-border" />
@@ -692,7 +696,7 @@ function MergeDialog({ brand, detail, onClose, onDone }: { brand: string; detail
     setError(null);
     const r = await mergeAction(brand, detail.ticket.id, [...picked], nums);
     setBusy(false);
-    if (r.ok) onDone(); else setError(r.error);
+    if (r.ok) { toast(`Tickets merged into #${detail.ticket.number}`); onDone(); } else setError(r.error);
   };
   return (
     <Dialog open onClose={onClose} title={`Merge into #${detail.ticket.number}`} error={error} onSubmit={merge}

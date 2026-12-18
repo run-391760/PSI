@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/components/ui/toast";
 import { FileText, ImageIcon, Loader2, Paperclip, Trash, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
@@ -89,11 +90,12 @@ function useSubmit(onDone: () => void) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submit = async (p: Promise<{ ok: true } | { ok: false; error: string }>) => {
+  const submit = async (p: Promise<{ ok: true } | { ok: false; error: string }>, done?: string) => {
     setBusy(true); setError(null);
     const r = await p;
     setBusy(false);
     if (!r.ok) { setError(r.error); return false; }
+    if (done) toast(done);
     router.refresh();
     onDone();
     return true;
@@ -113,8 +115,8 @@ export function ReminderDialog({ brand, ticketId, agents, me, existing, onClose 
   return (
     <Dialog open onClose={onClose} title={existing ? "Edit reminder" : "Set reminder"} description={`A pop-up and a notification reach everyone selected at that time (at least ${REMINDER_MIN_MINUTES} minutes from now).`}
       error={s.error}
-      footerStart={existing && <Button variant="ghost" className="text-critical-ink" disabled={s.busy} onClick={() => s.submit(deleteReminderAction(brand, existing.id))}><Trash className="h-3.5 w-3.5" />Delete</Button>}
-      footer={<Footer onClose={onClose} busy={s.busy} label={existing ? "Save reminder" : "Set reminder"} disabled={!users.size} onSubmit={() => s.submit(saveReminderAction(brand, { id: existing?.id, ticketId, remindAt: new Date(at).toISOString(), note, userIds: [...users] }))} />}>
+      footerStart={existing && <Button variant="ghost" className="text-critical-ink" disabled={s.busy} onClick={() => s.submit(deleteReminderAction(brand, existing.id), "Reminder deleted")}><Trash className="h-3.5 w-3.5" />Delete</Button>}
+      footer={<Footer onClose={onClose} busy={s.busy} label={existing ? "Save reminder" : "Set reminder"} disabled={!users.size} onSubmit={() => s.submit(saveReminderAction(brand, { id: existing?.id, ticketId, remindAt: new Date(at).toISOString(), note, userIds: [...users] }), existing ? "Reminder saved" : "Reminder set")} />}>
       <div className="space-y-3">
         <div className="flex flex-wrap gap-1.5">
           {presets.map(([l, m]) => (
@@ -158,7 +160,7 @@ export function CoachDialog({ brand, detail, onClose }: { brand: string; detail:
     <Dialog open onClose={onClose} title={`Leave a note for the agent · #${t.number}`}
       description="Sent privately to the agent who handled this ticket (last responder, else the assignee) and added to their alerts. Does not change the ticket status and is never shown to the customer."
       error={s.error}
-      footer={<Footer onClose={onClose} busy={s.busy} label="Send note" disabled={!note.trim()} onSubmit={() => s.submit(coachingNoteAction(brand, t.id, { note: note.trim(), alsoTask }))} />}>
+      footer={<Footer onClose={onClose} busy={s.busy} label="Send note" disabled={!note.trim()} onSubmit={() => s.submit(coachingNoteAction(brand, t.id, { note: note.trim(), alsoTask }), "Note sent to the agent")} />}>
       <div className="space-y-3">
         <Field label="Note" htmlFor="coach-note" hint="Only the agent sees this — use it to coach or follow up.">
           <Textarea id="coach-note" rows={4} value={note} maxLength={5000} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Good resolution — next time confirm the order number before closing." autoFocus />
@@ -198,7 +200,7 @@ export function EmailDialog({ brand, kind, detail, suggestions, settings, hasEma
   return (
     <Dialog open onClose={onClose} size="lg" title={k.title} description={k.desc} error={s.error}
       footer={<Footer onClose={onClose} busy={s.busy} label={k.send} disabled={!hasEmail || !all[0].valid.length || invalid.length > 0 || blocked.length > 0 || uploads.busy}
-        onSubmit={() => s.submit(sendEmailAction(brand, t.id, { kind, ...f, attachmentIds: uploads.ids, originalAttachmentIds: [...keep], includeHistory: kind === "forward" && history, includeSignature: sig }).then((r) => (r.ok && r.data.status === "failed" ? { ok: false as const, error: `Not sent: ${r.data.error}` } : r)))} />}>
+        onSubmit={() => s.submit(sendEmailAction(brand, t.id, { kind, ...f, attachmentIds: uploads.ids, originalAttachmentIds: [...keep], includeHistory: kind === "forward" && history, includeSignature: sig }).then((r) => (r.ok && r.data.status === "failed" ? { ok: false as const, error: `Not sent: ${r.data.error}` } : r)), kind === "escalate" ? "Escalated by email" : kind === "forward" ? "Email forwarded" : "Email sent")} />}>
       <div className="space-y-3">
         {!hasEmail && <Callout tone="warning">Connect an email channel (Settings → Channels) to send email from tickets.</Callout>}
         <datalist id="cx-mail-suggest">{suggestions.map((e) => <option key={e} value={e} />)}</datalist>
@@ -249,7 +251,7 @@ export function AssignDialog({ brand, detail, agents, me, onClose }: { brand: st
   return (
     <Dialog open onClose={onClose} title={`Assign #${detail.ticket.number}`} description="Hand the ticket to a colleague, an Admin or the Super Admin with context. The note and files are added to the private messages and the assignee is notified."
       error={s.error}
-      footer={<Footer onClose={onClose} busy={s.busy} label="Assign" disabled={uploads.busy} onSubmit={() => s.submit(assignAction(brand, detail.ticket.id, { assigneeId: assignee || null, note, attachmentIds: uploads.ids }))} />}>
+      footer={<Footer onClose={onClose} busy={s.busy} label="Assign" disabled={uploads.busy} onSubmit={() => s.submit(assignAction(brand, detail.ticket.id, { assigneeId: assignee || null, note, attachmentIds: uploads.ids }), assignee ? `Ticket assigned to ${agents.find((a) => a.id === assignee)?.name ?? "a teammate"}` : "Ticket unassigned")} />}>
       <div className="space-y-3">
         <Field label="Assign to" htmlFor="as-a">
           <Select id="as-a" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
@@ -278,7 +280,7 @@ export function ChildDialog({ brand, detail, agents, onClose, onCreated }: { bra
         setBusy(true); setError(null);
         const r = await createChildAction(brand, detail.ticket.id, { ...f, assigneeId: f.assigneeId || null });
         setBusy(false);
-        if (r.ok) onCreated(r.data.id); else setError(r.error);
+        if (r.ok) { toast("Child ticket created"); onCreated(r.data.id); } else setError(r.error);
       }}
       footer={<Footer onClose={onClose} busy={busy} label="Create child ticket" disabled={!f.subject.trim()} />}>
       <div className="space-y-3">
@@ -303,7 +305,7 @@ export function ParentDialog({ brand, detail, onClose }: { brand: string; detail
   return (
     <Dialog open onClose={onClose} size="sm" title="Link to a parent ticket" description="This ticket becomes a child; the parent can't be resolved until its children are closed."
       error={s.error}
-      onSubmit={() => valid && !s.busy && s.submit(linkParentAction(brand, detail.ticket.id, num))}
+      onSubmit={() => valid && !s.busy && s.submit(linkParentAction(brand, detail.ticket.id, num), `Linked to parent ticket #${num}`)}
       footer={<Footer onClose={onClose} busy={s.busy} label="Link" disabled={!valid} />}>
       <Field label="Parent ticket number" htmlFor="pa-n"><Input id="pa-n" autoFocus value={n} onChange={(e) => setN(e.target.value)} placeholder="#123" inputMode="numeric" /></Field>
     </Dialog>
@@ -452,7 +454,7 @@ export function FieldsPanel({ brand, ticketId, defs, tree, values, classificatio
         <Button size="sm" disabled={disabled || s.busy} onClick={async () => {
           setTried(true); setOk(false);
           if (missing.length || invalid.length) return;
-          if (await s.submit(classifyAction(brand, ticketId, { classificationIds: path, values: v }))) setOk(true);
+          if (await s.submit(classifyAction(brand, ticketId, { classificationIds: path, values: v }), "Classification saved")) setOk(true);
         }}>Save classification</Button>
       </div>
     </div>

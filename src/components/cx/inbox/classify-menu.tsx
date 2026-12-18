@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/components/ui/toast";
 import { Check, Loader2, Search, Tags } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -80,6 +81,7 @@ export function ClassifyMenu({ brand, ticketId, current, readOnly }: { brand: st
     try {
       const result = await classifyAction(brand, ticketId, { classificationIds: id ? [id] : [] });
       if (!result.ok) return setError(result.error);
+      toast(id ? `Classified as ${rows.find((r) => r.id === id)?.path ?? "selected"}` : "Classification cleared");
       close();
       router.refresh();
     } catch {

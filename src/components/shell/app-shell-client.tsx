@@ -1,5 +1,6 @@
 "use client";
 
+import { Toaster } from "@/components/ui/toast";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { colorThemeStyle } from "@/lib/cx/ui/color-theme";
@@ -101,6 +102,7 @@ export function AppShellClient({ prefs, ...props }: { prefs: UiPrefs } & FramePr
     <UiPrefsProvider initial={prefs}>
       <AccessProvider value={props.access ?? { seo: true, cxAdmin: true }}>
         <Frame {...props} />
+        <Toaster />
       </AccessProvider>
     </UiPrefsProvider>
   );

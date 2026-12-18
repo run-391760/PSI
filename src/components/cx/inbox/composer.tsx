@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/components/ui/toast";
 import { CommentFrom } from "./comment-from";
 import { AtSign, BookOpen, Braces, CornerDownRight, Languages, Link2, Lock, MessageSquareText, Mic, MicOff, Send, Sparkles, SpellCheck, StickyNote, X } from "lucide-react";
 import Link from "next/link";
@@ -147,6 +148,7 @@ export function Composer(p: ComposerProps) {
     if (!r.ok) return setError(r.error);
     if (r.data.delivery === "failed") setError(`Not delivered: ${r.data.note}`);
     else if (r.data.note) setNotice(r.data.note);
+    if (r.data.delivery !== "failed") toast(mode === "note" ? "Note added" : privateReply ? "Private reply sent" : publicReply ? "Comment posted" : "Reply sent");
     setText(""); setStatus(""); setPrivateReply(false); setTagged([]); uploads.clear(); p.onClearReplyTo();
     router.refresh();
   };

@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { bookmarkNoteAction, deleteBookmarkAction, toggleBookmarkAction } from "@/app/(app)/cx/bookmarks/actions";
-import { replyAction, translateTextAction, updateTicketsAction } from "@/app/(app)/cx/inbox/actions";
+import { assignAction, replyAction, translateTextAction, updateTicketsAction } from "@/app/(app)/cx/inbox/actions";
 import { groundedReplyAction } from "@/app/(app)/cx/ask/actions";
 import { AskAi } from "./composer";
 import { removeFromQueueAction } from "@/app/(app)/cx/inbox/queued/actions";
@@ -22,7 +22,8 @@ import { TaskDialog } from "@/components/cx/ops/task-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, Menu } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
-import { crmLabel, statusActions, type CrmStatus } from "@/lib/cx/inbox/model";
+import { crmLabel, describeChange, statusActions, type CrmStatus } from "@/lib/cx/inbox/model";
+import { toast } from "@/components/ui/toast";
 import type { TicketPatch } from "@/lib/cx/inbox/store";
 import { isImage, isVideo, needsClamp, richSegments, ticketHref, type CardItem, type CardMedia } from "@/lib/cx/inbox/stream";
 import { profileBadge } from "@/lib/cx/ops/model";
@@ -58,6 +59,8 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
   const [hot, setHot] = useState(false);
   const [replying, setReplying] = useState(false);
   const [dialog, setDialog] = useState<null | "task" | "note" | "respond">(null);
+  // Assigning to someone else asks first: with a note (kept as an internal note and in their task) or without.
+  const [assignTo, setAssignTo] = useState<{ id: string; name: string } | null>(null);
   // Translate: the card's text in English, shown under the original (toggle).
   const [tr, setTr] = useState<{ busy: boolean; text: string | null; error?: string } | null>(null);
   const translate = async () => {
@@ -71,15 +74,19 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
   const showBar = isTicket && (variant === "ticket" || variant === "queued" || (variant === "bookmark" && c.kind === "ticket"));
   const detailHref = detailUrl ?? (c.ticketId ? ticketHref(brand, c.ticketId) : null);
 
-  const act = async (key: string, fn: () => Promise<{ ok: boolean; error?: string }>, after?: () => void) => {
+  const { agents: people, me: self } = useStream();
+  // Every action confirms itself with a short notice (top right, ~1.5 s): "Ticket closed", "Ticket assigned to Rumeen"…
+  const act = async (key: string, fn: () => Promise<{ ok: boolean; error?: string }>, after?: () => void, done?: string) => {
     setBusy(key); setError(null);
     const r = await fn();
     setBusy(null);
-    if (!r.ok) return setError(r.error ?? "Something went wrong.");
+    if (!r.ok) { toast(r.error ?? "Something went wrong.", "critical"); return setError(r.error ?? "Something went wrong."); }
     after?.();
+    if (done) toast(done);
     router.refresh();
   };
-  const patch = (key: string, p: TicketPatch) => act(key, () => updateTicketsAction(brand, [c.ticketId!], p));
+  const patch = (key: string, p: TicketPatch) => act(key, () => updateTicketsAction(brand, [c.ticketId!], p), undefined,
+    describeChange(p, { meId: self.id, nameOf: (id) => people.find((a) => a.id === id)?.name }));
   const toggleBm = () => {
     if (!c.ticketId) return;
     const was = bm;
@@ -88,13 +95,13 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
       const r = c.bookmarkId && was ? await deleteBookmarkAction(brand, c.bookmarkId) : await toggleBookmarkAction(brand, { ticketId: c.ticketId!, messageId: c.kind === "message" ? c.messageId : null });
       if (!r.ok) setBm(was);
       return r;
-    });
+    }, undefined, was ? "Bookmark removed" : "Bookmarked");
   };
   const createTicket = () => act("create", async () => {
     const r = await createTicketFromMentionAction(brand, c.mentionId!);
     if (r.ok) router.push(ticketHref(brand, r.data.id));
     return r;
-  });
+  }, undefined, "Ticket created");
 
   const bubbleRight = align === "split" && (c.direction === "out" || c.direction === "note");
   return (
@@ -173,15 +180,15 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
                 </button>
               )}
               {variant === "queued" && isTicket && !readOnly && (
-                <button type="button" disabled={busy === "dequeue"} onClick={() => act("dequeue", () => removeFromQueueAction(brand, [c.ticketId!]))} className="inline-flex items-center gap-1.5 text-[14px] text-text-2 hover:text-text">
+                <button type="button" disabled={busy === "dequeue"} onClick={() => act("dequeue", () => removeFromQueueAction(brand, [c.ticketId!]), undefined, "Removed from the queue")} className="inline-flex items-center gap-1.5 text-[14px] text-text-2 hover:text-text">
                   <ArrowLeft className="h-[18px] w-[18px]" />Remove From Queue
                 </button>
               )}
               <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
                 <span className={cn("max-w-full truncate rounded px-1.5 py-0.5 text-[10px] font-semibold tracking-wide whitespace-nowrap uppercase", ACCENT_BG)} title={c.profile ?? undefined}>{profileBadge(c.mediaType, c.profile)}</span>
                 {c.classification && <span className="max-w-full truncate rounded border border-link/40 bg-brand-soft px-1.5 py-0.5 text-[10.5px] font-semibold whitespace-nowrap text-link" title={`Classification: ${c.classification}`}>{c.classification}</span>}
-                <Toolbar c={c} variant={variant} busy={busy} bm={bm} onBookmark={toggleBm} onPatch={patch} onCreate={createTicket} onTask={() => setDialog("task")} onNote={() => setDialog("note")}
-                  onMention={(k, fn) => act(k, fn)} onTranslate={translate} translating={!!tr?.busy} translated={!!tr && !tr.busy} />
+                <Toolbar c={c} variant={variant} busy={busy} bm={bm} onBookmark={toggleBm} onPatch={patch} onAssign={setAssignTo} onCreate={createTicket} onTask={() => setDialog("task")} onNote={() => setDialog("note")}
+                  onMention={(k, fn, done) => act(k, fn, undefined, done)} onTranslate={translate} translating={!!tr?.busy} translated={!!tr && !tr.busy} />
               </span>
             </div>
             {error && <p className="pb-2 text-[12px] text-critical-ink" role="alert">{error}</p>}
@@ -208,6 +215,7 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
       {dialog === "task" && c.ticketId && <TaskFor c={c} onClose={() => setDialog(null)} />}
       {dialog === "note" && c.bookmarkId && <NoteDialog c={c} onClose={() => setDialog(null)} />}
       {dialog === "respond" && c.assigned && <RespondDialog c={c} onClose={() => setDialog(null)} />}
+      {assignTo && c.ticketId && <AssignNoteDialog c={c} to={assignTo} onClose={() => setAssignTo(null)} />}
     </li>
   );
 }
@@ -284,9 +292,9 @@ function Tool({ icon, label, onClick, href, external, off, active, busy }: { ico
   return <button type="button" onClick={onClick} disabled={off} className={cls} title={label} aria-label={label}>{inner}</button>;
 }
 
-function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, onNote, onMention, onTranslate, translating, translated }: {
-  c: CardItem; variant: CardVariant; busy: string | null; bm: boolean; onBookmark: () => void; onPatch: (key: string, p: TicketPatch) => void; onCreate: () => void; onTask: () => void; onNote: () => void;
-  onMention: (key: string, fn: () => Promise<{ ok: boolean; error?: string }>) => void;
+function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onAssign, onCreate, onTask, onNote, onMention, onTranslate, translating, translated }: {
+  c: CardItem; variant: CardVariant; busy: string | null; bm: boolean; onBookmark: () => void; onPatch: (key: string, p: TicketPatch) => void; onAssign: (to: { id: string; name: string }) => void; onCreate: () => void; onTask: () => void; onNote: () => void;
+  onMention: (key: string, fn: () => Promise<{ ok: boolean; error?: string }>, done?: string) => void;
   onTranslate: () => void; translating: boolean; translated: boolean;
 }) {
   const { brand, readOnly, agents, me } = useStream();
@@ -306,7 +314,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
     const r = await likeAction(brand, c.mentionId ? { mentionId: c.mentionId } : { ticketId: c.ticketId ?? "" });
     if (r.ok) setLiked(true);
     return r;
-  });
+  }, "Liked as your brand");
   const likeTool = (
     <Tool icon={<ThumbsUp className={cn("h-[20px] w-[20px]", liked && "fill-current")} />} busy={busy === "like"} active={liked}
       label={!likeable ? (c.network === "instagram" ? "Instagram's API does not let apps like posts or comments" : "Liking is not available for this network") : liked ? "Liked" : "Like as your brand profile"}
@@ -318,7 +326,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
         <div className="w-[192px] py-0.5">
           <div className="px-3 pt-1 pb-0.5 text-[11px] font-medium text-text-3 uppercase">Sentiment</div>
           {(["positive", "neutral", "negative"] as const).map((s) => (
-            <button key={s} type="button" onClick={() => { close(); if (c.kind === "mention") onMention("sent", () => mentionSentimentAction(brand, c.mentionId!, s)); else onPatch("sent", { sentiment: s }); }} className={cn("flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] capitalize hover:bg-surface-3", c.sentiment === s ? ACCENT_TEXT : "text-text")}>
+            <button key={s} type="button" onClick={() => { close(); if (c.kind === "mention") onMention("sent", () => mentionSentimentAction(brand, c.mentionId!, s), `Sentiment set to ${s.charAt(0).toUpperCase()}${s.slice(1)}`); else onPatch("sent", { sentiment: s }); }} className={cn("flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] capitalize hover:bg-surface-3", c.sentiment === s ? ACCENT_TEXT : "text-text")}>
               {s}{c.sentiment === s && <span aria-hidden>✓</span>}
             </button>
           ))}
@@ -333,13 +341,13 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
         {likeTool}
         <Tool icon={<SquarePlus className="h-[20px] w-[20px]" />} label={c.ticketId ? "Open ticket" : "Create ticket"} href={c.ticketId ? ticketHref(brand, c.ticketId) : null} onClick={onCreate} off={readOnly && !c.ticketId} busy={busy === "create"} />
         <Tool icon={<Languages className="h-[20px] w-[20px]" />} label={translated ? "Hide translation" : "Translate to English"} active={translated} busy={translating} off={!c.body} onClick={onTranslate} />
-        <Tool icon={<Ban className="h-[20px] w-[20px]" />} label={ignored ? "Restore (not spam)" : "Ignore / spam"} active={ignored} off={readOnly} busy={busy === "ignore"} onClick={() => onMention("ignore", () => mentionStatusAction(brand, [c.mentionId!], ignored ? "read" : "ignored"))} />
+        <Tool icon={<Ban className="h-[20px] w-[20px]" />} label={ignored ? "Restore (not spam)" : "Ignore / spam"} active={ignored} off={readOnly} busy={busy === "ignore"} onClick={() => onMention("ignore", () => mentionStatusAction(brand, [c.mentionId!], ignored ? "read" : "ignored"), ignored ? "Mention restored" : "Mention marked as spam")} />
         {sentimentMenu}
         <Menu floating align="right" trigger={() => <span className="inline-flex h-[36px] w-[36px] items-center justify-center rounded border border-border text-text-2 hover:bg-surface-3" title="More" aria-label="More actions"><MoreHorizontal className="h-[20px] w-[20px]" /></span>}>
           {(close) => (
             <div className="w-[224px] py-0.5 text-[13px]">
-              {!readOnly && <MI icon={<CircleCheck className="h-[18px] w-[18px] shrink-0" />} label="Mark as actioned" onClick={() => { close(); onMention("st", () => mentionStatusAction(brand, [c.mentionId!], "actioned")); }} />}
-              {!readOnly && <MI icon={<Inbox className="h-[18px] w-[18px] shrink-0" />} label="Mark as read" onClick={() => { close(); onMention("st", () => mentionStatusAction(brand, [c.mentionId!], "read")); }} />}
+              {!readOnly && <MI icon={<CircleCheck className="h-[18px] w-[18px] shrink-0" />} label="Mark as actioned" onClick={() => { close(); onMention("st", () => mentionStatusAction(brand, [c.mentionId!], "actioned"), "Mention marked as actioned"); }} />}
+              {!readOnly && <MI icon={<Inbox className="h-[18px] w-[18px] shrink-0" />} label="Mark as read" onClick={() => { close(); onMention("st", () => mentionStatusAction(brand, [c.mentionId!], "read"), "Mention marked as read"); }} />}
               {c.url && <MI icon={<ExternalLink className="h-[18px] w-[18px] shrink-0" />} label="View original post" href={c.url} />}
               <MI icon={<ExternalLink className="h-[18px] w-[18px] shrink-0" />} label="Open in Listening" href={`/cx/listening?brand=${brand}&q=${encodeURIComponent(c.author)}`} />
               {c.url && <MI icon={<Copy className="h-[18px] w-[18px] shrink-0" />} label="Copy link" onClick={() => { close(); void navigator.clipboard?.writeText(c.url!); }} />}
@@ -366,7 +374,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
           <div className="max-h-72 w-[224px] overflow-y-auto py-0.5 text-[13px]">
             <div className="px-3 pt-1 pb-0.5 text-[11px] font-medium text-text-3 uppercase">Assign to</div>
             <MI label={`Me (${me.name})`} onClick={() => { close(); onPatch("assign", { assignee_id: me.id }); }} />
-            {agents.filter((a) => a.id !== me.id).map((a) => <MI key={a.id} label={a.name} active={c.assigneeId === a.id} onClick={() => { close(); onPatch("assign", { assignee_id: a.id }); }} />)}
+            {agents.filter((a) => a.id !== me.id).map((a) => <MI key={a.id} label={a.role ? `${a.name} · ${a.role}` : a.name} active={c.assigneeId === a.id} onClick={() => { close(); onAssign({ id: a.id, name: a.name }); }} />)}
             {c.assigneeId && <MI label="Unassign" onClick={() => { close(); onPatch("assign", { assignee_id: null }); }} />}
           </div>
         )}
@@ -487,6 +495,7 @@ function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
     setBusy(null);
     if (!r.ok) return setError(r.error);
     setText("");
+    toast(note ? "Note added" : c.isPublic ? "Comment posted" : "Reply sent");
     onDone();
   };
   return (
@@ -542,6 +551,7 @@ function NoteDialog({ c, onClose }: { c: CardItem; onClose: () => void }) {
     const r = await bookmarkNoteAction(brand, c.bookmarkId!, note);
     setSaving(false);
     if (!r.ok) return setError(r.error);
+    toast("Bookmark note saved");
     onClose();
     router.refresh();
   };
@@ -565,6 +575,7 @@ function RespondDialog({ c, onClose }: { c: CardItem; onClose: () => void }) {
     const r = await respondToAssignerAction(brand, c.assigned!.taskId, text);
     setBusy(false);
     if (!r.ok) return setError(r.error);
+    toast(`Response sent to ${from}`);
     onClose(); router.refresh();
   };
   return (
@@ -572,6 +583,34 @@ function RespondDialog({ c, onClose }: { c: CardItem; onClose: () => void }) {
       description={`Your answer goes to ${from}, not to the customer. It's kept as an internal note on ticket #${c.number}, and the ticket goes back to ${from} to reply to the customer.`}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={busy || !text.trim()} onClick={send}>{!busy && <Send className="h-3.5 w-3.5" />}Send to {from}</Button></>}>
       <Textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={`What should ${from} tell the customer?`} aria-label={`Response to ${from}`} autoFocus />
+    </Dialog>
+  );
+}
+
+/** Assign a ticket to someone from the card: with a note (they see it on the ticket and in their task) or without. */
+function AssignNoteDialog({ c, to, onClose }: { c: CardItem; to: { id: string; name: string }; onClose: () => void }) {
+  const { brand } = useStream();
+  const router = useRouter();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState<"note" | "plain" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const go = async (withNote: boolean) => {
+    setBusy(withNote ? "note" : "plain"); setError(null);
+    const r = await assignAction(brand, c.ticketId!, { assigneeId: to.id, note: withNote ? note.trim() : "", attachmentIds: [] });
+    setBusy(null);
+    if (!r.ok) return setError(r.error);
+    toast(`Ticket assigned to ${to.name}`);
+    onClose(); router.refresh();
+  };
+  return (
+    <Dialog open onClose={onClose} title={`Assign #${c.number} to ${to.name}`} error={error}
+      description={`${to.name} is notified and the ticket moves to their queue and My Tasks. Add a note to tell them what you need.`}
+      footer={<>
+        <Button variant="ghost" onClick={onClose} disabled={!!busy}>Cancel</Button>
+        <Button variant="secondary" onClick={() => go(false)} loading={busy === "plain"} disabled={!!busy}>Assign without note</Button>
+        <Button variant="primary" onClick={() => go(true)} loading={busy === "note"} disabled={!!busy || !note.trim()}>{!busy && <UserPlus className="h-3.5 w-3.5" />}Assign with note</Button>
+      </>}>
+      <Textarea rows={4} value={note} onChange={(e) => setNote(e.target.value)} placeholder={`What should ${to.name} know? (optional)`} aria-label={`Note for ${to.name}`} autoFocus />
     </Dialog>
   );
 }

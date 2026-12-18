@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/components/ui/toast";
 import { ClipboardList, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -50,7 +51,13 @@ export function TasksClient({ brand, me, role, view, filters, tasks, agents, tre
     for (const [k, v] of Object.entries(patch)) if (v) p.set(k, v); else p.delete(k);
     router.push(`${pathname}?${p.toString()}`, { scroll: false });
   };
-  const patch = async (id: string, p: Parameters<typeof updateTaskAction>[2]) => { setError(null); const r = await updateTaskAction(brand, id, p); if (!r.ok) setError(r.error); router.refresh(); };
+  const patch = async (id: string, p: Parameters<typeof updateTaskAction>[2]) => {
+    setError(null);
+    const r = await updateTaskAction(brand, id, p);
+    if (!r.ok) setError(r.error);
+    else toast(p.status === "done" ? "Task completed" : p.status === "cancelled" ? "Task cancelled" : p.status ? `Task marked ${taskStatusLabel(p.status).toLowerCase()}` : "Task updated");
+    router.refresh();
+  };
   const columns: Column<Task>[] = [
     { key: "done", header: "", sortable: false, noExport: true, width: "32px", render: (t) => <input type="checkbox" checked={["done", "cancelled"].includes(t.status)} disabled={readOnly} onChange={(e) => patch(t.id, { status: e.target.checked ? "done" : "open" })} className="h-3.5 w-3.5 accent-[var(--brand)]" aria-label={`Mark T-${t.number} done`} /> },
     {
@@ -118,7 +125,7 @@ function TaskDetail({ brand, detail, readOnly, canDelete, onEdit, onClose }: { b
     const r = await deleteTaskAction(brand, t.id);
     setDeleting(false);
     if (!r.ok) return setError(r.error);
-    onClose(); router.refresh();
+    toast("Task deleted"); onClose(); router.refresh();
   };
   return (
     <>
@@ -140,7 +147,7 @@ function TaskDetail({ brand, detail, readOnly, canDelete, onEdit, onClose }: { b
         </div>
         {t.description ? <p className="rounded-md bg-surface-2 p-2.5 whitespace-pre-wrap text-text">{t.description}</p> : <p className="text-text-3">No description.</p>}
         {!readOnly && (
-          <form className="space-y-1.5" onSubmit={async (e) => { e.preventDefault(); if (busy || !comment.trim()) return; setBusy(true); setError(null); const r = await commentTaskAction(brand, t.id, comment); setBusy(false); if (!r.ok) return setError(r.error); setComment(""); router.refresh(); }}>
+          <form className="space-y-1.5" onSubmit={async (e) => { e.preventDefault(); if (busy || !comment.trim()) return; setBusy(true); setError(null); const r = await commentTaskAction(brand, t.id, comment); setBusy(false); if (!r.ok) return setError(r.error); toast("Comment added"); setComment(""); router.refresh(); }}>
             <Textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Add a comment or progress note…" aria-label="Comment" />
             <div className="flex justify-end"><Button size="sm" type="submit" loading={busy} disabled={busy || !comment.trim()}>Comment</Button></div>
           </form>

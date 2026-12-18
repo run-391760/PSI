@@ -90,6 +90,8 @@ function viewSql(view: View, userParam: string) {
 export type SortKey = "priority" | "sla" | "newest" | "oldest" | "updated" | "latest";
 export type TicketFilters = {
   view?: View; q?: string; channel?: string; priority?: string; status?: string; tag?: string; team?: string; assignee?: string; sentiment?: string;
+  /** Queued tickets: only those handed to this user, plus the ones still waiting (each person's own queue). */
+  queueFor?: string;
   from?: string; to?: string; fromTime?: string; toTime?: string; profile?: string; topic?: string; escalated?: string; email?: string; severity?: string; sort?: SortKey | string;
   /** Profile group id (cx_ops_profile_groups), media types (comma list, see ops/model MEDIA_TYPES), post key (cx_ops_ticket_posts). */
   group?: string; media?: string; post?: string;
@@ -174,6 +176,7 @@ async function ticketWhere(projectId: string, userId: string, f: TicketFilters, 
     const list = [...new Set(f.status.split(",").map((x) => normStatus(x.trim())).filter(Boolean))].slice(0, 12);
     where.push(list.length > 1 ? `${CRM_SQL} = ANY(${p(list)}::text[])` : `${CRM_SQL}=${p(list[0] ?? "")}`);
   }
+  if (f.queueFor) where.push(`(t.assignee_id=${p(f.queueFor)} OR t.assignee_id IS NULL)`);
   if (f.team) where.push(`t.team=${p(f.team)}`);
   if (f.sentiment) where.push(`t.sentiment = ANY(${p(csv(f.sentiment))}::text[])`);
   if (f.assignee && !omit.has("assignee")) {

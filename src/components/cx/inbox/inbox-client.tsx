@@ -1,5 +1,6 @@
 "use client";
 
+import { toast } from "@/components/ui/toast";
 import { QueueControls } from "./queue-controls";
 import { publicLink } from "@/lib/cx/inbox/links";
 import { activeInboxFilters, clearInboxFilters } from "@/lib/cx/inbox/filter-query";
@@ -19,7 +20,7 @@ import { mergeAction, newTicketAction, updateTicketsAction } from "@/app/(app)/c
 import { runQuickActionAction } from "@/app/(app)/cx/settings/automation/admin-actions";
 import type { Signals } from "@/lib/cx/insights/signals";
 import type { ClassificationNode, FieldDef } from "@/lib/cx/admin/fields";
-import { applySuggestion, CRM_STATUSES, crmLabel, searchSuggestions, SETTABLE_STATUSES, statusAction, toPlainText, type InboxPrefs, type InboxSettings } from "@/lib/cx/inbox/model";
+import { applySuggestion, CRM_STATUSES, crmLabel, describeChange, searchSuggestions, SETTABLE_STATUSES, statusAction, toPlainText, type InboxPrefs, type InboxSettings } from "@/lib/cx/inbox/model";
 import type { Agent, Canned, PanelCounts, TicketDetail, TicketFilters, TicketListRow, View } from "@/lib/cx/inbox/store";
 import type { Task } from "@/lib/cx/ops/tasks";
 import { formatSpan } from "@/lib/cx/inbox/sla";
@@ -236,9 +237,10 @@ function InboxInner(props: InboxProps) {
   const sel = tickets.filter((t) => checked.has(t.id));
   const bulk = async (patch: Parameters<typeof updateTicketsAction>[2]) => {
     setError(null);
+    const n = checked.size;
     const r = await updateTicketsAction(brand.id, [...checked], patch);
     if (!r.ok) setError(r.error);
-    else setChecked(new Set());
+    else { setChecked(new Set()); toast(describeChange(patch, { count: n, meId: props.me.id, nameOf: (id) => props.agents.find((a) => a.id === id)?.name })); }
     router.refresh();
   };
   const channelKinds = useMemo(() => [...new Set([...props.channels.map((c) => c.kind), ...tickets.map((t) => t.channel_kind)])], [props.channels, tickets]);
@@ -406,7 +408,7 @@ function InboxInner(props: InboxProps) {
       {props.quickActions.length > 0 && <BulkSelect label="Quick action" onPick={async (id) => {
         setError(null);
         const r = await runQuickActionAction(brand.id, id, [...checked]);
-        if (!r.ok) setError(r.error); else { if (r.data.failed) setError(`${r.data.failed} of ${r.data.tickets + r.data.failed} tickets could not be updated.`); setChecked(new Set()); }
+        if (!r.ok) setError(r.error); else { if (r.data.failed) setError(`${r.data.failed} of ${r.data.tickets + r.data.failed} tickets could not be updated.`); else toast(`Quick action applied to ${r.data.tickets} ticket${r.data.tickets === 1 ? "" : "s"}`); setChecked(new Set()); }
         router.refresh();
       }} options={props.quickActions.map((q) => [q.id, q.name] as [string, string])} />}
       {sel.length >= 2 && (

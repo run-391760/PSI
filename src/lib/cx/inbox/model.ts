@@ -40,6 +40,36 @@ const STATUS_ACTION: Record<string, string> = {
   on_hold: "Put on hold", solved: "Resolve", closed: "Close", ignored: "Ignore (spam)",
 };
 export const statusAction = (id: string) => STATUS_ACTION[id] ?? crmLabel(id);
+
+/** What happened, for the confirmation notice after a status change ("Ticket closed", "3 tickets resolved"). */
+const STATUS_DONE: Record<string, string> = {
+  open: "opened", wip: "marked work in progress", reopened: "reopened", follow_up: "set to follow-up", pending: "marked pending",
+  on_hold: "put on hold", solved: "resolved", closed: "closed", ignored: "marked as spam (ignored)", new: "marked new",
+};
+/**
+ * A sentence for a ticket change, shown as a short notice after the user's own action:
+ * "Ticket closed", "Ticket assigned to Rumeen", "3 tickets resolved", "Priority set to High".
+ */
+export function describeChange(
+  patch: { status?: string | null; assignee_id?: string | null; priority?: string | null; sentiment?: string | null; severity?: string | null; team?: string | null; tags?: string[]; addTags?: string[]; removeTags?: string[] },
+  opts: { count?: number; nameOf?: (id: string) => string | undefined; meId?: string } = {},
+) {
+  const n = opts.count ?? 1;
+  const what = n === 1 ? "Ticket" : `${n} tickets`;
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+  const parts: string[] = [];
+  if (patch.status) parts.push(`${what} ${STATUS_DONE[patch.status] ?? crmLabel(patch.status).toLowerCase()}`);
+  if ("assignee_id" in patch) {
+    const id = patch.assignee_id;
+    parts.push(!id ? `${what} unassigned` : id === opts.meId ? `${what} assigned to you` : `${what} assigned to ${opts.nameOf?.(id) ?? "a teammate"}`);
+  }
+  if (patch.priority) parts.push(`Priority set to ${cap(patch.priority)}`);
+  if (patch.sentiment) parts.push(`Sentiment set to ${cap(patch.sentiment)}`);
+  if ("severity" in patch) parts.push(patch.severity ? `Severity set to ${patch.severity}` : "Severity cleared");
+  if ("team" in patch) parts.push(patch.team ? `Team set to ${patch.team}` : "Team cleared");
+  if (patch.tags || patch.addTags?.length || patch.removeTags?.length) parts.push("Tags updated");
+  return parts.join(" · ") || `${what} updated`;
+}
 /**
  * Status actions for a ticket in its current status: "Reopen" once it's resolved, closed or ignored (instead of
  * "Open"), "Open" otherwise; never the status it already has. Without a current status (bulk), every action.

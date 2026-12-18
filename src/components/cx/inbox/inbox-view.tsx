@@ -65,13 +65,17 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   const anyTickets = types.has("actionable") || types.has("nonactionable");
   const ticketKind = types.has("actionable") && types.has("nonactionable") ? undefined : types.has("actionable") ? "actionable" as const : types.has("nonactionable") ? "nonactionable" as const : undefined;
   const type = !anyTickets ? "listening" : includeListening ? "all" : ticketKind ?? "tickets";
+  // Queued tickets show each person their own queue (handed to them, or still waiting); supervisors and admins can
+  // switch to everyone's (?who=all), or pick an assignee in the filters.
+  const canManageQueue = queue ? await can(brand.id, user.id, "manage_queue").catch(() => false) : false;
+  const who: "mine" | "all" = queue && canManageQueue && (s("who") === "all" || !!s("assignee")) ? "all" : "mine";
   const [revision, defs] = await Promise.all([
     inboxRevision(brand.id, includeListening).catch(() => null),
     getFieldDefs(brand.id).catch(() => []),
   ]);
   const fieldDefs = defs.filter((d) => d.scope === "ticket");
   const fieldKeys = fieldDefs.map((d) => d.key);
-  const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group, actionable: ticketKind };
+  const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group, actionable: ticketKind, queueFor: queue && who === "mine" ? user.id : undefined };
   const ticketId = s("t") ?? s("ticket");
   const detail = ticketId ? getTicket(brand.id, ticketId).then(async (selected) => {
     if (!selected) return null;
@@ -103,7 +107,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
     panelCounts(brand.id, user.id, listFilters, { fieldKeys }),
     listQuickActions(brand.id).catch(() => []),
     streamPageData(brand, user),
-    queue ? queueData(brand.id, user.id, brand.role) : null,
+    queue ? queueData(brand.id, user.id, brand.role, who) : null,
     detail,
   ]);
   maintainInboxAfterRender(brand, user.id, channels.some((c) => c.kind === "email" && c.status !== "paused"));
@@ -176,7 +180,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
 }
 
 /** Queue header badges and the controls row (status, Pick next, Run queue, Queue unqueued). */
-async function queueData(brandId: string, userId: string, role: string) {
+async function queueData(brandId: string, userId: string, role: string, who: "mine" | "all" = "mine") {
   const [q, statuses, unqueued, manage] = await Promise.all([queuedTickets(brandId), listStatuses(brandId), unqueuedCount(brandId), can(brandId, userId, "manage_queue").catch(() => false)]);
   const waiting = q.rows.filter((r) => !r.assignee_id);
   const now = Date.now();
@@ -198,7 +202,7 @@ async function queueData(brandId: string, userId: string, role: string) {
     ),
     controls: {
       brand: brandId, me: { status: meAgent ? (meAgent.statusId ?? meAgent.status) : null, inQueue: !!meAgent }, statuses: statuses.map((x) => ({ id: x.id, name: x.name })),
-      nextId: next?.id ?? null, canManage: manage, readOnly: role === "viewer", enabled: q.settings.enabled, unqueued,
+      nextId: next?.id ?? null, canManage: manage, readOnly: role === "viewer", enabled: q.settings.enabled, unqueued, who,
     },
   };
 }

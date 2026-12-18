@@ -111,6 +111,12 @@ test("an agent can hand a queued ticket to a colleague, an Admin or the Super Ad
     const { listTickets } = await import("../src/lib/cx/inbox/store");
     const queued = await listTickets(pid, owner, { view: "queued", assignee: a2, sort: "oldest" } as never, 50);
     assert.ok(queued.some((t) => t.id === loose.id), "listed in the Queued view under that agent");
+    // Each person's queue: agent2 sees it; agent1 (who doesn't hold it) doesn't; both see tickets still waiting.
+    const mine = async (u: string) => (await listTickets(pid, u, { view: "queued", sort: "oldest", queueFor: u } as never, 200)).map((t) => t.id);
+    assert.ok((await mine(a2)).includes(loose.id));
+    assert.ok(!(await mine(a1)).includes(loose.id), "not in the previous holder's queue");
+    await updateTickets(pid, [loose.id], { assignee_id: a1 }, "agent2"); // handed back
+    assert.ok((await mine(a1)).includes(loose.id) && !(await mine(a2)).includes(loose.id), "handed back: only in agent1's queue");
   } finally {
     await query("DELETE FROM projects WHERE id=$1", [pid]);
     await query("DELETE FROM users WHERE id = ANY($1::text[])", [[owner, admin, a1, a2]]);
