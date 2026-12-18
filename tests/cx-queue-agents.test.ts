@@ -102,6 +102,15 @@ test("an agent can hand a queued ticket to a colleague, an Admin or the Super Ad
     const load = Object.fromEntries((await queueAgents(pid)).map((a) => [a.id, a.load]));
     assert.equal(load[a2], 1 + (back.assignee_id === a2 ? 1 : 0));
     assert.equal(load[a1], back.assignee_id === a1 ? 1 : 0);
+
+    // A ticket that was never queued, assigned to an agent (e.g. from All conversations): it appears in their queue.
+    const loose = await createTicket({ projectId: pid, channelKind: "email", contact: { name: "L", email: `l-${tag}@h.test` } as never, subject: "loose", body: "hi" }) as { id: string };
+    await query("UPDATE cx_admin_ticket_state SET in_queue=false, queue_agent=NULL WHERE ticket_id=$1", [loose.id]);
+    await updateTickets(pid, [loose.id], { assignee_id: a2 }, "supervisor");
+    assert.deepEqual(await state(loose.id), { in_queue: true, queue_agent: a2, assignee_id: a2 });
+    const { listTickets } = await import("../src/lib/cx/inbox/store");
+    const queued = await listTickets(pid, owner, { view: "queued", assignee: a2, sort: "oldest" } as never, 50);
+    assert.ok(queued.some((t) => t.id === loose.id), "listed in the Queued view under that agent");
   } finally {
     await query("DELETE FROM projects WHERE id=$1", [pid]);
     await query("DELETE FROM users WHERE id = ANY($1::text[])", [[owner, admin, a1, a2]]);

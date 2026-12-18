@@ -113,9 +113,10 @@ export async function pauseAgent(projectId: string, userId: string, paused: bool
 }
 
 /**
- * A person (not the queue) changed the assignee of queued tickets, e.g. an agent handing a ticket they can't
- * answer to a colleague, an Admin or the Super Admin with a note:
- * - to an agent in the rotation: the ticket counts toward that agent's limit (no longer the previous agent's);
+ * A person (not the queue) changed the assignee of tickets, e.g. a supervisor assigning a ticket, or an agent handing
+ * one they can't answer to a colleague, an Admin or the Super Admin with a note:
+ * - to an agent in the rotation: the ticket is in that agent's queue (even if it wasn't queued before) and counts
+ *   toward their limit (no longer the previous agent's);
  * - to anyone else (Super Admin, Admin, Supervisor): it leaves the queue, so the queue never takes it back
  *   or hands it to someone else, and it stops counting toward the previous agent's limit;
  * - to nobody: it goes back to the waiting list and the queue assigns it again.
@@ -128,7 +129,14 @@ export async function handOff(projectId: string, ticketIds: string[], assigneeId
   }
   const inRotation = (await agentsOf(projectId)).some((m) => m.id === assigneeId && m.role === "agent" && !m.owner);
   if (inRotation)
-    await query("UPDATE cx_admin_ticket_state SET queue_agent=$3, assigned_at=now(), updated_at=now() WHERE project_id=$1 AND ticket_id = ANY($2) AND in_queue", [projectId, ticketIds, assigneeId]);
+    // Assigned to an agent: the ticket is in that agent's queue (Queued tickets, their limit), whether or not it was
+    // queued before (e.g. assigned from All conversations, or created while the queue was off).
+    await query(
+      `INSERT INTO cx_admin_ticket_state(ticket_id,project_id,in_queue,queued_at,queue_agent,assigned_at,updated_at)
+       SELECT t.id, t.project_id, true, now(), $3, now(), now() FROM cx_tickets t WHERE t.project_id=$1 AND t.id = ANY($2) AND t.status NOT IN ('solved','closed')
+       ON CONFLICT(ticket_id) DO UPDATE SET in_queue=true, queue_agent=$3, assigned_at=now(), queued_at=COALESCE(cx_admin_ticket_state.queued_at, now()), updated_at=now()`,
+      [projectId, ticketIds, assigneeId],
+    );
   else
     await query("UPDATE cx_admin_ticket_state SET in_queue=false, queue_agent=NULL, updated_at=now() WHERE project_id=$1 AND ticket_id = ANY($2) AND in_queue", [projectId, ticketIds]);
 }
