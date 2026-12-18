@@ -1,6 +1,7 @@
 "use server";
 
 import { AppError } from "@/lib/domain";
+import type { BulkCloseFilter } from "@/lib/cx/inbox/bulk-close";
 import { adminAction } from "@/lib/cx/admin/guard";
 import { deleteStatus, pauseAgent, resetQueue, runQueue, saveQueueSettings, saveStatus, saveTeamZone, setAgentSettings, setAgentStatus, type QueueSettings } from "@/lib/cx/admin/queue";
 import { requirePermission } from "@/lib/cx/admin/roles";
@@ -43,7 +44,7 @@ const superAdmin = <T,>(brand: string, fn: (u: { id: string; name: string }) => 
     if ((await baseRole(brand, u.id)) !== "owner") throw new AppError("Only the Super Admin can close old tickets in bulk.", 403);
     return fn(u);
   });
-export const previewBulkCloseAction = async (brand: string, date: string, time: string) =>
-  superAdmin(brand, async () => { const { previewBulkClose } = await import("@/lib/cx/inbox/bulk-close"); return previewBulkClose(brand, istMoment(date, time)); });
-export const bulkCloseAction = async (brand: string, date: string, time: string, label: string) =>
-  superAdmin(brand, async (u) => { const { bulkCloseBefore } = await import("@/lib/cx/inbox/bulk-close"); return bulkCloseBefore(brand, istMoment(date, time), u, label.slice(0, 80)); });
+export const previewBulkCloseAction = async (brand: string, date: string, time: string, filter: BulkCloseFilter = {}) =>
+  superAdmin(brand, async () => { const { previewBulkClose } = await import("@/lib/cx/inbox/bulk-close"); return previewBulkClose(brand, istMoment(date, time), filter); });
+export const bulkCloseAction = async (brand: string, date: string, time: string, label: string, filter: BulkCloseFilter = {}) =>
+  superAdmin(brand, async (u) => { const { bulkCloseBefore } = await import("@/lib/cx/inbox/bulk-close"); return bulkCloseBefore(brand, istMoment(date, time), u, label.slice(0, 160), filter); });

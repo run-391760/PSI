@@ -37,8 +37,25 @@ test("closing old tickets: only open tickets created before the moment, out of t
     await query("INSERT INTO cx_messages(id,ticket_id,direction,author_name,body,created_at) VALUES($1,$2,'in','Mashable','old article','2026-12-01T00:00:00Z')", [`m-${tag}`, e]);
     await query("INSERT INTO cx_inbox_ticket_meta(ticket_id,crm_status) VALUES($1,'wip')", [a]);
     const before = new Date("2026-12-10T10:00:00+05:30");
-    assert.deepEqual({ ...(await previewBulkClose(pid, before)), oldest: null }, { total: 3, assigned: 2, unassigned: 1, queued: 2, oldest: null });
-    const n = await bulkCloseBefore(pid, before, { id: owner, name: "Owner" }, "18/12/2026 10:00 AM IST");
+    { const { total, assigned, unassigned, queued } = await previewBulkClose(pid, before); assert.deepEqual({ total, assigned, unassigned, queued }, { total: 3, assigned: 2, unassigned: 1, queued: 2 }); }
+    // Filters narrow the preview (and the close, which uses the same conditions).
+    const count = async (f: object) => (await previewBulkClose(pid, before, f)).total;
+    assert.equal(await count({ assignees: [agent] }), 2);
+    assert.equal(await count({ assignees: ["none"] }), 1);
+    assert.equal(await count({ queue: "in_agent" }), 2);
+    assert.equal(await count({ queue: "not_queued" }), 1);
+    assert.equal(await count({ platforms: ["email"] }), 3);
+    assert.equal(await count({ platforms: ["facebook"] }), 0);
+    assert.equal(await count({ statuses: ["pending"] }), 1);
+    assert.equal(await count({ statuses: ["wip"] }), 1, "effective status (WIP overlay)");
+    assert.equal(await count({ priorities: ["high"] }), 0);
+    const pv = await previewBulkClose(pid, before);
+    assert.deepEqual(pv.byPlatform, [{ id: "email", n: 3 }]);
+    assert.equal(pv.byAssignee.find((a) => a.id === agent)?.n, 2);
+    // Closing with a filter only closes those.
+    assert.equal(await bulkCloseBefore(pid, before, { id: owner, name: "Owner" }, "x", { assignees: ["none"] }), 1);
+    assert.equal((await query<{ status: string }>("SELECT status FROM cx_tickets WHERE id=$1", [b]))[0]!.status, "closed");
+    const n = 1 + await bulkCloseBefore(pid, before, { id: owner, name: "Owner" }, "18/12/2026 10:00 AM IST");
     assert.equal(n, 3);
     const st = Object.fromEntries((await query<{ id: string; status: string; assignee_id: string | null }>("SELECT id,status,assignee_id FROM cx_tickets WHERE project_id=$1", [pid])).map((r) => [r.id, r]));
     assert.equal(st[a].status, "closed"); assert.equal(st[a].assignee_id, agent, "keeps its assignee");
