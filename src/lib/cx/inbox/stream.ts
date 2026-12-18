@@ -20,6 +20,8 @@ export const TICKET_SORT_OPTIONS: [string, string][] = [...SORT_OPTIONS, ["prior
 /** Filters shared by every stream page. Dates are ISO yyyy-mm-dd (the URL also accepts dd/mm/yyyy). */
 export type StreamFilters = {
   q?: string; from?: string; to?: string; media: string[]; sort: "latest" | "oldest" | string;
+  /** Optional times of day (HH:MM, IST) on the from / to dates: ?from=2026-12-16T10:00&to=2026-12-17T14:00. */
+  fromTime?: string; toTime?: string;
   sentiment?: string; status?: string; assignee?: string; priority?: string; tag?: string; lang?: string; attach?: boolean; cls?: string;
   profile?: string; topic?: string; group?: string; direction?: string; kind?: string; page: number;
 };
@@ -52,10 +54,18 @@ export function dmy(iso: string | null | undefined): string {
   return r ? `${r[3]}/${r[2]}/${r[1]}` : "";
 }
 /** "29/09/2026 - 05/10/2026", "From 29/09/2026", "Until …" or "" when no range. */
-export function rangeLabel(from?: string, to?: string) {
-  if (from && to) return `${dmy(from)} - ${dmy(to)}`;
-  if (from) return `From ${dmy(from)}`;
-  if (to) return `Until ${dmy(to)}`;
+/** "14:05" → "2:05 PM" (12-hour clock). */
+export function clock12(hhmm: string) {
+  const r = /^(\d{2}):(\d{2})$/.exec(hhmm);
+  if (!r) return hhmm;
+  const h = Number(r[1]);
+  return `${h % 12 || 12}:${r[2]} ${h < 12 ? "AM" : "PM"}`;
+}
+export function rangeLabel(from?: string, to?: string, fromTime?: string, toTime?: string) {
+  const a = from ? `${dmy(from)}${fromTime ? ` ${clock12(fromTime)}` : ""}` : "", b = to ? `${dmy(to)}${toTime ? ` ${clock12(toTime)}` : ""}` : "";
+  if (a && b) return `${a} - ${b}`;
+  if (a) return `From ${a}`;
+  if (b) return `Until ${b}`;
   return "";
 }
 
@@ -83,33 +93,63 @@ export function matchPreset(from?: string, to?: string, now = new Date()) {
 
 /** Missing dates use the last week; ?from=all explicitly keeps the full history available. */
 export function streamDateRange(fromValue?: string | null, toValue?: string | null, now = new Date()) {
-  let from = parseDate(fromValue), to = parseDate(toValue);
+  const a = splitDateTime(fromValue), b = splitDateTime(toValue);
+  let from = parseDate(a.date), to = parseDate(b.date);
+  let fromTime = from ? a.time : undefined, toTime = to ? b.time : undefined;
   if (!from && !to && fromValue !== "all") ({ from, to } = presetRange("7", now)!);
-  if (from && to && from > to) [from, to] = [to, from];
-  return { from, to };
+  if (from && to && `${from} ${fromTime ?? "00:00"}` > `${to} ${toTime ?? "23:59"}`) [from, to, fromTime, toTime] = [to, from, toTime, fromTime];
+  return { from, to, ...(fromTime ? { fromTime } : {}), ...(toTime ? { toTime } : {}) } as { from?: string; to?: string; fromTime?: string; toTime?: string };
 }
 
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** "2026-12-16T10:00" → { date: "2026-12-16", time: "10:00" }; a bad or missing time is dropped. */
+export function splitDateTime(v: string | null | undefined): { date: string; time?: string } {
+  const m = /^(.*?)(?:[T ](\d{2}:\d{2}))?$/.exec((v ?? "").trim());
+  return { date: m?.[1] ?? "", time: m?.[2] && TIME_RE.test(m[2]) ? m[2] : undefined };
+}
+/** URL value for a date with an optional time: "2026-12-16" or "2026-12-16T10:00". */
+export const joinDateTime = (date: string, time?: string | null) => (date && time && TIME_RE.test(time) ? `${date}T${time}` : date);
+
+/**
+ * SQL bounds for a date range in Indian time (the team's day), with optional times of day: from = that day at
+ * fromTime (or 00:00 IST), to = that day at toTime inclusive of the minute (or the end of the day, IST).
+ */
+export function rangeSql(col: string, r: { from?: string | null; to?: string | null; fromTime?: string | null; toTime?: string | null }, p: (v: unknown) => string): string[] {
+  const out: string[] = [];
+  const ok = (d?: string | null) => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d);
+  if (ok(r.from)) out.push(`${col} >= (${p(`${r.from} ${r.fromTime && TIME_RE.test(r.fromTime) ? r.fromTime : "00:00"}`)}::timestamp AT TIME ZONE 'Asia/Kolkata')`);
+  if (ok(r.to)) out.push(r.toTime && TIME_RE.test(r.toTime)
+    ? `${col} < (${p(`${r.to} ${r.toTime}`)}::timestamp AT TIME ZONE 'Asia/Kolkata') + interval '1 minute'`
+    : `${col} < ((${p(r.to)}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`);
+  return out;
+}
+/** A timestamp as "YYYY-MM-DD HH:MM" in Indian time (for comparing with the range in memory). */
+export const istMinute = (iso: string | null | undefined) => (iso ? new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 16).replace("T", " ") : "");
+
 export function parseStreamFilters(sp: SearchParams): StreamFilters {
-  const { from, to } = streamDateRange(str(sp, "from"), str(sp, "to"));
+  const { from, to, fromTime, toTime } = streamDateRange(str(sp, "from"), str(sp, "to"));
   const sort = str(sp, "sort") ?? "latest";
-  const sentiment = str(sp, "sentiment")?.toLowerCase();
-  const priority = str(sp, "priority")?.toLowerCase();
-  const direction = str(sp, "direction")?.toLowerCase();
-  const kind = str(sp, "kind")?.toLowerCase();
+  // Multi-select filters arrive comma-separated; unknown values are dropped.
+  const some = (k: string, ok: (v: string) => boolean) => { const v = [...new Set((str(sp, k) ?? "").toLowerCase().split(",").map((x) => x.trim()).filter(ok))]; return v.length ? v.join(",") : undefined; };
+  const sentiment = some("sentiment", (v) => SENTIMENTS.has(v));
+  const priority = some("priority", (v) => PRIORITIES.has(v));
+  const direction = some("direction", (v) => DIRECTIONS.has(v));
+  const kind = some("kind", (v) => KINDS.has(v));
+  const lang = some("lang", (v) => /^[a-z]{2,3}$/.test(v));
   return {
-    q: str(sp, "q"), from, to, media: parseMediaParam(str(sp, "media")),
+    q: str(sp, "q"), from, to, fromTime, toTime, media: parseMediaParam(str(sp, "media")),
     sort: /^[a-z]{3,10}$/.test(sort) ? sort : "latest",
-    sentiment: sentiment && SENTIMENTS.has(sentiment) ? sentiment : undefined,
+    sentiment,
     status: str(sp, "status")?.toLowerCase(),
     assignee: str(sp, "assignee"),
-    priority: priority && PRIORITIES.has(priority) ? priority : undefined,
+    priority,
     tag: str(sp, "tag"),
-    lang: /^[a-z]{2,3}$/i.test(str(sp, "lang") ?? "") ? str(sp, "lang")!.toLowerCase() : undefined,
+    lang,
     attach: str(sp, "attach") === "1",
     cls: str(sp, "cls"),
     profile: str(sp, "profile"), topic: str(sp, "topic"), group: str(sp, "group"),
-    direction: direction && DIRECTIONS.has(direction) ? direction : undefined,
-    kind: kind && KINDS.has(kind) ? kind : undefined,
+    direction,
+    kind,
     page: Math.min(10_000, Math.max(1, Math.floor(Number(str(sp, "page")) || 1))),
   };
 }
@@ -354,12 +394,13 @@ export function filterCards(cards: CardItem[], f: Partial<StreamFilters> & { cha
   return cards.filter((c) => {
     if (!skip.has("media") && f.media?.length && !f.media.includes(c.mediaType)) return false;
     if (!skip.has("profile") && key && c.profileKey !== key) return false;
-    const day = (c.at ?? "").slice(0, 10);
-    if (f.from && day < f.from) return false;
-    if (f.to && day > f.to) return false;
-    if (f.sentiment && c.sentiment !== f.sentiment) return false;
-    if (f.assignee && (f.assignee === "none" ? c.assigneeId : c.assigneeId !== f.assignee)) return false;
-    if (f.kind && c.kind !== f.kind) return false;
+    const at = istMinute(c.at);
+    if (f.from && at < `${f.from} ${f.fromTime ?? "00:00"}`) return false;
+    if (f.to && at > `${f.to} ${f.toTime ?? "23:59"}`) return false;
+    const any = (v: string | undefined, x: string | null) => !v || v.split(",").includes(x ?? "");
+    if (!any(f.sentiment, c.sentiment)) return false;
+    if (f.assignee && !f.assignee.split(",").some((a) => (a === "none" ? !c.assigneeId : c.assigneeId === a))) return false;
+    if (!any(f.kind, c.kind)) return false;
     if (q && ![c.body, c.author, c.handle ?? "", c.first?.body ?? "", c.note ?? "", c.number != null ? `#${c.number}` : ""].some((x) => x.toLowerCase().includes(q))) return false;
     return true;
   });

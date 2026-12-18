@@ -13,6 +13,7 @@ import { getInboxSettings } from "./settings";
 import { groupScope, groupTicketSql } from "@/lib/cx/ops/groups";
 import { MEDIA_SQL } from "@/lib/cx/ops/media";
 import { parseMediaParam } from "@/lib/cx/ops/model";
+import { rangeSql } from "./stream";
 import { decodeScope, isEmptyScope, ticketScopeSql, type ResolvedScope } from "@/lib/cx/ops/scope-model";
 
 /**
@@ -89,7 +90,7 @@ function viewSql(view: View, userParam: string) {
 export type SortKey = "priority" | "sla" | "newest" | "oldest" | "updated" | "latest";
 export type TicketFilters = {
   view?: View; q?: string; channel?: string; priority?: string; status?: string; tag?: string; team?: string; assignee?: string; sentiment?: string;
-  from?: string; to?: string; profile?: string; topic?: string; escalated?: string; email?: string; severity?: string; sort?: SortKey | string;
+  from?: string; to?: string; fromTime?: string; toTime?: string; profile?: string; topic?: string; escalated?: string; email?: string; severity?: string; sort?: SortKey | string;
   /** Profile group id (cx_ops_profile_groups), media types (comma list, see ops/model MEDIA_TYPES), post key (cx_ops_ticket_posts). */
   group?: string; media?: string; post?: string;
   /** WP-K2 "More Filters": language code, has attachments ("1"), classification id. */
@@ -103,6 +104,8 @@ export type TicketFilters = {
 };
 const normStatus = (v: string) => { const s = v.toLowerCase().replace(/[- ]/g, "_"); return s === "resolved" ? "solved" : s === "work_in_progress" ? "wip" : s === "followup" ? "follow_up" : s; };
 const isDate = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+/** "a,b" → ["a","b"] (trimmed, unique, at most 50). */
+const csv = (v: string) => [...new Set(v.split(",").map((x) => x.trim()).filter(Boolean))].slice(0, 50);
 
 /** SQL condition for one `field:value` search term (null = not SQL-backed, e.g. custom fields). */
 function termSql(term: SearchTerm, p: (v: unknown) => string, userParam: string, lockDaysParam: string): string | null {
@@ -164,19 +167,22 @@ async function ticketWhere(projectId: string, userId: string, f: TicketFilters, 
   const where = [`t.project_id=$1`, `$2::text IS NOT NULL`, `$3::int IS NOT NULL`];
   if (opts.ids) where.push(`t.id = ANY(${p(opts.ids)})`);
   else if (!omit.has("view")) where.push(viewSql((f.view as View) ?? "open", "$2"));
-  if (f.channel) where.push(`t.channel_kind=${p(f.channel)}`);
-  if (f.priority) where.push(`t.priority=${p(f.priority)}`);
+  // Filters take one value or several (comma-separated, from the multi-select filters).
+  if (f.channel) where.push(`t.channel_kind = ANY(${p(csv(f.channel))}::text[])`);
+  if (f.priority) where.push(`t.priority = ANY(${p(csv(f.priority))}::text[])`);
   if (f.status && !omit.has("status")) {
     const list = [...new Set(f.status.split(",").map((x) => normStatus(x.trim())).filter(Boolean))].slice(0, 12);
     where.push(list.length > 1 ? `${CRM_SQL} = ANY(${p(list)}::text[])` : `${CRM_SQL}=${p(list[0] ?? "")}`);
   }
   if (f.team) where.push(`t.team=${p(f.team)}`);
-  if (f.sentiment) where.push(`t.sentiment=${p(f.sentiment)}`);
-  if (f.assignee && !omit.has("assignee")) where.push(f.assignee === "none" ? "t.assignee_id IS NULL" : `t.assignee_id=${p(f.assignee)}`);
-  if (f.tag) where.push(`t.tags ? ${p(f.tag)}`);
+  if (f.sentiment) where.push(`t.sentiment = ANY(${p(csv(f.sentiment))}::text[])`);
+  if (f.assignee && !omit.has("assignee")) {
+    const ids = csv(f.assignee), none = ids.includes("none"), people = ids.filter((x) => x !== "none");
+    where.push(none && people.length ? `(t.assignee_id IS NULL OR t.assignee_id = ANY(${p(people)}::text[]))` : none ? "t.assignee_id IS NULL" : `t.assignee_id = ANY(${p(people)}::text[])`);
+  }
+  if (f.tag) where.push(`t.tags ?| ${p(csv(f.tag))}::text[]`);
   if (f.severity) where.push(`lower(tm.severity)=${p(f.severity.toLowerCase())}`);
-  if (isDate(f.from)) where.push(`t.created_at >= ${p(f.from)}::date`);
-  if (isDate(f.to)) where.push(`t.created_at < (${p(f.to)}::date + 1)`);
+  where.push(...rangeSql("t.created_at", { from: isDate(f.from) ? f.from : null, to: isDate(f.to) ? f.to : null, fromTime: f.fromTime, toTime: f.toTime }, p));
   if (f.profile && !omit.has("profile")) where.push(`t.channel_id=${p(f.profile)}`);
   if (f.topic && !omit.has("profile")) where.push(`EXISTS (SELECT 1 FROM cx_mentions mn WHERE mn.ticket_id=t.id AND mn.topic_id=${p(f.topic)})`);
   if (f.escalated === "1") where.push("tm.escalated_at IS NOT NULL");
@@ -190,13 +196,13 @@ async function ticketWhere(projectId: string, userId: string, f: TicketFilters, 
   const media = parseMediaParam(f.media);
   if (media.length && !omit.has("media")) where.push(`${MEDIA_SQL} = ANY(${p(media)}::text[])`);
   if (f.post) where.push(`EXISTS (SELECT 1 FROM cx_ops_ticket_posts tp WHERE tp.ticket_id=t.id AND tp.post_key=${p(f.post)})`);
-  if (f.lang && /^[a-z]{2,3}$/.test(f.lang)) where.push(`t.language=${p(f.lang)}`);
+  if (f.lang) { const langs = csv(f.lang).filter((l) => /^[a-z]{2,3}$/.test(l)); if (langs.length) where.push(`t.language = ANY(${p(langs)}::text[])`); }
   if (f.reviewed === "1") where.push("EXISTS (SELECT 1 FROM cx_ticket_reviews rv WHERE rv.ticket_id=t.id)");
   // Non-actionable: tickets marked ignored / spam (stored as closed with the "ignored" CRM status).
   if (f.actionable === "nonactionable") where.push("(tm.crm_status='ignored' AND t.status='closed')");
   else if (f.actionable === "actionable") where.push("NOT (COALESCE(tm.crm_status,'')='ignored' AND t.status='closed')");
   if (f.attach === "1") where.push("EXISTS (SELECT 1 FROM cx_messages ma WHERE ma.ticket_id=t.id AND ma.attachments <> '[]'::jsonb)");
-  if (f.cls) where.push(`EXISTS (SELECT 1 FROM cx_admin_ticket_fields tf WHERE tf.ticket_id=t.id AND tf.classification_ids ? ${p(f.cls)})`);
+  if (f.cls) where.push(`EXISTS (SELECT 1 FROM cx_admin_ticket_fields tf WHERE tf.ticket_id=t.id AND tf.classification_ids ?| ${p(csv(f.cls))}::text[])`);
   const SENT = "EXISTS (SELECT 1 FROM cx_inbox_emails e WHERE e.ticket_id=t.id AND e.status='sent')";
   const RECEIVED = "EXISTS (SELECT 1 FROM cx_messages mi WHERE mi.ticket_id=t.id AND mi.direction='in' AND mi.created_at > (SELECT min(e.created_at) FROM cx_inbox_emails e WHERE e.ticket_id=t.id AND e.status='sent'))";
   if (f.email === "sent") where.push(`${SENT} AND NOT ${RECEIVED}`);

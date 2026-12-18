@@ -22,7 +22,7 @@ import { TaskDialog } from "@/components/cx/ops/task-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, Menu } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
-import { SETTABLE_STATUSES, type CrmStatus } from "@/lib/cx/inbox/model";
+import { crmLabel, statusActions, type CrmStatus } from "@/lib/cx/inbox/model";
 import type { TicketPatch } from "@/lib/cx/inbox/store";
 import { isImage, isVideo, needsClamp, richSegments, ticketHref, type CardItem, type CardMedia } from "@/lib/cx/inbox/stream";
 import { profileBadge } from "@/lib/cx/ops/model";
@@ -362,7 +362,7 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
           </div>
         )}
       </Menu>
-      <Tool icon={<CircleCheck className="h-[20px] w-[20px]" />} label={done ? "Reopen" : "Close ticket"} active={done} off={readOnly} busy={busy === "close"} onClick={() => onPatch("close", { status: done ? "reopened" : "closed" })} />
+      <Tool icon={<CircleCheck className="h-[20px] w-[20px]" />} label={done ? "Reopen" : "Close"} active={done} off={readOnly} busy={busy === "close"} onClick={() => onPatch("close", { status: done ? "reopened" : "closed" })} />
       <Tool icon={<ClipboardPlus className="h-[20px] w-[20px]" />} label="Create task" off={readOnly} onClick={onTask} />
       <Menu floating align="right" trigger={() => <span className="inline-flex h-[36px] w-[36px] items-center justify-center rounded border border-border text-text-2 hover:bg-surface-3" title="More" aria-label="More actions"><MoreHorizontal className="h-[20px] w-[20px]" /></span>}>
         {(close) => (
@@ -376,7 +376,8 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onCreate, onTask, 
               <>
                 <div className="my-1 border-t border-border" />
                 <div className="px-3 pt-0.5 pb-0.5 text-[11px] font-medium text-text-3 uppercase">Status</div>
-                {SETTABLE_STATUSES.filter((s) => s.id !== "new").map((s) => <MI key={s.id} label={s.label} active={c.status === s.id} onClick={() => { close(); onPatch("status", { status: s.id as CrmStatus }); }} />)}
+                {c.status && <div className="px-3 pb-1 text-[12px] text-text-3">Now: <span className="font-medium text-text-2">{crmLabel(c.status)}</span></div>}
+                {statusActions(c.status).map((s) => <MI key={s.id} label={s.label} onClick={() => { close(); onPatch("status", { status: s.id }); }} />)}
                 <div className="my-1 border-t border-border" />
                 <div className="px-3 pt-0.5 pb-0.5 text-[11px] font-medium text-text-3 uppercase">Priority</div>
                 {(["urgent", "high", "normal", "low"] as const).map((p) => <MI key={p} label={p[0].toUpperCase() + p.slice(1)} active={c.priority === p} onClick={() => { close(); onPatch("prio", { priority: p }); }} />)}
@@ -502,7 +503,7 @@ function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-8 rounded-md border border-border-strong bg-surface px-2 text-[12.5px] text-text" aria-label="Status after sending">
           <option value="">Keep status</option>
-          {SETTABLE_STATUSES.filter((s) => s.id !== "new").map((s) => <option key={s.id} value={s.id}>Then: {s.label}</option>)}
+          {statusActions(c.status).map((s) => <option key={s.id} value={s.id}>Then: {s.label}</option>)}
         </select>
         <Link href={ticketHref(brand, c.ticketId!)} className={cn("text-[12px] hover:underline", ACCENT_TEXT)}>Full composer (attachments, canned, private reply) →</Link>
         <span className="ml-auto flex gap-2">

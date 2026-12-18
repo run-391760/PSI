@@ -25,6 +25,9 @@ const config: NextConfig = {
   async redirects() {
     const to = (source: string, destination: string) => ({ source, destination, permanent: false });
     return [
+      // The CX home is the inbox: an HTTP redirect (one hop) instead of a redirect from the page, which after sign-in
+      // made the browser re-request /cx hundreds of times before it moved on.
+      to("/cx", "/cx/inbox"),
       to("/cx/messages", "/cx/inbox"),
       to("/cx/search", "/cx/inbox"),
       to("/cx/mentions-tracker", "/cx/listening/platforms"),

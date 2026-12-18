@@ -19,7 +19,7 @@ import { mergeAction, newTicketAction, updateTicketsAction } from "@/app/(app)/c
 import { runQuickActionAction } from "@/app/(app)/cx/settings/automation/admin-actions";
 import type { Signals } from "@/lib/cx/insights/signals";
 import type { ClassificationNode, FieldDef } from "@/lib/cx/admin/fields";
-import { applySuggestion, CRM_STATUSES, crmLabel, searchSuggestions, SETTABLE_STATUSES, toPlainText, type InboxPrefs, type InboxSettings } from "@/lib/cx/inbox/model";
+import { applySuggestion, CRM_STATUSES, crmLabel, searchSuggestions, SETTABLE_STATUSES, statusAction, toPlainText, type InboxPrefs, type InboxSettings } from "@/lib/cx/inbox/model";
 import type { Agent, Canned, PanelCounts, TicketDetail, TicketFilters, TicketListRow, View } from "@/lib/cx/inbox/store";
 import type { Task } from "@/lib/cx/ops/tasks";
 import { formatSpan } from "@/lib/cx/inbox/sla";
@@ -396,7 +396,7 @@ function InboxInner(props: InboxProps) {
       <span className="font-medium text-text">{checked.size} selected</span>
       <Button size="sm" variant="ghost" onClick={() => bulk({ assignee_id: props.me.id })}>Assign to me</Button>
       <Button size="sm" variant="ghost" onClick={() => bulk({ status: "solved" })}>Resolve</Button>
-      <BulkSelect label="Status" onPick={(v) => bulk({ status: v as TicketListRow["crm_status"] })} options={bulkStatuses.map((s) => [s.id, s.label])} />
+      <BulkSelect label="Status" onPick={(v) => bulk({ status: v as TicketListRow["crm_status"] })} options={bulkStatuses.map((s) => [s.id, statusAction(s.id)])} />
       <BulkSelect label="Priority" onPick={(v) => bulk({ priority: v as TicketListRow["priority"] })} options={[["urgent", "Urgent"], ["high", "High"], ["normal", "Normal"], ["low", "Low"]]} />
       {props.severities.length > 0 && <BulkSelect label="Severity" onPick={(v) => bulk({ severity: v === "-" ? null : v })} options={[["-", "Not set"], ...props.severities.map((s) => [s, s] as [string, string])]} />}
       <BulkSelect label="Assign" onPick={(v) => bulk({ assignee_id: v === "-" ? null : v })} options={[["-", "Unassigned"], ...props.agents.map((a) => [a.id, a.name] as [string, string])]} />
@@ -473,7 +473,7 @@ function InboxInner(props: InboxProps) {
               )}
             </section>
           ) : (
-            <div className="cx-conversation-layout flex min-h-[560px] min-w-0 overflow-hidden rounded-lg border border-border bg-surface shadow-card lg:h-[max(32rem,calc(100dvh-var(--cx-header-height)-9rem))] lg:min-h-0">
+            <div className="cx-conversation-layout flex min-h-[560px] min-w-0 overflow-hidden rounded-lg border border-border bg-surface shadow-card lg:h-[max(26rem,calc(100dvh-var(--cx-header-height)-9rem))] lg:min-h-0">
               {/* ---------------------------------------------------------------- list */}
               <section className={cn("flex w-full min-w-0 flex-col border-border lg:w-[410px] lg:shrink-0 lg:border-r", selected && "hidden lg:flex", cards && selected && "lg:hidden")} aria-label="Tickets">
                 {header}

@@ -31,6 +31,27 @@ export const isCrmStatus = (s: unknown): s is CrmStatus => CRM_STATUSES.some((x)
 export const crmLabel = (s: string | null | undefined) => CRM_STATUSES.find((x) => x.id === s)?.label ?? (s ? s[0].toUpperCase() + s.slice(1).replace("_", " ") : "n/a");
 export const DONE_STATUSES = new Set(["solved", "closed", "ignored"]);
 
+/**
+ * Status names describe what a ticket IS (Reopened, Resolved); actions that change it use verbs, the same way
+ * everywhere (Reopen, Resolve, Close, like Bookmark or Assign).
+ */
+const STATUS_ACTION: Record<string, string> = {
+  open: "Open", wip: "Start work (WIP)", reopened: "Reopen", follow_up: "Follow up", pending: "Mark pending",
+  on_hold: "Put on hold", solved: "Resolve", closed: "Close", ignored: "Ignore (spam)",
+};
+export const statusAction = (id: string) => STATUS_ACTION[id] ?? crmLabel(id);
+/**
+ * Status actions for a ticket in its current status: "Reopen" once it's resolved, closed or ignored (instead of
+ * "Open"), "Open" otherwise; never the status it already has. Without a current status (bulk), every action.
+ */
+export function statusActions(current?: string | null): { id: CrmStatus; label: string }[] {
+  const known = current != null && current !== "";
+  const done = known && DONE_STATUSES.has(current!);
+  return SETTABLE_STATUSES
+    .filter((s) => s.id !== "new" && (!known || s.id !== current) && (!known || (done ? s.id !== "open" : s.id !== "reopened")))
+    .map((s) => ({ id: s.id, label: statusAction(s.id) }));
+}
+
 /** Stored representation of a settable CRM status: core status + overlay (null clears the overlay). */
 export function toStored(s: CrmStatus): { status: BaseStatus; overlay: Overlay | null } {
   const def = CRM_STATUSES.find((x) => x.id === s);

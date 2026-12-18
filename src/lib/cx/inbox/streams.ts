@@ -4,7 +4,7 @@ import { listBookmarks } from "@/lib/cx/ops/bookmarks";
 import { listTickets, type TicketListRow } from "./store";
 import { decodeScope, isEmptyScope, ticketScopeSql, type ResolvedScope } from "@/lib/cx/ops/scope-model";
 import { resolveScope } from "@/lib/cx/ops/scope";
-import { cardFacets, filterCards, messageCard, mentionCard, sortCards, ticketCard, type CardItem, type MentionCardRow, type MessageCardRow, type StreamFilters } from "./stream";
+import { cardFacets, filterCards, messageCard, mentionCard, rangeSql, sortCards, ticketCard, type CardItem, type MentionCardRow, type MessageCardRow, type StreamFilters } from "./stream";
 
 /**
  * Server queries behind the Konnect-style streams (server only; callers verified brand access).
@@ -125,12 +125,11 @@ export async function queuedStream(projectId: string, userId: string, f: ScopeF)
  * Listening mentions that never became tickets, as cards (inbox "All" view and Type → Listening): newest first,
  * in the date range, matching the search text, sentiment and topic when set.
  */
-export async function listeningCards(projectId: string, f: { from?: string | null; to?: string | null; q?: string | null; sentiment?: string | null; topic?: string | null }, limit = 300): Promise<CardItem[]> {
+export async function listeningCards(projectId: string, f: { from?: string | null; to?: string | null; fromTime?: string | null; toTime?: string | null; q?: string | null; sentiment?: string | null; topic?: string | null }, limit = 300): Promise<CardItem[]> {
   const params: unknown[] = [projectId];
   const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
   const where = ["mn.project_id=$1", "mn.ticket_id IS NULL"];
-  if (f.from) where.push(`COALESCE(mn.published_at, mn.fetched_at) >= ${p(f.from)}::date`);
-  if (f.to) where.push(`COALESCE(mn.published_at, mn.fetched_at) < ${p(f.to)}::date + 1`);
+  where.push(...rangeSql("COALESCE(mn.published_at, mn.fetched_at)", f, p));
   if (f.q?.trim()) where.push(`(mn.body ILIKE ${p(`%${f.q.trim()}%`)} OR mn.title ILIKE $${params.length} OR mn.author ILIKE $${params.length})`);
   if (f.sentiment) where.push(`mn.sentiment = ANY(${p(f.sentiment.split(","))})`);
   if (f.topic) where.push(`mn.topic_id = ${p(f.topic)}`);

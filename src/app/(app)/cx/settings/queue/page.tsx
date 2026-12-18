@@ -6,6 +6,7 @@ import { getQueueSettings, listStatuses, queueAgents, statusLog, teamZones, wait
 import { adminSettings } from "@/lib/cx/admin/settings";
 import { listUserGroups } from "@/lib/cx/admin/users";
 import { AdminHeader, adminPage, tabHref } from "../_admin/shell";
+import { CloseOldTicketsPanel } from "./close-old-client";
 import { QueueAgentsPanel, QueueSettingsPanel, SegmentsPanel, StatusesPanel, WaitingPanel } from "./queue-client";
 
 export const metadata: Metadata = { title: "Queue & assignment" };
@@ -34,10 +35,12 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
         { href: tabHref(PATH, brand.id, "statuses"), label: "Statuses & hours", count: statuses.length },
         { href: tabHref(PATH, brand.id, "segments"), label: "Segments", count: settings.segments.length },
         { href: tabHref(PATH, brand.id, "live"), label: "Live queue", count: waiting.length },
+        ...(brand.role === "owner" ? [{ href: tabHref(PATH, brand.id, "close"), label: "Close old tickets" }] : []),
       ]} />
       {tab === "agents" ? <QueueAgentsPanel brand={brand.id} agents={agents} statuses={statuses} />
         : tab === "statuses" ? <StatusesPanel brand={brand.id} statuses={statuses} zones={await teamZones(brand.id)} />
         : tab === "segments" ? <SegmentsPanel brand={brand.id} settings={s} timer={timer} userGroups={(await listUserGroups(brand.id)).map((g) => ({ id: g.id, name: g.name, members: g.memberIds.length }))} />
+        : tab === "close" && brand.role === "owner" ? <CloseOldTicketsPanel brand={brand.id} brandName={brand.name} />
         : tab === "live" ? <WaitingPanel brand={brand.id} waiting={waiting} agents={agents} log={await statusLog(brand.id)} timerMinutes={admin.queueTimerMinutes} />
         : <QueueSettingsPanel brand={brand.id} settings={s} timer={timer} />}
     </Page>

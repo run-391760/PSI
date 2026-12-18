@@ -16,15 +16,19 @@ const credentials = z.object({
 export async function loginAction(_: AuthState, form: FormData): Promise<AuthState> {
   const parsed = credentials.safeParse({ email: form.get("email"), password: form.get("password") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  let uid: string;
   try {
     await rateLimit(`login:${hash(parsed.data.email)}`, 10, 900);
-    const uid = await login(parsed.data.email, parsed.data.password);
+    uid = await login(parsed.data.email, parsed.data.password);
     await import("@/lib/cx/admin/activity").then((a) => a.trackUser(uid, "auth.signin", "email and password"));
   } catch (e) {
     return { error: e instanceof AppError ? e.message : "Sign-in failed. Try again." };
   }
-  const next = String(form.get("next") || "/dashboard");
-  redirect(localRedirect(next, "/dashboard"));
+  // People without the SEO workspace start in the CX inbox (no detour through /dashboard).
+  const { seoAccess } = await import("@/lib/seo/access/members");
+  const home = (await seoAccess(uid).catch(() => ({ seo: true }))).seo ? "/dashboard" : "/cx/inbox";
+  const next = String(form.get("next") || home);
+  redirect(localRedirect(next, home));
 }
 
 export async function registerAction(_: AuthState, form: FormData): Promise<AuthState> {

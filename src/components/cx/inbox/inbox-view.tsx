@@ -57,15 +57,21 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   // Type: everything (the All view's default: tickets, non-actionable tickets and listening mentions), actionable
   // tickets only (other views' default), non-actionable (ignored / spam) tickets, or listening mentions only.
   const TYPES = ["all", "actionable", "nonactionable", "listening"] as const;
-  const type = (TYPES as readonly string[]).includes(s("type") ?? "") ? (s("type") as (typeof TYPES)[number]) : view === "all" ? "all" : "actionable";
-  const includeListening = type === "all" || type === "listening";
+  // Type is multi-select (?type=actionable,listening); "all" = every type (older links).
+  const picked = (s("type") ?? "").split(",").filter((x) => (TYPES as readonly string[]).includes(x));
+  const types = new Set(picked.length ? picked : [view === "all" ? "all" : "actionable"]);
+  if (types.has("all")) ["actionable", "nonactionable", "listening"].forEach((x) => types.add(x));
+  const includeListening = types.has("listening");
+  const anyTickets = types.has("actionable") || types.has("nonactionable");
+  const ticketKind = types.has("actionable") && types.has("nonactionable") ? undefined : types.has("actionable") ? "actionable" as const : types.has("nonactionable") ? "nonactionable" as const : undefined;
+  const type = !anyTickets ? "listening" : includeListening ? "all" : ticketKind ?? "tickets";
   const [revision, defs] = await Promise.all([
     inboxRevision(brand.id, includeListening).catch(() => null),
     getFieldDefs(brand.id).catch(() => []),
   ]);
   const fieldDefs = defs.filter((d) => d.scope === "ticket");
   const fieldKeys = fieldDefs.map((d) => d.key);
-  const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group, actionable: type === "actionable" || type === "nonactionable" ? type : undefined };
+  const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group, actionable: ticketKind };
   const ticketId = s("t") ?? s("ticket");
   const detail = ticketId ? getTicket(brand.id, ticketId).then(async (selected) => {
     if (!selected) return null;
@@ -79,7 +85,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   }) : null;
   const [tickets, counts, stats, teams, canned, policies, settings, signature, usedSeverities, suggestions, mailCh,
     topics, listening, channels, groups, panel, quickActionRows, sd, qd, ticket] = await Promise.all([
-    type === "listening" ? [] : listTickets(brand.id, user.id, listFilters, 300, { fieldKeys }),
+    !anyTickets ? [] : listTickets(brand.id, user.id, listFilters, 300, { fieldKeys }),
     viewCounts(brand.id, user.id, listFilters),
     inboxStats(brand.id),
     listTeams(brand.id),
@@ -91,7 +97,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
     emailSuggestions(brand.id),
     emailChannel(brand.id),
     query<{ id: string; name: string }>("SELECT id,name FROM cx_topics WHERE project_id=$1 ORDER BY name", [brand.id]),
-    includeListening ? listeningCards(brand.id, { from: filters.from ?? null, to: filters.to ?? null, q: filters.q ?? null, sentiment: filters.sentiment ?? null, topic: filters.topic ?? null }).catch(() => []) : [],
+    includeListening ? listeningCards(brand.id, { from: filters.from ?? null, to: filters.to ?? null, fromTime: filters.fromTime ?? null, toTime: filters.toTime ?? null, q: filters.q ?? null, sentiment: filters.sentiment ?? null, topic: filters.topic ?? null }).catch(() => []) : [],
     listChannels(brand.id),
     listGroups(brand.id).catch(() => []),
     panelCounts(brand.id, user.id, listFilters, { fieldKeys }),
@@ -163,7 +169,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
         type={type}
         revision={revision}
         queue={qd ? { controls: qd.controls, positions: qd.positions } : undefined}
-        more={{ types: [["all", "All (tickets + listening)"], ["actionable", "Actionable tickets"], ["nonactionable", "Non-actionable (ignored / spam)"], ["listening", "Listening mentions"]], sentiment: true, status: SETTABLE_STATUSES.map((x) => [x.id, x.label] as [string, string]), assignees: sd.options.assignees, priority: true, tags: sd.options.tags, languages: sd.options.languages, attach: true, classifications: sd.options.classifications }}
+        more={{ types: [["actionable", "Actionable tickets"], ["nonactionable", "Non-actionable (ignored / spam)"], ["listening", "Listening mentions"]], sentiment: true, status: SETTABLE_STATUSES.map((x) => [x.id, x.label] as [string, string]), assignees: sd.options.assignees, priority: true, tags: sd.options.tags, languages: sd.options.languages, attach: true, classifications: sd.options.classifications }}
       />
     </Page>
   );

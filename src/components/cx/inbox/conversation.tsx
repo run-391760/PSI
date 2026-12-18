@@ -38,7 +38,8 @@ import { Avatar, ChannelIcon, channelLabel, KeyValue, SentimentBadge, statusLabe
 
 export type ConversationProps = Pick<InboxProps, "brand" | "me" | "agents" | "teams" | "ai" | "settings" | "act" | "canned" | "emailSuggestions" | "fieldDefs" | "hasEmail" | "hasSignature" | "ops" | "quickActions" | "role" | "severities" | "signals" | "tickets" | "tree">;
 /** `fullPage`: rendered by the One Ticket View (/cx/ticket/[id]); related-ticket links then stay in that view. */
-type Props = ConversationProps & { detail: TicketDetail; backHref: string; fullPage?: boolean };
+/** `headerTools`: extra icon buttons before Bookmark (the One Ticket View's Contact / Other tickets / Activity). */
+type Props = ConversationProps & { detail: TicketDetail; backHref: string; fullPage?: boolean; headerTools?: React.ReactNode };
 const INTENTS: Record<string, string> = { complaint: "Complaint", query: "Query", feedback: "Feedback", praise: "Praise", purchase: "Purchase intent", cancellation: "Cancellation / churn risk", spam: "Spam", other: "Other" };
 type Live = { viewers: { name: string; typing: boolean }[]; lockedBy: { id: string; name: string } | null; visitorOnline: boolean | null; visitorTyping: boolean };
 type DialogState = null | { kind: "reminder"; existing?: TicketDetail["reminders"][number] } | { kind: EmailKind } | { kind: "assign" | "child" | "parent" | "merge" | "coach" } | { kind: "task"; existing?: Task };
@@ -203,6 +204,7 @@ export function Conversation(props: Props) {
         </div>
         <div className="flex items-center gap-1.5">
           {!props.fullPage && <Link href={ticketHref(brand.id, t.id)} className="rounded-md border border-border-strong p-1.5 text-text-2 hover:bg-surface-3" aria-label="Open One Ticket View" title="Open One Ticket View (full page)"><Maximize2 className="h-4 w-4" /></Link>}
+          {props.headerTools}
           <button type="button" onClick={() => toggleBm()} className="rounded-md border border-border-strong p-1.5 text-text-2 hover:bg-surface-3" aria-label={bm.ticket ? "Remove bookmark" : "Bookmark ticket"} title={bm.ticket ? "Bookmarked (see Bookmarks)" : "Bookmark ticket"}>
             {bm.ticket ? <BookmarkCheck className="h-4 w-4 text-link" /> : <Bookmark className="h-4 w-4" />}
           </button>
@@ -270,7 +272,7 @@ export function Conversation(props: Props) {
               {collapsedMode && tab !== "private" && <span className="ml-auto hidden text-[11.5px] text-text-3 sm:inline">Newest first</span>}
             </div>
           )}
-          <div ref={threadRef} className="scroll-thin min-h-[240px] flex-1 space-y-3 overflow-y-auto bg-bg px-4 py-4">
+          <div ref={threadRef} className="scroll-thin min-h-[120px] flex-1 space-y-3 overflow-y-auto bg-bg px-4 py-4">
             {items.length === 0 && <p className="py-8 text-center text-[13px] text-text-3">{tab === "private" ? "No private messages yet. Internal notes, escalations and child-ticket notes appear here." : "No messages."}</p>}
             {items.map((m, i) => (
               <Message

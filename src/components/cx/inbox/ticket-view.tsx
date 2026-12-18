@@ -1,11 +1,11 @@
 "use client";
 
-import { Copy, Download, ExternalLink, Inbox, Mail, Phone, Printer, Tag } from "lucide-react";
+import { Copy, Download, ExternalLink, History, Inbox, Layers, Mail, Phone, Printer, Tag, UserRound } from "lucide-react";
 import { LinkedInNameFix } from "./linkedin-name";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { NetworkIcon } from "@/components/cx/network-icon";
-import { Menu } from "@/components/ui/dialog";
+import { Dialog, Menu } from "@/components/ui/dialog";
 import type { TicketDetail } from "@/lib/cx/inbox/store";
 import { ticketHref } from "@/lib/cx/inbox/stream";
 import { profileBadge } from "@/lib/cx/ops/model";
@@ -31,7 +31,7 @@ export function TicketView(props: Props & { prefs: Parameters<typeof PrefsProvid
   useEffect(() => { document.title = `#${t.number} ${t.subject} · Ticket`; }, [t.number, t.subject]);
   return (
     <PrefsProvider brand={brand.id} initial={props.prefs}>
-      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-surface px-3 py-2.5 shadow-card sm:px-4">
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-border bg-surface px-3 py-2 shadow-card sm:px-4">
         <span className={cn("text-[12.5px] font-semibold tracking-wider uppercase", ACCENT_TEXT)}>Ticket ID: {t.number}</span>
         <StatusBadge status={t.crm_status} />
         <PriorityBadge priority={t.priority} />
@@ -53,11 +53,10 @@ export function TicketView(props: Props & { prefs: Parameters<typeof PrefsProvid
           <button type="button" onClick={() => { void navigator.clipboard?.writeText(`${window.location.origin}${ticketHref(brand.id, t.id)}`).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }} className="inline-flex h-8 items-center gap-1 rounded-md border border-border-strong px-2.5 text-[12.5px] text-text-2 hover:bg-surface-3" title="Copy link to this ticket"><Copy className="h-3.5 w-3.5" /><span className="hidden sm:inline">{copied ? "Copied" : "Copy link"}</span></button>
         </span>
       </div>
-      <div className="grid gap-3 xl:grid-cols-[280px_minmax(0,1fr)]">
-        <ContactPanel detail={detail} brand={brand.id} />
-        <div className="order-1 flex min-h-[640px] overflow-hidden rounded-md xl:order-none border border-border bg-surface shadow-card xl:h-[calc(100dvh-210px)] print:h-auto print:overflow-visible">
-          <Conversation {...props} fullPage />
-        </div>
+      {/* The conversation takes the whole width and the height left in the window, so the reply box and Send stay
+          visible at 100% zoom on laptops; contact, other tickets and activity open as pop-ups from its header. */}
+      <div className="flex h-[calc(100dvh-var(--cx-header-height,72px)-165px)] min-h-[360px] overflow-hidden rounded-md border border-border bg-surface shadow-card print:h-auto print:overflow-visible">
+        <Conversation {...props} fullPage headerTools={<TicketSideTools detail={detail} brand={brand.id} />} />
       </div>
     </PrefsProvider>
   );
@@ -69,16 +68,40 @@ function showHandle(kind: string, v: string) {
   return `@${v}`;
 }
 
-function ContactPanel({ detail, brand }: { detail: TicketDetail; brand: string }) {
+type Pane = "contact" | "tickets" | "activity";
+/** Contact, Other tickets and Activity as icon buttons (with counts) that open each panel as a pop-up. */
+function TicketSideTools({ detail, brand }: { detail: TicketDetail; brand: string }) {
+  const [open, setOpen] = useState<Pane | null>(null);
+  const related = (detail.related ?? []).length;
+  const events = (detail.events ?? []).length;
+  const btn = "relative rounded-md border border-border-strong p-1.5 text-text-2 hover:bg-surface-3";
+  const count = (n: number) => n > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-4 rounded-full bg-brand px-1 text-center text-[10px] leading-4 font-semibold text-white">{n > 99 ? "99+" : n}</span>;
+  const titles: Record<Pane, string> = { contact: "Contact", tickets: `Other tickets from this contact (${related})`, activity: "Activity" };
+  return (
+    <>
+      <button type="button" className={btn} onClick={() => setOpen("contact")} aria-label="Contact" title="Contact"><UserRound className="h-4 w-4" /></button>
+      <button type="button" className={btn} onClick={() => setOpen("tickets")} aria-label={titles.tickets} title={titles.tickets}><Layers className="h-4 w-4" />{count(related)}</button>
+      <button type="button" className={btn} onClick={() => setOpen("activity")} aria-label="Activity" title="Activity"><History className="h-4 w-4" />{count(events)}</button>
+      {open && (
+        <Dialog open onClose={() => setOpen(null)} title={titles[open]} size="sm">
+          <div className="scroll-thin max-h-[min(70dvh,34rem)] overflow-y-auto">
+            <ContactPanel detail={detail} brand={brand} only={open} />
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function ContactPanel({ detail, brand, only }: { detail: TicketDetail; brand: string; only: Pane }) {
   const t = detail.ticket as TicketDetail["ticket"] & { contact_phone?: string | null; contact_handles?: Record<string, string>; contact_tags?: string[]; contact_attributes?: Record<string, string> };
   // Visitor / session ids (live chat, web form) are not handles worth showing.
   const handles = Object.entries(t.contact_handles ?? {}).filter(([, v]) => v && v.length <= 40 && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(v) && !/^urn:/i.test(v));
   const attrs = Object.entries(t.contact_attributes ?? {}).filter(([, v]) => v != null && String(v).trim()).slice(0, 12);
-  const events = (detail.events ?? []).slice(-30).reverse();
+  const events = (detail.events ?? []).slice(-100).reverse();
   return (
-    <aside className="scroll-thin order-2 space-y-3 xl:order-none xl:max-h-[calc(100dvh-210px)] xl:overflow-y-auto" aria-label="Contact">
-      <section className="rounded-md border border-border bg-surface p-3 shadow-card">
-        <h2 className="mb-2 text-[11.5px] font-bold tracking-[0.12em] text-text uppercase">Contact</h2>
+    <div className="space-y-3" aria-label={only}>
+      {only === "contact" && <section>
         <div className="flex items-center gap-2.5">
           <span className="relative">
             <Avatar name={t.contact_name || t.contact_email || "?"} className="h-11 w-11" />
@@ -107,12 +130,11 @@ function ContactPanel({ detail, brand }: { detail: TicketDetail; brand: string }
             {attrs.map(([k, v]) => <div key={k} className="contents"><dt className="text-text-3">{k}</dt><dd className="truncate text-right text-text">{String(v)}</dd></div>)}
           </dl>
         )}
-      </section>
-      <section className="rounded-md border border-border bg-surface p-3 shadow-card">
-        <h2 className="mb-2 text-[11.5px] font-bold tracking-[0.12em] text-text uppercase">Other tickets ({(detail.related ?? []).length})</h2>
+      </section>}
+      {only === "tickets" && <section>
         {(detail.related ?? []).length === 0 ? <p className="text-[12px] text-text-3">No other tickets from this contact.</p> : (
           <ul className="space-y-1.5">
-            {(detail.related ?? []).slice(0, 12).map((r) => (
+            {(detail.related ?? []).slice(0, 50).map((r) => (
               <li key={r.id} className="flex items-center gap-1.5 text-[12.5px]">
                 <ChannelIcon kind={r.channel_kind} className="text-text-3" />
                 <Link href={ticketHref(brand, r.id)} className="min-w-0 flex-1 truncate text-link hover:underline">#{r.number} {r.subject}</Link>
@@ -121,9 +143,8 @@ function ContactPanel({ detail, brand }: { detail: TicketDetail; brand: string }
             ))}
           </ul>
         )}
-      </section>
-      <section className="rounded-md border border-border bg-surface p-3 shadow-card">
-        <h2 className="mb-2 text-[11.5px] font-bold tracking-[0.12em] text-text uppercase">Activity</h2>
+      </section>}
+      {only === "activity" && <section>
         {events.length === 0 ? <p className="text-[12px] text-text-3">No activity yet.</p> : (
           <ol className="relative space-y-2 border-l border-border pl-3">
             {events.map((e) => (
@@ -135,7 +156,7 @@ function ContactPanel({ detail, brand }: { detail: TicketDetail; brand: string }
             ))}
           </ol>
         )}
-      </section>
-    </aside>
+      </section>}
+    </div>
   );
 }

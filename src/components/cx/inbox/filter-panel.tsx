@@ -7,9 +7,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NetworkIcon } from "@/components/cx/network-icon";
 import { ScopePicker } from "@/components/cx/scope-picker";
 import { Input, Select } from "@/components/ui/input";
+import { Time12 } from "@/components/ui/time-12";
 import { MEDIA_TYPES, mediaLabel, parseMediaParam } from "@/lib/cx/ops/model";
 import type { ScopeOptions } from "@/lib/cx/ops/scope-model";
-import { DATE_PRESETS, matchPreset, presetRange, rangeLabel, SORT_OPTIONS, streamDateRange, toggleListValue } from "@/lib/cx/inbox/stream";
+import { DATE_PRESETS, joinDateTime, matchPreset, presetRange, rangeLabel, SORT_OPTIONS, streamDateRange, toggleListValue } from "@/lib/cx/inbox/stream";
 import { num } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ACTIVE_ROW, useNavPending, useStreamHref } from "./stream-ui";
@@ -126,11 +127,12 @@ function MenuButton({ label, buttonClass, children, full }: { label: ReactNode; 
 // ---------------------------------------------------------------- date range
 
 function DateRange({ from, to, onChange }: { from?: string; to?: string; onChange: (from: string | null, to: string | null) => void }) {
-  const { from: f, to: t } = streamDateRange(from, to);
+  const { from: f, to: t, fromTime: ft, toTime: tt } = streamDateRange(from, to);
   const [a, setA] = useState(f ?? ""), [b, setB] = useState(t ?? "");
-  useEffect(() => { setA(f ?? ""); setB(t ?? ""); }, [f, t]);
-  const preset = matchPreset(f, t);
-  const label = from === "all" ? "All time" : rangeLabel(f, t);
+  const [ta, setTa] = useState(ft ?? ""), [tb, setTb] = useState(tt ?? "");
+  useEffect(() => { setA(f ?? ""); setB(t ?? ""); setTa(ft ?? ""); setTb(tt ?? ""); }, [f, t, ft, tt]);
+  const preset = ft || tt ? "custom" : matchPreset(f, t);
+  const label = from === "all" ? "All time" : rangeLabel(f, t, ft, tt);
   return (
     <MenuButton full label={<><span className={cn("min-w-0 flex-1 truncate", !label && "text-text-3")}>{label || "dd/mm/yyyy - dd/mm/yyyy"}</span><Calendar className="h-4 w-4 shrink-0 text-text-3" /></>}
       buttonClass={cn("flex h-9 w-full items-center gap-2 rounded-md border bg-surface px-3 text-left text-[13px]", label ? "border-border-strong text-text" : "border-border-strong")}>
@@ -144,10 +146,13 @@ function DateRange({ from, to, onChange }: { from?: string; to?: string; onChang
           <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-border pt-2">
             <label className="text-[11.5px] text-text-3">From<Input type="date" value={a} max={b || undefined} onChange={(e) => setA(e.target.value)} className="h-8 text-[12.5px]" /></label>
             <label className="text-[11.5px] text-text-3">To<Input type="date" value={b} min={a || undefined} onChange={(e) => setB(e.target.value)} className="h-8 text-[12.5px]" /></label>
+            <div className="col-span-2 text-[11.5px] text-text-3">From time<Time12 value={ta} disabled={!a} onChange={setTa} label="From time (IST)" className="mt-0.5" /></div>
+            <div className="col-span-2 text-[11.5px] text-text-3">To time<Time12 value={tb} disabled={!b} onChange={setTb} label="To time (IST)" className="mt-0.5" /></div>
+            <p className="col-span-2 text-[11px] text-text-3">Times are optional, in Indian time (IST). Leave them empty for whole days.</p>
           </div>
           <div className="mt-2 flex items-center justify-between">
             <button type="button" className="text-[12px] font-semibold text-text-2 uppercase hover:underline" onClick={() => { close(); onChange("all", null); }}>All time</button>
-            <button type="button" className="rounded bg-brand px-3 py-1 text-[12px] font-semibold text-white uppercase" onClick={() => { close(); onChange(a || null, b || null); }}>Apply</button>
+            <button type="button" className="rounded bg-brand px-3 py-1 text-[12px] font-semibold text-white uppercase" onClick={() => { close(); onChange(a ? joinDateTime(a, ta) : null, b ? joinDateTime(b, tb) : null); }}>Apply</button>
           </div>
         </div>
       )}
@@ -194,24 +199,62 @@ function MediaSelect({ selected, counts, pick, pickAll }: { selected: string[]; 
   );
 }
 
+// ---------------------------------------------------------------- multi-select
+
+/** A filter dropdown with tick boxes, Select all and Clear (stays open while ticking). */
+function MultiPick({ label, none, options, value, onChange }: { label: string; none: string; options: [string, string][]; value: string[]; onChange: (ids: string[]) => void }) {
+  const known = options.map(([id]) => id);
+  const extra = value.filter((x) => !known.includes(x)); // values set elsewhere (counters), kept visible
+  const all = [...options, ...extra.map((x) => [x, x] as [string, string])];
+  const allOn = all.length > 0 && all.every(([id]) => value.includes(id));
+  const someOn = !allOn && value.length > 0;
+  const name = (id: string) => all.find(([x]) => x === id)?.[1] ?? id;
+  const text = !value.length ? none : value.length === 1 ? name(value[0]) : allOn ? "All selected" : `${value.length} selected`;
+  const box = (on: boolean, mixed = false) => (
+    <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded border", on || mixed ? "border-brand bg-brand text-white" : "border-border-strong")}>{on ? <Check className="h-3 w-3" /> : mixed ? <Minus className="h-3 w-3" /> : null}</span>
+  );
+  return (
+    <MenuButton full label={<><span className="min-w-0 flex-1 truncate">{text}</span><ChevronDown className="h-4 w-4 shrink-0 text-text-3" /></>}
+      buttonClass={cn("mt-0.5 flex h-8 w-full items-center gap-1.5 rounded-md border bg-surface px-2.5 text-left text-[12.5px] font-normal", value.length ? "border-link text-link" : "border-border-strong text-text")}>
+      {() => (
+        <div className="scroll-thin max-h-72 min-w-[12rem] overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-pop" role="menu" aria-label={label}>
+          {all.length > 1 && (
+            <button type="button" role="menuitemcheckbox" aria-checked={allOn ? true : someOn ? "mixed" : false} onClick={() => onChange(allOn ? [] : all.map(([id]) => id))}
+              className="mb-1 flex w-full items-center gap-2 rounded border-b border-border px-2 py-1.5 text-left text-[12.5px] font-semibold text-text hover:bg-surface-3">
+              {box(allOn, someOn)}Select all
+            </button>
+          )}
+          {all.map(([id, l]) => {
+            const on = value.includes(id);
+            return (
+              <button key={id} type="button" role="menuitemcheckbox" aria-checked={on} onClick={() => onChange(on ? value.filter((x) => x !== id) : [...value, id])}
+                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12.5px] text-text hover:bg-surface-3">
+                {box(on)}<span className="min-w-0 flex-1 truncate">{l}</span>
+              </button>
+            );
+          })}
+          {value.length > 0 && <button type="button" onClick={() => onChange([])} className="mt-1 block w-full border-t border-border px-2 pt-1.5 pb-1 text-left text-[12px] font-semibold text-link uppercase hover:underline">Clear</button>}
+        </div>
+      )}
+    </MenuButton>
+  );
+}
+
 // ---------------------------------------------------------------- more filters
 
 function MoreFilters({ more }: { more: MoreConfig }) {
   const { go, search } = useStreamHref();
   const v = (k: string) => search.get(k) ?? "";
-  const sel = (k: string, label: string, options: [string, string][]) => (
-    <label className="block text-[11.5px] font-medium text-text-3">{label}
-      <Select value={v(k)} onChange={(e) => go({ [k]: e.target.value || null, t: null })} className={cn("mt-0.5 h-8 bg-surface text-[12.5px]", v(k) && "border-link text-link")}>
-        <option value="">Any</option>
-        {v(k) && !options.some(([id]) => id === v(k)) && <option value={v(k)}>{v(k).includes(",") ? `${v(k).split(",").length} selected (counter)` : v(k)}</option>}
-        {options.map(([id, l]) => <option key={id} value={id}>{l}</option>)}
-      </Select>
-    </label>
+  // Every filter takes several values (ticked in a list, with Select all); the URL keeps them comma-separated.
+  const sel = (k: string, label: string, options: [string, string][], none = "Any") => (
+    <div className="block min-w-0 text-[11.5px] font-medium text-text-3">{label}
+      <MultiPick label={label} none={none} options={options} value={v(k) ? v(k).split(",") : []} onChange={(ids) => go({ [k]: ids.length ? ids.join(",") : null, t: null })} />
+    </div>
   );
   const active = MORE_KEYS.filter((k) => search.get(k));
   return (
     <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-surface p-2.5 [&>label]:min-w-0">
-      {more.types && sel("type", "Type", more.types)}
+      {more.types && sel("type", "Type", more.types, "Default")}
       {more.sentiment && sel("sentiment", "Sentiment", [["positive", "Positive"], ["neutral", "Neutral"], ["negative", "Negative"], ["mixed", "Mixed"]])}
       {more.status && sel("status", "Status", more.status)}
       {more.assignees && sel("assignee", "Assignee", more.assignees)}

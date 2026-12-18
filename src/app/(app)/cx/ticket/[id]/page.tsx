@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { BrandSwitcher } from "@/components/cx/brand-switcher";
 import { TicketView } from "@/components/cx/inbox/ticket-view";
 import { NoBrand } from "@/components/cx/inbox/ui";
-import { Page, PageHeader } from "@/components/shell/page";
+import Link from "next/link";
+import { Page } from "@/components/shell/page";
 import { requirePageUser } from "@/lib/auth";
 import { aiConfigured } from "@/lib/cx/ai";
 import { getClassificationTree, getFieldDefs } from "@/lib/cx/admin/fields";
@@ -54,12 +55,11 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
   const act = typeof sp.act === "string" ? sp.act : null;
   return (
     <Page wide>
-      <PageHeader
-        title={<><span className="font-normal text-text-3">#{t.number}</span> {t.subject}</>}
-        breadcrumbs={[{ label: "CX" }, { label: "Tickets", href: `/cx/inbox?brand=${brand.id}` }, { label: `Ticket ${t.number}` }]}
-        actions={<BrandSwitcher brands={switcher} current={brand.id} />}
-        className="mb-3"
-      />
+      {/* Compact: the subject is already in the conversation header, so the page title would only take height. */}
+      <div className="mb-2 flex min-h-8 items-center gap-2 text-[12.5px] text-text-3">
+        <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5"><Link href={`/cx/inbox?brand=${brand.id}`} className="hover:text-text hover:underline">Tickets</Link><span aria-hidden>/</span><h1 className="truncate font-medium text-text">Ticket {t.number}</h1></nav>
+        <span className="ml-auto shrink-0"><BrandSwitcher brands={switcher} current={brand.id} /></span>
+      </div>
       <TicketView
         prefs={prefs}
         brand={{ id: brand.id, name: brand.name }}

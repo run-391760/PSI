@@ -1,5 +1,6 @@
 "use server";
 
+import { AppError } from "@/lib/domain";
 import { adminAction } from "@/lib/cx/admin/guard";
 import { deleteStatus, pauseAgent, resetQueue, runQueue, saveQueueSettings, saveStatus, saveTeamZone, setAgentSettings, setAgentStatus, type QueueSettings } from "@/lib/cx/admin/queue";
 import { requirePermission } from "@/lib/cx/admin/roles";
@@ -28,3 +29,21 @@ export const setAgentStatusAction = async (brand: string, userId: string, status
 export const setAgentSettingsAction = async (brand: string, userId: string, p: { capacity?: number | null; officeStart?: string | null; officeEnd?: string | null; timezone?: string | null }) =>
   manage(brand, (u) => setAgentSettings(brand, userId, p, u));
 export const runQueueNowAction = async (brand: string) => manage(brand, () => runQueue(brand));
+
+// ---------------------------------------------------------------- close old tickets (Super Admin)
+
+/** A date and time in Indian time ("2026-12-18", "10:00") → the moment. */
+function istMoment(date: string, time: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new AppError("Pick a date and time.");
+  return new Date(`${date}T${time}:00+05:30`);
+}
+const superAdmin = <T,>(brand: string, fn: (u: { id: string; name: string }) => Promise<T>) =>
+  act(brand, async (u) => {
+    const { baseRole } = await import("@/lib/cx/admin/roles");
+    if ((await baseRole(brand, u.id)) !== "owner") throw new AppError("Only the Super Admin can close old tickets in bulk.", 403);
+    return fn(u);
+  });
+export const previewBulkCloseAction = async (brand: string, date: string, time: string) =>
+  superAdmin(brand, async () => { const { previewBulkClose } = await import("@/lib/cx/inbox/bulk-close"); return previewBulkClose(brand, istMoment(date, time)); });
+export const bulkCloseAction = async (brand: string, date: string, time: string, label: string) =>
+  superAdmin(brand, async (u) => { const { bulkCloseBefore } = await import("@/lib/cx/inbox/bulk-close"); return bulkCloseBefore(brand, istMoment(date, time), u, label.slice(0, 80)); });

@@ -13,7 +13,7 @@ import { Dialog, Menu } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import type { FieldDef } from "@/lib/cx/admin/fields";
-import { BUILTIN_PLACEHOLDERS, crmLabel, fillTemplate, SETTABLE_STATUSES, type CrmStatus, type InboxSettings } from "@/lib/cx/inbox/model";
+import { BUILTIN_PLACEHOLDERS, crmLabel, fillTemplate, statusActions, type CrmStatus, type InboxSettings } from "@/lib/cx/inbox/model";
 import type { Agent, Canned, MessageRow, TicketDetail } from "@/lib/cx/inbox/store";
 import { dateTimeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -206,7 +206,9 @@ export function Composer(p: ComposerProps) {
   const attrKeys = Object.keys(vars.contact);
 
   return (
-    <div className="border-t border-border bg-surface p-3">
+    // At most 60% of the conversation's height (laptops at 100% zoom): extra content scrolls inside and the status /
+    // Send row sticks to the bottom, so Send is always on screen.
+    <div className="scroll-thin max-h-[60%] shrink-0 overflow-y-auto border-t border-border bg-surface px-3 pt-3 print:hidden">
       <div className="mb-2 flex flex-wrap items-center gap-1">
         <button onClick={() => { setMode("reply"); setPrivateReply(false); }} className={cn("inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12.5px]", mode === "reply" && !privateReply ? "bg-brand-soft font-medium text-link" : "text-text-2 hover:bg-surface-3")} title={publicReply ? "Public comment on the post" : "Reply to the customer"}><MessageSquareText className="h-3.5 w-3.5" />{publicReply ? "Comment" : "Reply"}</button>
         {privateOk && <button onClick={() => { setMode("reply"); setPrivateReply(true); }} className={cn("inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12.5px]", mode === "reply" && privateReply ? "bg-brand-soft font-medium text-link" : "text-text-2 hover:bg-surface-3")} title="Private reply: a DM to the commenter (Meta allows one per comment, within 7 days)"><Lock className="h-3.5 w-3.5" />Private reply</button>}
@@ -318,7 +320,7 @@ export function Composer(p: ComposerProps) {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
             if (e.metaKey || e.ctrlKey || (prefs.enterToSend && !e.shiftKey)) { e.preventDefault(); send(); }
           }}
-          rows={4}
+          rows={3}
           placeholder={p.disabled ? p.disabled : mode === "note" ? "Internal note — only your team sees this. Type @ to mention a teammate." : `${publicReply && !privateReply ? "Public reply on the post, visible to everyone" : privateReply ? "Private message to the commenter" : `Reply to ${t.contact_name || "the customer"}`}…  (${prefs.enterToSend ? "Enter to send, Shift+Enter for a new line" : "⌘/Ctrl + Enter to send"}; paste screenshots)`}
           className={cn("text-[13.5px]", mode === "note" && "bg-warning-soft/40")}
           aria-label={mode === "note" ? "Internal note" : "Reply"}
@@ -366,14 +368,14 @@ export function Composer(p: ComposerProps) {
       )}
       {error && <Callout tone="critical" className="mt-2">{error}</Callout>}
       {notice && <Callout tone="warning" className="mt-2">{notice}</Callout>}
-      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+      <div className="sticky bottom-0 z-10 -mx-3 mt-2 flex flex-wrap items-center justify-end gap-2 border-t border-border/60 bg-surface px-3 py-2">
         {mode === "reply" && isEmail && p.hasSignature && (
           <label className="mr-auto flex items-center gap-1.5 text-[12px] text-text-2"><input type="checkbox" checked={signature} onChange={(e) => setSignature(e.target.checked)} className="accent-brand" />Signature</label>
         )}
         {mode === "reply" && (
           <Select value={status} onChange={(e) => setStatus(e.target.value as CrmStatus | "")} className={cn("h-8 w-auto text-[12.5px]", needStatus && "border-warning")} aria-label="Status after sending">
             <option value="">{settings.requireStatusOnReply ? "Choose status (required)…" : `Keep status (${crmLabel(t.crm_status === "new" ? "open" : t.crm_status)})`}</option>
-            {SETTABLE_STATUSES.filter((s) => s.id !== "new").map((s) => <option key={s.id} value={s.id}>Set {s.label}</option>)}
+            {statusActions(t.crm_status).map((s) => <option key={s.id} value={s.id}>Then: {s.label}</option>)}
           </Select>
         )}
         <Button variant="primary" onClick={send} loading={busy === "send"} disabled={!!p.disabled || busy === "send" || (!text.trim() && !uploads.files.length) || uploads.busy || needStatus}>

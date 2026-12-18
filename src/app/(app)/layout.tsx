@@ -6,6 +6,7 @@ import { CX_NOTIFICATION_SQL } from "@/lib/cx/notifications-scope";
 import { query } from "@/lib/db";
 import { AppShell } from "@/components/shell/app-shell";
 import { IdleLogout } from "@/components/shell/idle-logout";
+import { HardRedirect } from "@/components/shell/hard-redirect";
 import { SEO_TAB_HREFS } from "@/lib/seo/access/catalog";
 import { seoAccess } from "@/lib/seo/access/members";
 import { pathAllowed } from "@/lib/seo/access/pure";
@@ -22,39 +23,40 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     seoAccess(user.id),
     listCxBrands(user.id),
   ]);
+  const h = await headers();
+  const path = h.get("x-pathname") ?? "";
+  // Access rules send people elsewhere. On a page load that's an HTTP redirect; during in-app navigation (an RSC
+  // request) it must be a full page load: see HardRedirect.
+  let target: string | null = null;
   // The SEO workspace is for the Super Admin and users granted SEO access; everyone else works in CX.
-  if (!access.seo) {
-    const path = (await headers()).get("x-pathname") ?? "";
-    if (path && !isUngatedPath(path)) redirect("/cx");
-  }
+  if (!access.seo && path && !isUngatedPath(path)) target = "/cx/inbox";
   // CX Settings: Super Admin (brand owner) or Admin of at least one brand.
   const cxAdmin = brands.some((b) => b.role === "owner" || b.role === "admin");
   // CX tabs the user may open (chosen when they were added); the others redirect to the first allowed tab.
   const memberships = await query<{ role: string; tabs: unknown; items: unknown }>("SELECT role, tabs, items FROM cx_members WHERE user_id=$1", [user.id]);
   const cxTabs = allowedCxTabs(memberships, brands.some((b) => b.role === "owner"));
   const cxItems = allowedCxItems(memberships, brands.some((b) => b.role === "owner"));
-  if (cxItems) {
+  if (!target && cxItems) {
     // Left-menu pages chosen when the user was added: other pages redirect to the first allowed one.
-    const path = (await headers()).get("x-pathname") ?? "";
     if (path.startsWith("/cx") && !pathAllowedFor(path, cxItems, CX_ALL_PAGES)) {
       const first = CX_NAV.flatMap((g) => g.items).find((i) => cxItems.includes(i.href) && (!cxTabs || cxTabs.includes(cxTabFor(i.href.split("?")[0]!))));
-      if (first && !pathAllowedFor(path, [first.href], CX_ALL_PAGES)) redirect(first.href);
+      if (first && !pathAllowedFor(path, [first.href], CX_ALL_PAGES)) target = first.href;
     }
   }
-  if (cxTabs) {
-    const path = (await headers()).get("x-pathname") ?? "";
+  if (!target && cxTabs) {
     const gated = (path === "/cx" || path.startsWith("/cx/")) && !path.startsWith("/cx/settings") && !path.startsWith("/cx/activity") && !path.startsWith("/cx/ticket");
     if (gated && !cxTabs.includes(cxTabFor(path))) {
       const first = CX_TABS.find((t) => cxTabs.includes(t.id));
-      if (first) redirect(first.href);
+      if (first && first.href.split("?")[0] !== path) target = first.href;
     }
   }
 
   // Enforce SEO per-tab access. CX, settings and account paths are not gated here (own guards).
   const allowed = access.tabs === "all" ? "all" : new Set(access.tabs);
-  if (allowed !== "all") {
-    const path = (await headers()).get("x-pathname") ?? "";
-    if (path && !pathAllowed(path, allowed, SEO_TAB_HREFS)) redirect("/dashboard?denied=1");
+  if (!target && allowed !== "all" && path && !pathAllowed(path, allowed, SEO_TAB_HREFS)) target = "/dashboard?denied=1";
+  if (target) {
+    if (h.get("rsc") !== "1") redirect(target);
+    return <HardRedirect to={target} />;
   }
   const allowedTools = access.tabs === "all" ? null : access.tabs;
 
