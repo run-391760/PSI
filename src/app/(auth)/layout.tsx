@@ -1,13 +1,16 @@
 import { ChartNoAxesCombined, MessagesSquare } from "lucide-react";
 import { SiteFooter } from "@/components/site/footer";
 import { Wordmark } from "@/components/shell/wordmark";
-import { colorThemeStyle, DEFAULT_COLOR_THEME } from "@/lib/cx/ui/color-theme";
+import { cookies } from "next/headers";
+import { ACCENT_COOKIE, accentFromCookie, colorThemeStyle } from "@/lib/cx/ui/color-theme";
 import "@/components/shell/cx-shell.css";
 import "./auth.css";
 
-export default function AuthLayout({ children }: { children: React.ReactNode }) {
+/** Sign-in pages use the colour theme last used on this device (default purple when there is none). */
+export default async function AuthLayout({ children }: { children: React.ReactNode }) {
+  const accent = accentFromCookie((await cookies()).get(ACCENT_COOKIE)?.value);
   return (
-    <div className="auth-shell" style={colorThemeStyle(DEFAULT_COLOR_THEME)}>
+    <div className="auth-shell" style={colorThemeStyle(accent)}>
       <header className="auth-header">
         <Wordmark className="text-[25px]" />
         <span className="text-[12px] text-text-3">SEO &amp; customer experience</span>

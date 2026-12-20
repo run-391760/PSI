@@ -135,6 +135,7 @@ export default function PrivacyPage() {
             <tr><td><code>synapse_session</code></td><td>Keeps you signed in (essential).</td><td>30 days</td></tr>
             <tr><td><code>synapse_google_signin</code></td><td>Protects Sign in with Google against forgery (essential).</td><td>10 minutes</td></tr>
             <tr><td><code>synapse.theme</code> (local storage)</td><td>Remembers light or dark mode.</td><td>Until cleared</td></tr>
+            <tr><td><code>synapse_accent</code> (cookie)</td><td>Remembers your colour theme so the sign-in page uses it.</td><td>1 year</td></tr>
           </tbody>
         </table>
         <p>We do not use advertising, cross-site tracking or third-party analytics cookies.</p>

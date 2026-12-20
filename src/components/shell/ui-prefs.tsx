@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { accentCookie } from "@/lib/cx/ui/color-theme";
 import { saveUiPrefsAction } from "@/lib/cx/ui/actions";
 import { DEFAULT_PREFS, type UiPrefs } from "@/lib/cx/ui/prefs-logic";
 
@@ -30,6 +31,10 @@ export function UiPrefsProvider({ initial, children }: { initial: UiPrefs; child
     chain.current = run.catch(() => {});
     return run.catch(() => false);
   }, []);
+  // Remember the saved colour on this device, so the sign-in page shows it too (not a preview being tried out).
+  useEffect(() => {
+    try { document.cookie = `${accentCookie(prefs.colorTheme)}${location.protocol === "https:" ? "; secure" : ""}`; } catch {}
+  }, [prefs.colorTheme]);
   const value = useMemo(() => ({ prefs, update, ready: true, accent: preview ?? prefs.colorTheme, previewAccent }), [prefs, update, preview]);
   return <UiPrefsContext.Provider value={value}>{children}</UiPrefsContext.Provider>;
 }

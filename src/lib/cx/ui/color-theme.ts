@@ -1,4 +1,14 @@
 export const DEFAULT_COLOR_THEME = "#34097e";
+/**
+ * The colour theme last used on this device, kept in a cookie so the sign-in pages (where nobody is signed in yet)
+ * show it from the first paint. Not sensitive: only a colour. Missing or invalid → the default purple.
+ */
+export const ACCENT_COOKIE = "synapse_accent";
+export function accentFromCookie(raw: string | null | undefined) {
+  if (!raw) return DEFAULT_COLOR_THEME;
+  try { return normalizeColor(decodeURIComponent(raw)); } catch { return DEFAULT_COLOR_THEME; }
+}
+export const accentCookie = (color: string) => `${ACCENT_COOKIE}=${encodeURIComponent(normalizeColor(color))}; path=/; max-age=31536000; samesite=lax`;
 export const normalizeColor = (value: unknown) => typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : DEFAULT_COLOR_THEME;
 export type Hsv = { h: number; s: number; v: number };
 const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
