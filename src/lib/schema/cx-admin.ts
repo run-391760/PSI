@@ -404,6 +404,9 @@ ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS remove_on jsonb NOT
 ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS segments jsonb NOT NULL DEFAULT '[]';
 ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS by_timezone boolean NOT NULL DEFAULT false;
 ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS rr_cursor integer NOT NULL DEFAULT 0;
+ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT false;
+ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS paused_by text;
+ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS paused_at timestamptz;
 ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE cx_admin_user_statuses ADD COLUMN IF NOT EXISTS project_id text REFERENCES projects(id) ON DELETE CASCADE;
 ALTER TABLE cx_admin_user_statuses ADD COLUMN IF NOT EXISTS name text;

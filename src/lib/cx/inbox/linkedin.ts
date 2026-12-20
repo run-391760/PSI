@@ -278,6 +278,10 @@ export function mentionPostUrn(n: Obj): string | null {
   return urns.find((u) => /^urn:li:(share|ugcPost):/.test(u)) ?? urns[0] ?? null;
 }
 const postLink = (urn: string) => `https://www.linkedin.com/feed/update/${urn}/`;
+/** Every URN a mention notification gives for its post (share / ugcPost and activity): all name the same post (pure). */
+export function mentionPostUrns(n: Obj): string[] {
+  return [...new Set([n.generatedActivity, n.sourcePost].map((u) => (u == null ? "" : String(u))).filter((u) => u.startsWith("urn:li:")))];
+}
 
 /** Poll comments (last 25 posts) and mentions of every LinkedIn inbox channel of a brand; throttled to 5 minutes. */
 export async function pollLinkedIn(projectId: string, force = false) {
@@ -378,11 +382,12 @@ export async function pollLinkedIn(projectId: string, force = false) {
           const who = p ? actorIdentity({ actor: p.author, "actor~": p["author~"] }) : null;
           if (who) identities.set(who.urn, who);
         }
+        const aliases = mentionPostUrns(n).filter((u) => u !== postUrn);
         items.push(p
-          ? { platform: "linkedin", accountId: orgUrn, senderId: String(p.author ?? ""), senderName: author(String(p.author ?? "")), messageId: postUrn, ...(({ text, spans }) => ({ text, rich: spans }))(richOf(p)),
+          ? { platform: "linkedin", accountId: orgUrn, senderId: String(p.author ?? ""), senderName: author(String(p.author ?? "")), messageId: postUrn, aliases, ...(({ text, spans }) => ({ text, rich: spans }))(richOf(p)),
               timestamp: new Date(Number(p.publishedAt ?? p.createdAt ?? n.lastModifiedAt) || Date.now()).toISOString(), attachments: [],
               thread: { key: `lip|${postUrn}`, label, link: postLink(postUrn) } }
-          : { platform: "linkedin", accountId: orgUrn, senderId: "", senderName: "LinkedIn member", messageId: postUrn, text: "[A LinkedIn post mentioned your page. Open it on LinkedIn to read it.]",
+          : { platform: "linkedin", accountId: orgUrn, senderId: "", senderName: "LinkedIn member", messageId: postUrn, aliases, text: "[A LinkedIn post mentioned your page. Open it on LinkedIn to read it.]",
               timestamp: at, attachments: [], thread: { key: `lip|${postUrn}`, label, link: postLink(postUrn) } });
       }
     } catch (e) {

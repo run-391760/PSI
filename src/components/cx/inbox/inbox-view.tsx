@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Callout } from "@/components/ui/feedback";
 import { ASSIGNMENT_TYPES } from "@/lib/cx/admin/pure/queue";
-import { listStatuses } from "@/lib/cx/admin/queue";
+import { listStatuses, requeueFromNonAgents } from "@/lib/cx/admin/queue";
 import { can } from "@/lib/cx/admin/roles";
 import { queuedTickets, unqueuedCount } from "@/lib/cx/ops/queued";
 import { waitLabel } from "@/lib/cx/ops/model";
@@ -68,16 +68,18 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   // Queued tickets show each person their own queue (handed to them, or still waiting); supervisors and admins can
   // switch to everyone's (?who=all), or pick an assignee in the filters.
   const canManageQueue = queue ? await can(brand.id, user.id, "manage_queue").catch(() => false) : false;
-  // Only agents have a queue of their own; the Super Admin, Admins and Supervisors see the team's queue.
+  // Only agents receive queued tickets. The Super Admin, Admins and Supervisors have none of their own (their "My
+  // queue" is empty, with a link) and open the team's queue on request (?who=all).
   const isAgent = brand.role === "agent";
-  const who: "mine" | "all" = !queue ? "mine" : !isAgent ? "all" : canManageQueue && (s("who") === "all" || !!s("assignee")) ? "all" : "mine";
+  const who: "mine" | "all" = !queue ? "mine" : canManageQueue && (s("who") === "all" || !!s("assignee")) ? "all" : "mine";
+  if (queue) await requeueFromNonAgents(brand.id, {}).catch(() => 0);
   const [revision, defs] = await Promise.all([
     inboxRevision(brand.id, includeListening).catch(() => null),
     getFieldDefs(brand.id).catch(() => []),
   ]);
   const fieldDefs = defs.filter((d) => d.scope === "ticket");
   const fieldKeys = fieldDefs.map((d) => d.key);
-  const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group, actionable: ticketKind, queueFor: queue && who === "mine" ? user.id : undefined };
+  const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group, actionable: ticketKind, queueFor: queue && who === "mine" && isAgent ? user.id : undefined, ...(queue && who === "mine" && !isAgent ? { assignee: user.id } : {}) };
   const ticketId = s("t") ?? s("ticket");
   const detail = ticketId ? getTicket(brand.id, ticketId).then(async (selected) => {
     if (!selected) return null;
@@ -133,6 +135,11 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
         }
         actions={<BrandSwitcher brands={switcher} current={brand.id} />}
       />
+      {queue && !isAgent && who === "mine" && (
+        <Callout tone="info" className="mb-4" title="Queued tickets go to agents only">
+          You don't receive tickets from the queue, so none are queued to you. {canManageQueue && <Link href={`/cx/inbox/queued?brand=${brand.id}&who=all`} className="text-link hover:underline">View the team queue →</Link>}
+        </Callout>
+      )}
       {qd && !qd.enabled && (
         <Callout tone="warning" className="mb-4" title="Automatic assignment is off">
           Tickets only enter this queue while the queue is on. {qd.controls.canManage ? <Link href={`/cx/settings/queue?brand=${brand.id}`} className="text-link hover:underline">Turn it on in Settings → Queue &amp; assignment →</Link> : "Ask a brand admin to turn it on."}
@@ -195,7 +202,7 @@ async function queueData(brandId: string, userId: string, role: string, who: "mi
     positions: Object.fromEntries(q.rows.map((row) => [row.id, row.position])),
     meta: (
       <>
-        <Badge tone={q.settings.enabled ? "good" : "neutral"}>{q.settings.enabled ? "Queue on" : "Queue off"}</Badge>
+        <Badge tone={!q.settings.enabled ? "neutral" : q.settings.paused ? "warning" : "good"}>{!q.settings.enabled ? "Queue off" : q.settings.paused ? "Queue paused" : "Queue on"}</Badge>
         {type && <Badge>{type.label}</Badge>}
         <Badge tone="info">{waiting.length} waiting · {q.rows.length - waiting.length} assigned</Badge>
         <Badge>{q.agents.length} {q.agents.length === 1 ? "agent" : "agents"} in rotation</Badge>
@@ -203,8 +210,8 @@ async function queueData(brandId: string, userId: string, role: string, who: "mi
       </>
     ),
     controls: {
-      brand: brandId, me: { status: meAgent ? (meAgent.statusId ?? meAgent.status) : null, inQueue: !!meAgent }, statuses: statuses.map((x) => ({ id: x.id, name: x.name })),
-      nextId: next?.id ?? null, canManage: manage, readOnly: role === "viewer", enabled: q.settings.enabled, unqueued, who,
+      brand: brandId, me: { status: meAgent ? (meAgent.statusId ?? meAgent.status) : null, inQueue: !!meAgent, paused: !!meAgent?.paused, pausedByAdmin: !!meAgent?.paused && !!meAgent.pausedBy && meAgent.pausedBy !== userId }, statuses: statuses.map((x) => ({ id: x.id, name: x.name })),
+      nextId: next?.id ?? null, canManage: manage, readOnly: role === "viewer", enabled: q.settings.enabled, queuePaused: q.settings.paused, unqueued, who,
     },
   };
 }

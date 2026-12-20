@@ -4,6 +4,7 @@ import { pickInboxToken } from "@/lib/cx/providers";
 import { decryptSecret } from "@/lib/secrets";
 import { addInbound, createTicket, logEvent } from "./store";
 import { channelSecret, setChannelResult } from "./channels";
+import { isOwnSender, ownAccounts, type OwnAccounts } from "./own-accounts";
 import type { InboundSocial, PendingMention } from "./webhooks";
 
 type Obj = Record<string, any>;
@@ -97,19 +98,34 @@ async function saveIdentity(projectId: string, m: InboundSocial) {
   );
 }
 
+/**
+ * Store inbound social items as tickets. Each item is stored once per account: a post that tags the same account
+ * twice (or is fetched again) is one ticket, while a post that tags several of the brand's accounts gives each
+ * account its own ticket, so each can answer. What the brand's own accounts post (replies the team sent, one page
+ * tagging another) is never a customer ticket.
+ */
 export async function storeSocial(items: InboundSocial[]) {
   let stored = 0;
+  const own = new Map<string, OwnAccounts>();
   for (const m of items) {
     const [ch] = await query<{ id: string; project_id: string; config: Obj | null; secret_enc: string | null }>("SELECT id,project_id,config,secret_enc FROM cx_channels WHERE kind=$1 AND config->>'accountId'=$2 AND status<>'paused' LIMIT 1", [m.platform, m.accountId]);
     if (!ch) continue;
+    const ownKey = `${ch.project_id}:${m.platform}`;
+    if (!own.has(ownKey)) own.set(ownKey, await ownAccounts(ch.project_id, m.platform));
+    if (isOwnSender(own.get(ownKey)!, { id: m.senderId, username: m.senderUsername })) continue;
     if (m.messageId) {
-      const [dupe] = await query("SELECT 1 FROM cx_messages mm JOIN cx_tickets t ON t.id=mm.ticket_id WHERE t.project_id=$1 AND mm.external_id=$2", [ch.project_id, m.messageId]);
+      const [dupe] = await query("SELECT 1 FROM cx_messages mm JOIN cx_tickets t ON t.id=mm.ticket_id WHERE t.project_id=$1 AND mm.external_id=$2 AND (t.channel_id=$3 OR t.channel_id IS NULL)", [ch.project_id, m.messageId, ch.id]);
       if (dupe) continue;
     }
     if (m.thread) {
       // Instagram comment events carry only the media id: look up the post's link so staff can open it.
       if (m.platform === "instagram" && !m.thread.link && m.thread.mediaId) m.thread.link = await instagramPermalink(ch, m.thread.mediaId);
-      await storeThreaded(ch, { ...m, thread: m.thread });
+      // The same post under another of its ids (LinkedIn sends share and activity URNs): one ticket, not two.
+      const ids = [...new Set([m.messageId, ...(m.aliases ?? [])].filter(Boolean))];
+      if (m.aliases && (await knownPost(ch, ids, m))) continue;
+      const ticketId = await storeThreaded(ch, { ...m, thread: m.thread });
+      if (!ticketId) continue;
+      if (m.aliases) await rememberPost(ch, ids, ticketId);
       await saveRich(ch.project_id, m);
       await saveIdentity(ch.project_id, m);
       stored++;
@@ -134,19 +150,67 @@ export async function storeSocial(items: InboundSocial[]) {
   return stored;
 }
 
-/** Comments, mentions and tags: one ticket per public thread; later comments in the thread join it. */
-async function storeThreaded(ch: { id: string; project_id: string }, m: InboundSocial & { thread: NonNullable<InboundSocial["thread"]> }) {
-  const [open] = await query<{ id: string }>("SELECT id FROM cx_tickets WHERE project_id=$1 AND external_thread_id=$2 AND status<>'closed' ORDER BY updated_at DESC LIMIT 1", [ch.project_id, m.thread.key]);
+/**
+ * The other thread keys that are the same Instagram post for one account: an @mention in the caption
+ * (`igm:<media>:`) and a tag in the photo (`igt:<media>`) of one post are one conversation (pure).
+ */
+export function samePostKeys(key: string): string[] {
+  const m = /^ig(?:t:([^:]+)|m:([^:]+):)$/.exec(key);
+  const media = m?.[1] ?? m?.[2];
+  return media ? [`igt:${media}`, `igm:${media}:`] : [key];
+}
+
+/**
+ * Comments, mentions and tags: one ticket per public thread and account; later comments in the thread join it.
+ * Returns false when nothing was stored (the same post was already ticketed for this account).
+ */
+async function storeThreaded(ch: { id: string; project_id: string }, m: InboundSocial & { thread: NonNullable<InboundSocial["thread"]> }): Promise<string | null> {
+  const keys = samePostKeys(m.thread.key);
+  if (keys.length > 1) {
+    const [seen] = await query("SELECT 1 FROM cx_tickets WHERE project_id=$1 AND external_thread_id = ANY($2::text[]) AND (channel_id=$3 OR channel_id IS NULL) LIMIT 1", [ch.project_id, keys, ch.id]);
+    if (seen) return null;
+  }
+  const [open] = await query<{ id: string }>("SELECT id FROM cx_tickets WHERE project_id=$1 AND external_thread_id=$2 AND (channel_id=$3 OR channel_id IS NULL) AND status<>'closed' ORDER BY updated_at DESC LIMIT 1", [ch.project_id, m.thread.key, ch.id]);
   const attachments = m.attachments.map((a) => ({ name: a.type, type: a.type, url: a.url }));
   const author = m.senderName || m.senderId || "Unknown";
-  if (open) return addInbound(ch.project_id, open.id, { body: m.text, authorName: author, attachments, externalId: m.messageId, createdAt: m.timestamp });
+  if (open) return (await addInbound(ch.project_id, open.id, { body: m.text, authorName: author, attachments, externalId: m.messageId, createdAt: m.timestamp }), open.id);
   const body = m.thread.link ? `${m.text}\n\n${m.thread.label}: ${m.thread.link}` : m.text;
-  await createTicket({
+  const t = await createTicket({
     projectId: ch.project_id, channelKind: m.platform, channelId: ch.id,
     contact: { name: m.senderName || null, handle: m.senderId ? { kind: m.platform, id: m.senderId } : undefined },
     subject: `${m.thread.label}: ${m.text.split("\n")[0]}`.slice(0, 90), body, attachments, externalId: m.messageId, externalThreadId: m.thread.key,
     authorName: author, createdAt: m.timestamp,
   });
+  return t.id;
+}
+
+/**
+ * Whether this account already has a ticket for the post under any of its ids: remembered aliases, the thread
+ * key, or a stored message id (tickets from before aliases were kept). A match learns the other ids too.
+ */
+async function knownPost(ch: { id: string; project_id: string }, ids: string[], m: InboundSocial) {
+  // Backstop when the network gives unrelated ids: the same author's same text to this account (last 14 days).
+  const text = m.text.trim();
+  const sameText = m.senderId && text.length >= 20 && !text.startsWith("[") ? { sender: m.senderId, text } : null;
+  const [hit] = await query<{ ticket_id: string }>(
+    `SELECT ticket_id FROM cx_inbox_post_aliases WHERE project_id=$1 AND channel_id=$2 AND alias = ANY($3::text[])
+     UNION ALL
+     SELECT t.id FROM cx_tickets t WHERE t.project_id=$1 AND (t.channel_id=$2 OR t.channel_id IS NULL) AND t.external_thread_id = ANY($4::text[])
+     UNION ALL
+     SELECT t.id FROM cx_messages mm JOIN cx_tickets t ON t.id=mm.ticket_id WHERE t.project_id=$1 AND (t.channel_id=$2 OR t.channel_id IS NULL) AND mm.external_id = ANY($3::text[])
+     UNION ALL
+     SELECT t.id FROM cx_tickets t JOIN cx_contacts c ON c.id=t.contact_id JOIN cx_messages mm ON mm.ticket_id=t.id AND mm.direction='in'
+      WHERE $5::text IS NOT NULL AND t.project_id=$1 AND t.channel_id=$2 AND t.external_thread_id LIKE 'lip|%' AND t.created_at > now() - interval '14 days'
+        AND c.handles->>'linkedin' = $5 AND left(mm.body, length($6::text)) = $6::text
+     LIMIT 1`,
+    [ch.project_id, ch.id, ids, ids.map((id) => `lip|${id}`), m.platform === "linkedin" ? sameText?.sender ?? null : null, sameText?.text ?? ""],
+  );
+  if (hit) await rememberPost(ch, ids, hit.ticket_id);
+  return !!hit;
+}
+async function rememberPost(ch: { id: string; project_id: string }, ids: string[], ticketId: string) {
+  for (const alias of ids)
+    await query("INSERT INTO cx_inbox_post_aliases(project_id,channel_id,alias,ticket_id) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", [ch.project_id, ch.id, alias, ticketId]);
 }
 
 async function metaChannel(kind: "facebook" | "instagram", accountId: string) {

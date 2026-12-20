@@ -22,7 +22,8 @@ import { TaskDialog } from "@/components/cx/ops/task-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, Menu } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
-import { crmLabel, describeChange, statusActions, type CrmStatus } from "@/lib/cx/inbox/model";
+import { crmLabel, describeChange, fillTemplate, statusActions, withTemplate, type CrmStatus } from "@/lib/cx/inbox/model";
+import { TemplatePicker } from "./template-picker";
 import { toast } from "@/components/ui/toast";
 import type { TicketPatch } from "@/lib/cx/inbox/store";
 import { isImage, isVideo, needsClamp, richSegments, ticketHref, type CardItem, type CardMedia } from "@/lib/cx/inbox/stream";
@@ -448,9 +449,10 @@ function Thread({ ticketId }: { ticketId: string }) {
 }
 
 function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
-  const { brand } = useStream();
+  const { brand, me, closeOnReply } = useStream();
   const [text, setText] = useState("");
   const [status, setStatus] = useState("");
+  const closes = closeOnReply !== false && c.network !== "livechat";
   // "Comment from": public comments on Facebook / Instagram / LinkedIn can go out from other connected profiles too.
   const channelId = c.profileKey.startsWith("ch:") ? c.profileKey.slice(3) : null;
   const canPickFrom = c.isPublic && !!channelId && ["facebook", "instagram", "linkedin"].includes(c.network);
@@ -495,7 +497,7 @@ function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
     setBusy(null);
     if (!r.ok) return setError(r.error);
     setText("");
-    toast(note ? "Note added" : c.isPublic ? "Comment posted" : "Reply sent");
+    toast(note ? "Note added" : `${c.isPublic ? "Comment posted" : "Reply sent"}${r.data.delivery === "failed" ? " (not delivered)" : r.data.status === "closed" ? " · ticket closed" : ""}`, r.data.delivery === "failed" ? "critical" : undefined);
     onDone();
   };
   return (
@@ -519,9 +521,10 @@ function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
         placeholder={c.isPublic ? `Public comment to ${c.author} (⌘/Ctrl + Enter to send)` : `Reply to ${c.author} (⌘/Ctrl + Enter to send)`} className="text-[13.5px]" aria-label={c.isPublic ? "Comment" : "Reply"} />
       {error && <p className="mt-1 text-[12px] text-critical-ink" role="alert">{error}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
+        <TemplatePicker brand={brand} draft={text} className="h-8 border border-border-strong" onPick={({ template, brandName }) => setText((x) => withTemplate(x, fillTemplate(template.body, { name: c.author, ticket: c.number ?? undefined, brand: brandName, agent: me.name })))} />
         <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-8 rounded-md border border-border-strong bg-surface px-2 text-[12.5px] text-text" aria-label="Status after sending">
-          <option value="">Keep status</option>
-          {statusActions(c.status).map((s) => <option key={s.id} value={s.id}>Then: {s.label}</option>)}
+          <option value="">{closes ? "Then: Close" : "Keep status"}</option>
+          {statusActions(c.status).filter((s) => !(closes && s.id === "closed")).map((s) => <option key={s.id} value={s.id}>Then: {s.label}</option>)}
         </select>
         <Link href={ticketHref(brand, c.ticketId!)} className={cn("text-[12px] hover:underline", ACCENT_TEXT)}>Full composer (attachments, canned, private reply) →</Link>
         <span className="ml-auto flex gap-2">

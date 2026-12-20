@@ -2,7 +2,7 @@
 
 import { AppError } from "@/lib/domain";
 import { requirePermission } from "@/lib/cx/admin/roles";
-import { queueAgents, runQueue } from "@/lib/cx/admin/queue";
+import { pauseAgent, queueAgents, runQueue, setQueuePaused } from "@/lib/cx/admin/queue";
 import { updateTickets } from "@/lib/cx/inbox/store";
 import { runOps } from "@/lib/cx/ops/run";
 import { createHandOffTasks } from "@/lib/cx/ops/tasks";
@@ -16,7 +16,7 @@ export const pickQueuedAction = async (brand: string, ids: string[]) =>
     // Only agents take queued tickets (the Super Admin, Admins and Supervisors are never in the rotation).
     if (!(await queueAgents(brand)).some((a) => a.id === u.id)) throw new AppError("Only agents take tickets from the queue.", 403);
     const n = await updateTickets(brand, ids.slice(0, 200), { assignee_id: u.id }, u.name);
-    await markQueueAssigned(ids.slice(0, 200), u.id);
+    await markQueueAssigned(brand, ids.slice(0, 200), u.id);
     return n;
   }, { paths: PATHS });
 
@@ -25,13 +25,25 @@ export const assignQueuedAction = async (brand: string, ids: string[], agentId: 
   runOps(brand, async (u) => {
     await requirePermission(brand, u.id, "manage_queue", "assign queued tickets");
     const n = await updateTickets(brand, ids.slice(0, 200), { assignee_id: agentId }, u.name);
-    await markQueueAssigned(ids.slice(0, 200), agentId);
+    await markQueueAssigned(brand, ids.slice(0, 200), agentId);
     await createHandOffTasks(brand, ids.slice(0, 200), u, agentId);
     return n;
   }, { paths: PATHS });
 
 export const runQueueAction = async (brand: string) =>
   runOps(brand, async (u) => { await requirePermission(brand, u.id, "manage_queue", "run the queue"); return runQueue(brand); }, { paths: PATHS });
+
+/** Pause / resume the whole queue (needs "manage_queue"): nothing is handed out while paused. */
+export const pauseQueueAction = async (brand: string, paused: boolean) =>
+  runOps(brand, async (u) => { await requirePermission(brand, u.id, "manage_queue", "pause the queue"); return setQueuePaused(brand, paused, u); }, { paths: PATHS });
+
+/** An agent pauses / resumes their own queue: no new tickets while paused; they keep the ones they have. */
+export const pauseMyQueueAction = async (brand: string, paused: boolean) =>
+  runOps(brand, async (u) => {
+    if (!(await queueAgents(brand)).some((a) => a.id === u.id)) throw new AppError("Only agents in the queue rotation can pause their queue.", 403);
+    await pauseAgent(brand, u.id, paused, u, { self: true });
+    return paused;
+  }, { paths: PATHS });
 
 export const queueUnassignedAction = async (brand: string) =>
   runOps(brand, async (u) => { await requirePermission(brand, u.id, "manage_queue", "queue tickets"); return queueAllUnassigned(brand); }, { paths: PATHS });

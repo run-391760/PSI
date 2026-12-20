@@ -6,7 +6,7 @@ import { AtSign, BookOpen, Braces, CornerDownRight, Languages, Link2, Lock, Mess
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { aiRewriteAction, cannedUsedAction, replyAction, searchLinkedInPeopleAction, suggestLinkedInTagsAction } from "@/app/(app)/cx/inbox/actions";
+import { aiRewriteAction, replyAction, searchLinkedInPeopleAction, suggestLinkedInTagsAction } from "@/app/(app)/cx/inbox/actions";
 import { groundedReplyAction } from "@/app/(app)/cx/ask/actions";
 import type { KbHit } from "@/lib/cx/insights/kb";
 import { Button } from "@/components/ui/button";
@@ -14,8 +14,9 @@ import { Dialog, Menu } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import type { FieldDef } from "@/lib/cx/admin/fields";
-import { BUILTIN_PLACEHOLDERS, crmLabel, fillTemplate, statusActions, type CrmStatus, type InboxSettings } from "@/lib/cx/inbox/model";
+import { BUILTIN_PLACEHOLDERS, crmLabel, fillTemplate, statusActions, withTemplate, type CrmStatus, type InboxSettings } from "@/lib/cx/inbox/model";
 import type { Agent, Canned, MessageRow, TicketDetail } from "@/lib/cx/inbox/store";
+import { TemplatePicker } from "./template-picker";
 import { dateTimeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
@@ -136,6 +137,8 @@ export function Composer(p: ComposerProps) {
     requestAnimationFrame(() => taRef.current?.focus());
   };
   const needStatus = mode === "reply" && settings.requireStatusOnReply && !status;
+  // A reply without a chosen status closes the ticket (ticket setting; live chat stays open).
+  const closes = settings.closeOnReply && t.channel_kind !== "livechat" && !detail.children.some((c) => !["solved", "closed", "ignored"].includes(c.crm_status));
 
   const send = async () => {
     if ((!text.trim() && !uploads.files.length) || busy || p.disabled || uploads.busy) return;
@@ -148,7 +151,7 @@ export function Composer(p: ComposerProps) {
     if (!r.ok) return setError(r.error);
     if (r.data.delivery === "failed") setError(`Not delivered: ${r.data.note}`);
     else if (r.data.note) setNotice(r.data.note);
-    if (r.data.delivery !== "failed") toast(mode === "note" ? "Note added" : privateReply ? "Private reply sent" : publicReply ? "Comment posted" : "Reply sent");
+    if (r.data.delivery !== "failed") toast(`${mode === "note" ? "Note added" : privateReply ? "Private reply sent" : publicReply ? "Comment posted" : "Reply sent"}${mode === "reply" && r.data.status === "closed" ? " · ticket closed" : ""}`);
     setText(""); setStatus(""); setPrivateReply(false); setTagged([]); uploads.clear(); p.onClearReplyTo();
     router.refresh();
   };
@@ -259,7 +262,7 @@ export function Composer(p: ComposerProps) {
               <AtSign className="h-3.5 w-3.5" />{busy === "tags" ? "Suggesting…" : "Suggest people to tag"}
             </button>
           )}
-          <CannedPicker canned={p.canned} brand={brand.id} onPick={(c) => { setText((x) => (x ? `${x}\n\n` : "") + fillTemplate(c.body, vars)); cannedUsedAction(brand.id, c.id); }} />
+          <TemplatePicker brand={brand.id} draft={text} onPick={({ template }) => { setText((x) => withTemplate(x, fillTemplate(template.body, vars))); requestAnimationFrame(() => taRef.current?.focus()); }} />
           <button type="button" onClick={async () => { setBusy("kb"); const g = await groundedReplyAction(brand.id, t.id); setBusy(null); if (g.ok) setSources(g.data.sources); else setError(g.error); }} className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3" title="Knowledge base articles related to this ticket"><BookOpen className="h-3.5 w-3.5" /><span className="hidden md:inline">{busy === "kb" ? "Searching…" : "KB"}</span></button>
         </div>
       </div>
@@ -383,8 +386,8 @@ export function Composer(p: ComposerProps) {
         )}
         {mode === "reply" && (
           <Select value={status} onChange={(e) => setStatus(e.target.value as CrmStatus | "")} className={cn("h-8 w-auto text-[12.5px]", needStatus && "border-warning")} aria-label="Status after sending">
-            <option value="">{settings.requireStatusOnReply ? "Choose status (required)…" : `Keep status (${crmLabel(t.crm_status === "new" ? "open" : t.crm_status)})`}</option>
-            {statusActions(t.crm_status).map((s) => <option key={s.id} value={s.id}>Then: {s.label}</option>)}
+            <option value="">{settings.requireStatusOnReply ? "Choose status (required)…" : closes ? "Then: Close" : `Keep status (${crmLabel(t.crm_status === "new" ? "open" : t.crm_status)})`}</option>
+            {statusActions(t.crm_status).filter((s) => !(closes && s.id === "closed")).map((s) => <option key={s.id} value={s.id}>Then: {s.label}</option>)}
           </Select>
         )}
         <Button variant="primary" onClick={send} loading={busy === "send"} disabled={!!p.disabled || busy === "send" || (!text.trim() && !uploads.files.length) || uploads.busy || needStatus}>
@@ -416,30 +419,6 @@ function LinkDialog({ selected, onClose, onInsert }: { selected: string; onClose
         <Field label="URL" htmlFor="ln-u"><Input id="ln-u" value={url} onChange={(e) => setUrl(e.target.value)} type="url" autoFocus={!!selected} /></Field>
       </div>
     </Dialog>
-  );
-}
-
-function CannedPicker({ canned, onPick, brand }: { canned: Canned[]; onPick: (c: Canned) => void; brand: string }) {
-  const [q, setQ] = useState("");
-  const list = useMemo(() => canned.filter((c) => !q || `${c.title} ${c.shortcut} ${c.body}`.toLowerCase().includes(q.toLowerCase())), [canned, q]);
-  return (
-    <Menu floating align="right" trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><MessageSquareText className="h-3.5 w-3.5" /><span className="hidden sm:inline">Canned</span></span>}>
-      {(close) => (
-        <div className="w-72 p-1">
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search responses" className="mb-1 h-7 text-[12.5px]" aria-label="Search canned responses" autoFocus />
-          <div className="scroll-thin max-h-64 overflow-y-auto">
-            {list.map((c) => (
-              <button key={c.id} onClick={() => { onPick(c); close(); }} className="block w-full rounded px-2 py-1.5 text-left hover:bg-surface-3">
-                <div className="text-[12.5px] font-medium text-text">{c.title}{c.shortcut && <span className="ml-1 font-normal text-text-3">/{c.shortcut}</span>}</div>
-                <div className="truncate text-[11.5px] text-text-3">{c.body}</div>
-              </button>
-            ))}
-            {list.length === 0 && <div className="px-2 py-2 text-[12px] text-text-3">No canned responses{canned.length ? " match" : " yet"}.</div>}
-          </div>
-          <Link href={`/cx/settings/automation?brand=${brand}#canned`} className="mt-1 block border-t border-border px-2 pt-1.5 text-[12px] text-link hover:underline">Manage canned responses →</Link>
-        </div>
-      )}
-    </Menu>
   );
 }
 

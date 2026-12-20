@@ -20,7 +20,7 @@ import { buildCommentMentions } from "./linkedin-text";
  * Replies can carry attachments, a per-user signature (email), hyperlinks and target a specific
  * email in the thread (reply-on-reply). Notes notify @mentioned agents.
  */
-export type Delivery = { delivery: "sent" | "stored" | "failed"; note: string | null };
+export type Delivery = { delivery: "sent" | "stored" | "failed"; note: string | null; /** The ticket's stored status after the reply (the UI says what happened from this). */ status?: string };
 export type ReplyInput = { body: string; note?: boolean; status?: Status | CrmStatus | null; attachmentIds?: string[]; replyToId?: string | null; signature?: boolean; /** Facebook/Instagram comment threads: DM the commenter instead of replying in public. */ privateReply?: boolean;
   /** LinkedIn: people tagged in the reply ("@Name" in the text), shown as mentions on LinkedIn. */ mentions?: { name: string; urn: string }[];
   /** Reply as another connected page / account of the brand (LinkedIn, Facebook, Instagram). */ asChannelId?: string | null;
@@ -32,8 +32,8 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
   if (!body && !files.length) throw new AppError("Write a message first.");
   if (body.length > 20_000) throw new AppError("Message is too long.");
   const settings = await getInboxSettings(projectId);
-  const [t] = await query<{ id: string; number: number; subject: string; status: string; overlay: string | null; resolved_at: string | null; channel_kind: string; channel_id: string | null; external_thread_id: string | null; contact_email: string | null; contact_phone: string | null; handles: Record<string, string> | null; first_response_at: string | null; open_children: number }>(
-    `SELECT t.id,t.number,t.subject,t.status,t.resolved_at,tm.crm_status AS overlay,t.channel_kind,t.channel_id,t.external_thread_id,t.first_response_at,c.email AS contact_email,c.phone AS contact_phone,c.handles,
+  const [t] = await query<{ id: string; number: number; subject: string; status: string; overlay: string | null; resolved_at: string | null; assignee_id: string | null; channel_kind: string; channel_id: string | null; external_thread_id: string | null; contact_email: string | null; contact_phone: string | null; handles: Record<string, string> | null; first_response_at: string | null; open_children: number }>(
+    `SELECT t.id,t.number,t.subject,t.status,t.resolved_at,t.assignee_id,tm.crm_status AS overlay,t.channel_kind,t.channel_id,t.external_thread_id,t.first_response_at,c.email AS contact_email,c.phone AS contact_phone,c.handles,
             (SELECT count(*)::int FROM cx_inbox_ticket_meta k JOIN cx_tickets ct ON ct.id=k.ticket_id WHERE k.parent_id=t.id AND ct.status NOT IN ('solved','closed')) AS open_children
        FROM cx_tickets t LEFT JOIN cx_inbox_ticket_meta tm ON tm.ticket_id=t.id LEFT JOIN cx_contacts c ON c.id=t.contact_id WHERE t.id=$1 AND t.project_id=$2`,
     [ticketId, projectId],
@@ -64,10 +64,13 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
   }
   let result: Delivery = { delivery: "stored", note: null };
   let externalId: string | null = null;
+  /** Other connected accounts this reply went out from (not the ticket's own). */
+  const sentFrom: string[] = [];
   try {
     const r = await deliver(projectId, t, body, { files, replyTo, signatureUser: input.signature === false ? null : user.id, privateReply: !!input.privateReply, mentions: input.mentions, asChannelId: input.asChannelId ?? null });
     result = r.result;
     externalId = r.externalId;
+    if (result.delivery === "sent" && input.asChannelId && input.asChannelId !== t.channel_id && !input.privateReply) sentFrom.push(input.asChannelId);
     // "Comment from" with several profiles ticked: the same reply from each of the others; their outcome is noted.
     const extra = [...new Set((input.alsoChannelIds ?? []).filter((id) => id && id !== (input.asChannelId ?? t.channel_id)))].slice(0, 20);
     if (extra.length && !input.note && !input.privateReply && result.delivery === "sent") {
@@ -76,6 +79,7 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
       for (const id of extra) {
         try {
           const x = await deliver(projectId, t, body, { replyTo, mentions: input.mentions, asChannelId: id });
+          if (x.result.delivery === "sent") sentFrom.push(id);
           (x.result.delivery === "sent" ? ok : bad).push(x.result.delivery === "sent" ? names.get(id) ?? id : `${names.get(id) ?? id} (${x.result.note ?? "not sent"})`);
         } catch (e) {
           bad.push(`${names.get(id) ?? id} (${e instanceof Error ? e.message.slice(0, 120) : "failed"})`);
@@ -86,7 +90,11 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
   } catch (e) {
     result = { delivery: "failed", note: e instanceof Error ? e.message.slice(0, 300) : "Delivery failed" };
   }
-  const nextStatus = stored?.status ?? (t.status === "new" ? "open" : t.status === "solved" || t.status === "closed" ? "open" : t.status);
+  // A reply without a chosen status closes the ticket (the setting, on by default): answered is done, and if the
+  // customer writes again that is a new ticket. Live chat stays open (one chat, one ticket); a failed send, or a
+  // parent with open child tickets, stays open too.
+  const autoClose = !stored && settings.closeOnReply && t.channel_kind !== "livechat" && result.delivery !== "failed" && t.open_children === 0;
+  const nextStatus = autoClose ? "closed" : stored?.status ?? (t.status === "new" ? "open" : t.status === "solved" || t.status === "closed" ? "open" : t.status);
   await transaction(async (q) => {
     // A LinkedIn reply is kept as LinkedIn shows it: tagged names without "@", highlighted.
     const tagged = t.channel_kind === "linkedin" && input.mentions?.length ? buildCommentMentions(body, input.mentions) : null;
@@ -106,12 +114,45 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
     );
     // Overlay: explicit status wins; otherwise a reply clears "Reopened" (ticket becomes Responded) and keeps WIP / Follow-up.
     if (stored) await setOverlay(q, ticketId, stored.overlay, ["solved", "closed"].includes(t.status) && !["solved", "closed"].includes(stored.status));
-    else if (t.overlay === "reopened" || (t.overlay && ["solved", "closed"].includes(t.status))) await setOverlay(q, ticketId, null);
+    else if (autoClose ? !!t.overlay : t.overlay === "reopened" || (t.overlay && ["solved", "closed"].includes(t.status))) await setOverlay(q, ticketId, null);
     if (input.status) await logEvent(q, ticketId, user.name, "update", `replied with status → ${crmLabel(input.status)}`);
+    else if (autoClose) await logEvent(q, ticketId, user.name, "update", "status → Closed (replied)");
     else if (nextStatus !== t.status) await logEvent(q, ticketId, user.name, "update", `status → ${nextStatus.replace("_", " ")}`);
   });
   await claimFiles(projectId, ticketId, files.map((f) => f.id));
-  return result;
+  // Answering an unassigned ticket makes it yours: in your queue if you're an agent, out of the queue otherwise
+  // (so the queue never takes back a ticket a supervisor is answering).
+  if (!t.assignee_id) {
+    const { handOff } = await import("@/lib/cx/admin/queue");
+    await handOff(projectId, [ticketId], user.id).catch((e) => console.error("[cx] reply hand-off", e));
+  }
+  // Replied from other tagged accounts too ("Comment from" with several ticked): their tickets for the same post are answered.
+  if (sentFrom.length) await closeSiblingTickets(projectId, ticketId, sentFrom, user.name);
+  return { ...result, status: nextStatus };
+}
+
+/**
+ * A post that tags several of the brand's accounts has one ticket per account. When one reply goes out from
+ * several of them at once, the other accounts' tickets for the same post are closed as answered.
+ */
+async function closeSiblingTickets(projectId: string, ticketId: string, channelIds: string[], actor: string) {
+  const rows = await query<{ id: string }>(
+    `SELECT s.id FROM cx_tickets t JOIN cx_tickets s ON s.project_id=t.project_id AND s.external_thread_id=t.external_thread_id AND s.id<>t.id
+      WHERE t.id=$1 AND t.project_id=$2 AND t.external_thread_id IS NOT NULL AND s.channel_id = ANY($3::text[]) AND s.status NOT IN ('solved','closed')`,
+    [ticketId, projectId, channelIds],
+  );
+  if (!rows.length) return 0;
+  const [src] = await query<{ number: number }>("SELECT number FROM cx_tickets WHERE id=$1", [ticketId]);
+  await transaction(async (q) => {
+    for (const r of rows) {
+      await q("UPDATE cx_tickets SET status='closed', updated_at=now(), first_response_at=COALESCE(first_response_at, now()), resolved_at=COALESCE(resolved_at, now()) WHERE id=$1", [r.id]);
+      await setOverlay(q, r.id, null);
+      await logEvent(q, r.id, actor, "update", `status → Closed (answered from this account in #${src?.number ?? "?"})`);
+    }
+  });
+  const { settleHandOffTasks } = await import("@/lib/cx/ops/tasks");
+  await settleHandOffTasks(projectId, rows.map((r) => r.id));
+  return rows.length;
 }
 
 type T = { id: string; number: number; subject: string; channel_kind: string; channel_id: string | null; external_thread_id?: string | null; contact_email: string | null; contact_phone: string | null; handles: Record<string, string> | null };

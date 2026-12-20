@@ -158,3 +158,10 @@ export function queueTimer(queuedAt: string | null, thresholdMinutes: number, no
   const mins = Math.floor((now.getTime() - Date.parse(queuedAt)) / 60_000);
   return { minutes: mins, tone: mins < thresholdMinutes ? ("good" as const) : ("critical" as const) };
 }
+
+/** What a manual queue run did, in words (pure). */
+export function queueRunMessage(r: { assigned: number; cleaned?: number; paused?: boolean }) {
+  if (r.paused) return "The queue is paused: resume it to hand out tickets.";
+  if (r.assigned) return `${r.assigned} waiting ${r.assigned === 1 ? "ticket" : "tickets"} handed out.`;
+  return "Nothing handed out: no tickets are waiting, or every available agent is at their limit.";
+}

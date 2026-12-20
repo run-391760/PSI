@@ -157,7 +157,7 @@ function InboxInner(props: InboxProps) {
     if (cards && !selected && !displayPrefs.focus && window.matchMedia("(min-width: 1024px)").matches) setPrefs({ panel: !prefs.panel });
     else setDrawer(true);
   };
-  const streamCtx = { brand: brand.id, me: props.me, agents: props.agents, agentStates: props.agentStates, tree: props.tree, readOnly: props.role === "viewer" };
+  const streamCtx = { brand: brand.id, me: props.me, agents: props.agents, agentStates: props.agentStates, tree: props.tree, readOnly: props.role === "viewer", closeOnReply: props.settings.closeOnReply };
 
   const includeListening = props.type === "all" || props.type === "listening";
   const hasSelection = !!selected;

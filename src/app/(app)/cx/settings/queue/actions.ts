@@ -3,7 +3,7 @@
 import { AppError } from "@/lib/domain";
 import type { BulkCloseFilter } from "@/lib/cx/inbox/bulk-close";
 import { adminAction } from "@/lib/cx/admin/guard";
-import { deleteStatus, pauseAgent, resetQueue, runQueue, saveQueueSettings, saveStatus, saveTeamZone, setAgentSettings, setAgentStatus, type QueueSettings } from "@/lib/cx/admin/queue";
+import { deleteStatus, pauseAgent, resetQueue, runQueue, saveQueueSettings, saveStatus, saveTeamZone, setAgentSettings, setAgentStatus, type QueueSettings, setQueuePaused } from "@/lib/cx/admin/queue";
 import { requirePermission } from "@/lib/cx/admin/roles";
 import { saveAdminSettings } from "@/lib/cx/admin/settings";
 
@@ -19,6 +19,7 @@ export const saveStatusAction = async (brand: string, s: { id?: string; name: st
 export const deleteStatusAction = async (brand: string, id: string) => act(brand, () => deleteStatus(brand, id));
 export const saveTeamZoneAction = async (brand: string, teamId: string, z: { timezone: string; start: string; end: string }) => act(brand, () => saveTeamZone(brand, teamId, z));
 
+export const pauseQueueAllAction = async (brand: string, paused: boolean) => manage(brand, (u) => setQueuePaused(brand, paused, u));
 export const pauseAgentAction = async (brand: string, userId: string, paused: boolean) => manage(brand, (u) => pauseAgent(brand, userId, paused, u));
 export const resetAgentQueueAction = async (brand: string, userId: string) => manage(brand, (u) => resetQueue(brand, userId, `${u.name} (reset queue)`));
 export const setAgentStatusAction = async (brand: string, userId: string, status: string) => manage(brand, async (u) => {

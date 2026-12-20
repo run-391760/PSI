@@ -15,6 +15,8 @@ export type InboundSocial = {
   senderUsername?: string;
   /** The sender's profile photo (https) when the network gives one. */
   senderAvatar?: string | null;
+  /** Other ids the network uses for the same post (LinkedIn share / ugcPost / activity URNs): any match is the same post. */
+  aliases?: string[];
 };
 
 /**

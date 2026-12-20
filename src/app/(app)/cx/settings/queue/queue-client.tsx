@@ -10,13 +10,14 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { MiniTable } from "@/components/ui/mini-table";
 import type { QueueAgentRow, QueueSettings, UserStatus } from "@/lib/cx/admin/queue";
+import { queueRunMessage } from "@/lib/cx/admin/pure/queue";
 import { ASSIGNMENT_TYPES, type Segment } from "@/lib/cx/admin/pure/queue";
 import { SETTABLE_STATUSES } from "@/lib/cx/inbox/model";
 import { cn } from "@/lib/utils";
 import { runOk } from "../_admin/k-ui";
 import { CheckRow, Field, ListInput, Live, When, useRun } from "../_admin/ui";
 import {
-  deleteStatusAction, pauseAgentAction, resetAgentQueueAction, runQueueNowAction, saveQueueSettingsAction, saveStatusAction,
+  deleteStatusAction, pauseAgentAction, pauseQueueAllAction, resetAgentQueueAction, runQueueNowAction, saveQueueSettingsAction, saveStatusAction,
   saveTeamZoneAction, setAgentSettingsAction, setAgentStatusAction,
 } from "./actions";
 
@@ -71,7 +72,12 @@ export function QueueSettingsPanel({ brand, settings, timer }: { brand: string; 
         </CardBody>
       </Card>
       <div className="flex justify-end gap-2">
-        <Button loading={busy === "run"} onClick={() => run("run", runQueueNowAction(brand), (r) => `Assigned ${r.assigned} tickets.`)}>Run queue now</Button>
+        {settings.enabled && (
+          <Button loading={busy === "pause"} onClick={() => run("pause", pauseQueueAllAction(brand, !settings.paused), (r) => r.paused ? "Queue paused: no tickets are handed out until you resume it." : `Queue resumed${r.assigned ? `: ${r.assigned} waiting ${r.assigned === 1 ? "ticket" : "tickets"} handed out` : ""}.`)}>
+            {settings.paused ? <><Play className="h-3.5 w-3.5" />Resume queue</> : <><Pause className="h-3.5 w-3.5" />Pause queue</>}
+          </Button>
+        )}
+        <Button loading={busy === "run"} disabled={!settings.enabled || settings.paused} title={!settings.enabled ? "The queue is off" : settings.paused ? "The queue is paused" : "Hand out waiting tickets now"} onClick={() => run("run", runQueueNowAction(brand), (r) => queueRunMessage(r))}>Assign waiting now</Button>
         <Button variant="primary" loading={busy === "save"} onClick={() => run("save", saveQueueSettingsAction(brand, s, t), () => "Queue settings saved.")}>Save settings</Button>
       </div>
     </div>
@@ -114,7 +120,7 @@ export function QueueAgentsPanel({ brand, agents, statuses }: { brand: string; a
             <span key="h" className="text-[12px] text-text-2 whitespace-nowrap">{a.officeStart && a.officeEnd ? `${a.officeStart}–${a.officeEnd}` : "Any time"}{a.timezone ? ` ${a.timezone}` : ""}</span>,
             <div key="x" className="flex justify-end gap-0.5">
               <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={a.paused ? `Resume ${a.name}` : `Pause ${a.name}`} onClick={() => run("p", pauseAgentAction(brand, a.id, !a.paused))}>{a.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}</Button>
-              <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Reset ${a.name}'s queue`} onClick={async () => { if (await confirm({ title: `Reset ${a.name}'s queue?`, description: "Their queued tickets that nobody has worked on yet go back to the waiting queue for the next available agent.", confirmLabel: "Reset queue", tone: "primary" })) run("r", resetAgentQueueAction(brand, a.id), (n) => `${n} tickets returned to the queue.`); }}><RotateCcw className="h-3.5 w-3.5" /></Button>
+              <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Reset ${a.name}'s queue`} onClick={async () => { if (await confirm({ title: `Reset ${a.name}'s queue?`, description: "Their queued tickets that nobody has worked on yet go back to the waiting queue for the next available agent.", confirmLabel: "Reset queue", tone: "primary" })) run("r", resetAgentQueueAction(brand, a.id), (n) => n ? `${n} ${n === 1 ? "ticket" : "tickets"} returned to the queue.` : `${a.name} has no unworked queued tickets to return.`); }}><RotateCcw className="h-3.5 w-3.5" /></Button>
               <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Edit ${a.name}`} onClick={() => { setError(null); setEdit(a); }}><Pencil className="h-3.5 w-3.5" /></Button>
             </div>,
           ])}

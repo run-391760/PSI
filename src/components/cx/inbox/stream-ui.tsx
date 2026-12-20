@@ -21,6 +21,8 @@ export type StreamCtx = {
   agentStates: AgentState[];
   tree: TreeNode[];
   readOnly: boolean;
+  /** Ticket setting: a reply without a chosen status closes the ticket (default on). */
+  closeOnReply?: boolean;
 };
 const Ctx = createContext<StreamCtx | null>(null);
 export function StreamProvider({ value, children }: { value: StreamCtx; children: ReactNode }) {

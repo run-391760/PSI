@@ -126,6 +126,8 @@ export type InboxSettings = {
   requireStatusOnReply: boolean;
   /** A customer reply on a WIP ticket moves it to Reopened. */
   reopenWip: boolean;
+  /** A reply sent without choosing a status closes the ticket (live chat excepted); the customer writing again is a new ticket. */
+  closeOnReply: boolean;
   /** Lock resolved/closed tickets N days after resolution (0 = never). */
   lockDays: number;
   /** Escalate / forward / compose may only go to these domains (empty = any). */
@@ -135,7 +137,7 @@ export type InboxSettings = {
   /** Split One Ticket View into Public / Private message tabs. */
   publicPrivateTabs: boolean;
 };
-export const DEFAULT_SETTINGS: InboxSettings = { requireStatusOnReply: false, reopenWip: true, lockDays: 0, allowedEmailDomains: [], autoMergePhone: true, publicPrivateTabs: true };
+export const DEFAULT_SETTINGS: InboxSettings = { requireStatusOnReply: false, reopenWip: true, closeOnReply: true, lockDays: 0, allowedEmailDomains: [], autoMergePhone: true, publicPrivateTabs: true };
 
 export type InboxPrefs = {
   layout: "ticket" | "chat";
@@ -160,6 +162,7 @@ export function normSettings(v: Partial<InboxSettings> | null | undefined): Inbo
   return {
     requireStatusOnReply: !!s.requireStatusOnReply,
     reopenWip: !!s.reopenWip,
+    closeOnReply: !!s.closeOnReply,
     lockDays: Math.max(0, Math.min(3650, Math.round(Number(s.lockDays) || 0))),
     allowedEmailDomains: normDomains(s.allowedEmailDomains),
     autoMergePhone: !!s.autoMergePhone,
@@ -458,4 +461,9 @@ export function transcriptText(t: { number: number; subject: string; channel: st
     for (const e of events) lines.push(`[${e.created_at}] ${e.actor} ${e.detail}`);
   }
   return lines.join("\n");
+}
+
+/** How a chosen template goes into the reply box: fills an empty box, otherwise goes after what was typed (pure). */
+export function withTemplate(current: string, filled: string) {
+  return current.trim() ? `${current.replace(/\s+$/, "")}\n\n${filled}` : filled;
 }

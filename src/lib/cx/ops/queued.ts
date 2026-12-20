@@ -60,9 +60,9 @@ export async function queueAllUnassigned(projectId: string) {
 }
 
 /** Record a manual pick/assignment in the queue state so the ticket leaves the waiting list immediately. */
-export async function markQueueAssigned(ticketIds: string[], agentId: string | null) {
+export async function markQueueAssigned(projectId: string, ticketIds: string[], agentId: string | null) {
   if (!ticketIds.length) return;
-  await query("UPDATE cx_admin_ticket_state SET queue_agent=$2, assigned_at=CASE WHEN $2::text IS NULL THEN NULL ELSE now() END, queued_at=CASE WHEN $2::text IS NULL THEN now() ELSE queued_at END, updated_at=now() WHERE ticket_id = ANY($1)", [ticketIds, agentId]);
+  await query("UPDATE cx_admin_ticket_state SET queue_agent=$2, assigned_at=CASE WHEN $2::text IS NULL THEN NULL ELSE now() END, queued_at=CASE WHEN $2::text IS NULL THEN now() ELSE queued_at END, updated_at=now() WHERE ticket_id = ANY($1) AND project_id=$3", [ticketIds, agentId, projectId]);
 }
 
 /** "Remove From Queue": take tickets out of the assignment queue (they stay open with their current assignee). */

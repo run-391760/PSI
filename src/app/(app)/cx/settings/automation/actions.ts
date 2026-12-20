@@ -4,12 +4,15 @@ import { revalidatePath } from "next/cache";
 import { actionError, type ActionResult } from "@/app/(app)/projects/actions";
 import { deleteCanned, deleteRule, moveRule, saveCanned, saveRule, toggleRule, type RuleInput } from "@/lib/cx/inbox/automation";
 import { brandUser } from "@/lib/cx/inbox/guard";
+import { requirePermission } from "@/lib/cx/admin/roles";
 import { evaluateRules, type Rule } from "@/lib/cx/inbox/rules";
 import { analyzeText } from "@/lib/cx/ai";
 
-async function run<T>(brand: string, fn: () => Promise<T>): Promise<ActionResult<T>> {
+/** Rules and templates change how every agent works: only roles with the Automation settings permission may change them. */
+async function run<T>(brand: string, fn: () => Promise<T>, opts: { change?: boolean } = { change: true }): Promise<ActionResult<T>> {
   try {
-    await brandUser(brand);
+    const { user } = await brandUser(brand, { write: opts.change !== false });
+    if (opts.change !== false) await requirePermission(brand, user.id, "page:settings.automation", "change automation rules or templates");
     const data = await fn();
     revalidatePath("/cx/settings/automation");
     return { ok: true, data };
@@ -31,5 +34,5 @@ export async function testRulesAction(brand: string, rules: Rule[], sample: { ch
     const a = analyzeText(`${sample.subject}\n${sample.body}`);
     const r = evaluateRules(rules, { ...sample, intent: a.intent, sentiment: a.sentiment, language: a.language });
     return { ...r, analysis: a };
-  });
+  }, { change: false });
 }

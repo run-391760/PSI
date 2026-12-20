@@ -28,7 +28,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
       <AdminHeader
         title="Queue & assignment" brand={brand} switcher={ctx.switcher} crumbs={ctx.crumbs}
         description="Hand tickets to agents automatically: five assignment types, per-agent limits and office hours, breaks with time limits, customer segments and queue cleanup."
-        meta={<><Badge tone={settings.enabled ? "good" : "neutral"}>{settings.enabled ? "Queue on" : "Queue off"}</Badge><Badge>{available} of {agents.length} agents available</Badge><Badge tone="info">{waiting.filter((w) => !w.queue_agent).length} waiting</Badge></>}
+        meta={<><Badge tone={!settings.enabled ? "neutral" : settings.paused ? "warning" : "good"}>{!settings.enabled ? "Queue off" : settings.paused ? "Queue paused" : "Queue on"}</Badge><Badge>{available} of {agents.length} agents available</Badge><Badge tone="info">{waiting.filter((w) => !w.queue_agent).length} waiting</Badge></>}
       />
       <TabsNav className="mb-4" items={[
         { href: tabHref(PATH, brand.id, "settings"), label: "Settings" },

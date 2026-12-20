@@ -12,7 +12,7 @@ import { brandUser } from "@/lib/cx/inbox/guard";
 import { createHandOffTasks, settleHandOffTasks } from "@/lib/cx/ops/tasks";
 import type { InboxPrefs, InboxSettings } from "@/lib/cx/inbox/model";
 import { saveInboxSettings, savePrefs } from "@/lib/cx/inbox/settings";
-import { createTicket, getTicket, mergeTickets, updateTickets, type TicketPatch } from "@/lib/cx/inbox/store";
+import { createTicket, getTicket, mergeTickets, updateTickets, type Canned, type TicketPatch } from "@/lib/cx/inbox/store";
 import {
   aiRewrite, assignWithNote, coachingNote, createChildTicket, deleteReminder, linkParent, saveReminder, saveSignature, sendTicketEmail, summarizeTicket, translateMessage, unlinkParent, type EmailInput,
 } from "@/lib/cx/inbox/workspace";
@@ -122,6 +122,33 @@ export async function suggestReplyAction(brand: string, ticketId: string): Promi
 
 export async function cannedUsedAction(brand: string, id: string): Promise<ActionResult<null>> {
   return run(brand, async () => { await useCanned(brand, id); return null; }, { revalidate: false });
+}
+
+/**
+ * Response templates for the reply box (fresh on every open, so one saved a minute ago is there), and whether
+ * this user may add templates (roles with the Automation settings permission).
+ */
+export async function listTemplatesAction(brand: string): Promise<ActionResult<{ templates: Canned[]; canEdit: boolean; brandName: string }>> {
+  return run(brand, async (u) => {
+    const [{ listCanned }, { can }, [p]] = await Promise.all([
+      import("@/lib/cx/inbox/store"), import("@/lib/cx/admin/roles"),
+      query<{ name: string }>("SELECT name FROM projects WHERE id=$1", [brand]),
+    ]);
+    const [templates, canEdit] = await Promise.all([listCanned(brand), can(brand, u.id, "page:settings.automation")]);
+    return { templates, canEdit, brandName: p?.name ?? "" };
+  }, { write: false, revalidate: false });
+}
+
+/** Save the reply box text as a template everyone in the brand can use (Automation settings permission). */
+export async function saveTemplateAction(brand: string, t: { title: string; shortcut: string; body: string }): Promise<ActionResult<null>> {
+  return run(brand, async (u) => {
+    const { requirePermission } = await import("@/lib/cx/admin/roles");
+    await requirePermission(brand, u.id, "page:settings.automation", "add response templates");
+    const { saveCanned } = await import("@/lib/cx/inbox/automation");
+    await saveCanned(brand, t);
+    revalidatePath("/cx/settings/automation");
+    return null;
+  }, { revalidate: false });
 }
 
 export async function newTicketAction(brand: string, input: { name: string; email: string; phone: string; subject: string; body: string; channel: string }): Promise<ActionResult<{ id: string; number: number }>> {

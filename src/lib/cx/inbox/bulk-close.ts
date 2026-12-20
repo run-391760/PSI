@@ -60,7 +60,10 @@ function where(projectId: string, before: Date, raw: BulkCloseFilter) {
   const f = cleanFilter(raw);
   const params: unknown[] = [projectId, before.toISOString()];
   const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
-  const w = ["t.project_id=$1", OPEN, `${POSTED} < $2`];
+  // A parent stays open while one of its child tickets is open: its children are closed first (an earlier batch, if
+  // they match too) and the parent is picked up by a later batch; a child the clean-up leaves open keeps it open.
+  const w = ["t.project_id=$1", OPEN, `${POSTED} < $2`,
+    "NOT EXISTS (SELECT 1 FROM cx_inbox_ticket_meta k JOIN cx_tickets c ON c.id=k.ticket_id WHERE k.parent_id=t.id AND c.status NOT IN ('solved','closed'))"];
   if (f.assignees?.length) {
     const none = f.assignees.includes("none"), people = f.assignees.filter((x) => x !== "none");
     w.push(none && people.length ? `(t.assignee_id IS NULL OR t.assignee_id = ANY(${p(people)}::text[]))` : none ? "t.assignee_id IS NULL" : `t.assignee_id = ANY(${p(people)}::text[])`);

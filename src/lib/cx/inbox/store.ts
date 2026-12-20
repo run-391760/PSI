@@ -82,7 +82,9 @@ function viewSql(view: View, userParam: string) {
     case "solved": return `t.status IN ${DONE}`;
     case "breached": return BREACHED;
     // The assignment queue: open tickets waiting for an agent, or given to one by the queue.
-    case "queued": return `(t.status NOT IN ${DONE} AND EXISTS (SELECT 1 FROM cx_admin_ticket_state qs WHERE qs.ticket_id=t.id AND qs.in_queue))`;
+    // In the queue, and either waiting or held by an agent (never the brand's owner, an admin or a supervisor).
+    case "queued": return `(t.status NOT IN ${DONE} AND EXISTS (SELECT 1 FROM cx_admin_ticket_state qs WHERE qs.ticket_id=t.id AND qs.in_queue)
+      AND (t.assignee_id IS NULL OR EXISTS (SELECT 1 FROM cx_members qm JOIN projects qp ON qp.id=qm.project_id WHERE qm.project_id=t.project_id AND qm.user_id=t.assignee_id AND qm.role='agent' AND qp.owner_id<>t.assignee_id)))`;
     default: return "true";
   }
 }

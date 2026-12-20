@@ -374,6 +374,7 @@ export function SettingsDialog({ brand, canAdmin, settings, signature, onClose }
               {!canAdmin && <Callout tone="info" className="mb-2">Only brand admins can change ticket settings.</Callout>}
               <Toggle disabled={!canAdmin} label="Status change required with every reply" hint="Agents must pick a status (WIP, Follow-up, Resolved…) when replying; no “reply only”." checked={st.requireStatusOnReply} onChange={(v) => setSt({ ...st, requireStatusOnReply: v })} />
               <Toggle disabled={!canAdmin} label="Reopen WIP tickets when the customer replies" checked={st.reopenWip} onChange={(v) => setSt({ ...st, reopenWip: v })} />
+              <Toggle disabled={!canAdmin} label="Close tickets when replied" hint="A reply closes the ticket unless the agent picks another status (live chat excepted). If the customer writes again, that is a new ticket." checked={st.closeOnReply} onChange={(v) => setSt({ ...st, closeOnReply: v })} />
               <Toggle disabled={!canAdmin} label="Public / Private message tabs" hint="Split One Ticket View into customer-facing and internal messages." checked={st.publicPrivateTabs} onChange={(v) => setSt({ ...st, publicPrivateTabs: v })} />
               <Toggle disabled={!canAdmin} label="Merge contacts that share a phone number" hint="Automatic, unless both contacts have different email addresses." checked={st.autoMergePhone} onChange={(v) => setSt({ ...st, autoMergePhone: v })} />
               <div className="grid gap-3 pt-2 sm:grid-cols-2">

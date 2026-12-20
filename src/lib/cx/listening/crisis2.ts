@@ -8,6 +8,7 @@ import { countBy, topTerms, type MentionRow } from "./analytics";
 import { dailyCounts, recoveryCurve } from "./crisis-math";
 import { addNote, getEvent, type CrisisEvent } from "./crisis";
 import { createTicketFromMention, listTopics } from "./data";
+import { isOwnSender, ownAccounts } from "@/lib/cx/inbox/own-accounts";
 import { topPhrases } from "./insights";
 
 /** Crisis v2 (server): extra settings, auto-ticketing, playbooks + checklists, recovery, debrief, AI statement. */
@@ -39,14 +40,36 @@ export async function saveExtraSettings(projectId: string, input: z.input<typeof
  */
 export const AUTO_TICKET_MAX_AGE_HOURS = 48;
 
+/**
+ * Mentions that should not become tickets automatically: posts by the brand's own accounts (its replies and its
+ * own posts), and posts the inbox already has a ticket for (a tag or @mention fetched through a connected account,
+ * one ticket per tagged account there), so one post is not answered twice.
+ */
+export async function notForAutoTicket(projectId: string, mentionIds: string[]): Promise<Set<string>> {
+  if (!mentionIds.length) return new Set();
+  const rows = await query<{ id: string; author_handle: string | null; in_inbox: boolean }>(
+    `SELECT m.id, m.author_handle,
+            (EXISTS (SELECT 1 FROM cx_tickets t WHERE t.project_id=m.project_id AND t.channel_id IS NOT NULL
+                        AND t.external_thread_id IN (m.external_id, 'lip|' || m.external_id, 'igt:' || substring(m.external_id from 4), 'igm:' || substring(m.external_id from 4) || ':'))
+             OR (m.url IS NOT NULL AND length(m.url) > 12 AND EXISTS (SELECT 1 FROM cx_messages mm JOIN cx_tickets t ON t.id=mm.ticket_id
+                        WHERE t.project_id=m.project_id AND t.channel_id IS NOT NULL AND t.created_at > now() - interval '14 days' AND mm.direction='in' AND position(m.url in mm.body) > 0))) AS in_inbox
+       FROM cx_mentions m WHERE m.project_id=$1 AND m.id = ANY($2::text[])`,
+    [projectId, mentionIds],
+  );
+  const own = await ownAccounts(projectId);
+  return new Set(rows.filter((r) => r.in_inbox || isOwnSender(own, { username: r.author_handle })).map((r) => r.id));
+}
+
 export async function ticketNewMentions(projectId: string, mentionIds: string[], cap = 200): Promise<number> {
   let created = 0;
-  const fresh = mentionIds.length
+  const recent = mentionIds.length
     ? (await query<{ id: string }>(
         `SELECT id FROM cx_mentions WHERE project_id=$1 AND id = ANY($2::text[]) AND COALESCE(published_at, fetched_at) > now() - ($3::int * interval '1 hour')`,
         [projectId, mentionIds.slice(0, cap * 2), AUTO_TICKET_MAX_AGE_HOURS],
       )).map((r) => r.id)
     : [];
+  const skip = await notForAutoTicket(projectId, recent);
+  const fresh = recent.filter((id) => !skip.has(id));
   for (const id of fresh.slice(0, cap)) {
     try {
       const t = await createTicketFromMention(projectId, id);
@@ -71,7 +94,9 @@ export async function ticketEventMentions(projectId: string, eventId: string, op
   );
   let created = 0;
   const numbers: number[] = [];
+  const skip = await notForAutoTicket(projectId, rows.map((r) => r.id));
   for (const r of rows) {
+    if (skip.has(r.id)) continue;
     const t = await createTicketFromMention(projectId, r.id);
     if (!t.existing) {
       created++;

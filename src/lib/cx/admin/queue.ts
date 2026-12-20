@@ -13,19 +13,23 @@ import { iso } from "./util";
  *   const q = await queueInfo(projectId, ticketIds)       // { [ticketId]: { queuedAt, agentId, minutes, tone } } for the queue timer
  *   const s = await myQueueStatus(projectId, userId)      // agent status widget data
  */
-export type QueueSettings = { enabled: boolean; assignmentType: AssignmentType; maxPerAgent: number; cleanupMinutes: number | null; resetOnStatus: boolean; resetAfterMinutes: number; removeOn: string[]; segments: Segment[]; byTimezone: boolean; rrCursor: number };
+export type QueueSettings = { enabled: boolean; assignmentType: AssignmentType; maxPerAgent: number; cleanupMinutes: number | null; resetOnStatus: boolean; resetAfterMinutes: number; removeOn: string[]; segments: Segment[]; byTimezone: boolean; rrCursor: number;
+  /** Paused for the whole team: nothing is handed out (new tickets still line up); agents can still pick by hand. */ paused: boolean; pausedBy: string | null; pausedAt: string | null };
+/** What Settings saves (pause has its own switch; the cursor is the engine's). */
+export type EditableQueueSettings = Omit<QueueSettings, "rrCursor" | "paused" | "pausedBy" | "pausedAt">;
 export type UserStatus = { id: string; name: string; available: boolean; limit_minutes: number | null; position: number };
 
 export async function getQueueSettings(projectId: string): Promise<QueueSettings> {
-  const [r] = await query<{ enabled: boolean; assignment_type: AssignmentType; max_per_agent: number; cleanup_minutes: number | null; reset_on_status: boolean; reset_after_minutes: number; remove_on: string[]; segments: Segment[]; by_timezone: boolean; rr_cursor: number }>(
+  const [r] = await query<{ enabled: boolean; assignment_type: AssignmentType; max_per_agent: number; cleanup_minutes: number | null; reset_on_status: boolean; reset_after_minutes: number; remove_on: string[]; segments: Segment[]; by_timezone: boolean; rr_cursor: number; paused: boolean | null; paused_by: string | null; paused_at: string | null }>(
     "SELECT * FROM cx_admin_queue_settings WHERE project_id=$1", [projectId]);
   return {
     enabled: r?.enabled ?? false, assignmentType: r?.assignment_type ?? "round_robin", maxPerAgent: r?.max_per_agent ?? 10, cleanupMinutes: r?.cleanup_minutes ?? null,
     resetOnStatus: r?.reset_on_status ?? true, resetAfterMinutes: r?.reset_after_minutes ?? 0, removeOn: r?.remove_on ?? ["pending", "on_hold", "solved", "closed"], segments: r?.segments ?? [], byTimezone: r?.by_timezone ?? false, rrCursor: r?.rr_cursor ?? 0,
+    paused: !!r?.paused, pausedBy: r?.paused_by ?? null, pausedAt: iso(r?.paused_at) ?? null,
   };
 }
 
-export async function saveQueueSettings(projectId: string, s: Omit<QueueSettings, "rrCursor">, actor: { id: string; name: string }) {
+export async function saveQueueSettings(projectId: string, s: EditableQueueSettings, actor: { id: string; name: string }) {
   const segments = s.segments.filter((x) => x.name.trim() && x.match.length).map((x) => ({ ...x, id: x.id || randomUUID(), name: x.name.trim().slice(0, 60), weight: Math.round(Number(x.weight) || 0), userGroupId: typeof x.userGroupId === "string" && x.userGroupId ? x.userGroupId.slice(0, 64) : null, match: x.match.map((m) => ({ field: m.field, values: m.values.map((v) => v.trim()).filter(Boolean) })).filter((m) => m.values.length) }));
   await query(
     `INSERT INTO cx_admin_queue_settings(project_id,enabled,assignment_type,max_per_agent,cleanup_minutes,reset_on_status,reset_after_minutes,remove_on,segments,by_timezone) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10)
@@ -49,14 +53,14 @@ export async function deleteStatus(projectId: string, id: string) {
   await query("DELETE FROM cx_admin_user_statuses WHERE id=$1 AND project_id=$2", [id, projectId]);
 }
 
-export type QueueAgentRow = { id: string; name: string; email: string; role: string; team: string | null; status: "available" | "break" | "offline"; statusName: string; statusId: string | null; since: string; paused: boolean; capacity: number; officeStart: string | null; officeEnd: string | null; timezone: string | null; load: number; limit: number | null; overrun: boolean; lastAssignedAt: string | null };
+export type QueueAgentRow = { id: string; name: string; email: string; role: string; team: string | null; status: "available" | "break" | "offline"; statusName: string; statusId: string | null; since: string; paused: boolean; /** Who paused them (themselves or an admin). */ pausedBy: string | null; capacity: number; officeStart: string | null; officeEnd: string | null; timezone: string | null; load: number; limit: number | null; overrun: boolean; lastAssignedAt: string | null };
 
 export async function queueAgents(projectId: string): Promise<QueueAgentRow[]> {
   const [members, settings, statuses] = await Promise.all([agentsOf(projectId), getQueueSettings(projectId), listStatuses(projectId)]);
   // Only agents take queued tickets: the Super Admin (brand owner), Admins and Supervisors are never in the rotation.
   const agents = members.filter((m) => m.role === "agent" && !m.owner);
-  const rows = await query<{ user_id: string; status: string; status_id: string | null; since: string; paused: boolean; capacity: number | null; office_start: string | null; office_end: string | null; timezone: string | null; last_assigned_at: string | null }>(
-    "SELECT user_id,status,status_id,since,paused,capacity,office_start,office_end,timezone,last_assigned_at FROM cx_admin_agents WHERE project_id=$1", [projectId]);
+  const rows = await query<{ user_id: string; status: string; status_id: string | null; since: string; paused: boolean; paused_by: string | null; capacity: number | null; office_start: string | null; office_end: string | null; timezone: string | null; last_assigned_at: string | null }>(
+    "SELECT user_id,status,status_id,since,paused,paused_by,capacity,office_start,office_end,timezone,last_assigned_at FROM cx_admin_agents WHERE project_id=$1", [projectId]);
   const loads = await query<{ agent: string; n: number }>(
     "SELECT s.queue_agent AS agent, count(*)::int AS n FROM cx_admin_ticket_state s JOIN cx_tickets t ON t.id=s.ticket_id WHERE s.project_id=$1 AND s.in_queue AND s.queue_agent IS NOT NULL AND t.status NOT IN ('solved','closed') GROUP BY 1", [projectId]);
   const teamTz = await query<{ name: string; timezone: string; start_time: string; end_time: string }>("SELECT t.name,s.timezone,s.start_time,s.end_time FROM cx_admin_team_settings s JOIN cx_teams t ON t.id=s.team_id WHERE s.project_id=$1", [projectId]);
@@ -68,7 +72,7 @@ export async function queueAgents(projectId: string): Promise<QueueAgentRow[]> {
     const since = iso(r?.since) ?? new Date().toISOString();
     return {
       id: a.id, name: a.name, email: a.email, role: a.role, team: a.team, status, statusName: st?.name ?? (status === "available" ? "Available" : status === "break" ? "Away" : "Offline"), statusId: r?.status_id ?? null, since,
-      paused: r?.paused ?? false, capacity: r?.capacity ?? settings.maxPerAgent, officeStart: r?.office_start ?? tz?.start_time ?? null, officeEnd: r?.office_end ?? tz?.end_time ?? null, timezone: r?.timezone ?? tz?.timezone ?? null,
+      paused: r?.paused ?? false, pausedBy: r?.paused ? r.paused_by ?? null : null, capacity: r?.capacity ?? settings.maxPerAgent, officeStart: r?.office_start ?? tz?.start_time ?? null, officeEnd: r?.office_end ?? tz?.end_time ?? null, timezone: r?.timezone ?? tz?.timezone ?? null,
       load: loads.find((l) => l.agent === a.id)?.n ?? 0, limit: st?.limit_minutes ?? null, overrun: status === "break" && breakOverrun(since, st?.limit_minutes), lastAssignedAt: iso(r?.last_assigned_at),
     };
   });
@@ -105,11 +109,30 @@ export async function setAgentSettings(projectId: string, userId: string, p: { c
   await audit(projectId, actor, "queue.agent", userId, JSON.stringify(p));
 }
 
-/** Admin pauses / resumes an agent's queue (H7). */
-export async function pauseAgent(projectId: string, userId: string, paused: boolean, actor: { id: string; name: string }) {
+/**
+ * Pause / resume one agent's queue (H7): a paused agent gets no new tickets and keeps the ones they have. An admin
+ * may pause anyone; an agent may pause themselves, but not resume a pause an admin put on them.
+ */
+export async function pauseAgent(projectId: string, userId: string, paused: boolean, actor: { id: string; name: string }, opts: { self?: boolean } = {}) {
+  if (opts.self) {
+    // A pause someone else set is theirs to lift: the agent can neither resume it nor re-pause it as their own.
+    const [cur] = await query<{ paused: boolean; paused_by: string | null }>("SELECT paused, paused_by FROM cx_admin_agents WHERE project_id=$1 AND user_id=$2", [projectId, userId]);
+    if (cur?.paused && cur.paused_by && cur.paused_by !== userId) throw new AppError("An admin paused your queue. Ask them to resume it.", 403);
+  }
   await upsertAgent(projectId, userId, { paused, paused_by: paused ? actor.id : null });
   await audit(projectId, actor, paused ? "queue.pause" : "queue.resume", userId);
   if (!paused) await runQueue(projectId).catch(() => {});
+}
+
+/** Pause / resume the whole queue: while paused nothing is handed out; tickets keep lining up in order. */
+export async function setQueuePaused(projectId: string, paused: boolean, actor: { id: string; name: string }) {
+  await query(
+    `INSERT INTO cx_admin_queue_settings(project_id,paused,paused_by,paused_at) VALUES($1,$2,$3,CASE WHEN $2 THEN now() END)
+     ON CONFLICT(project_id) DO UPDATE SET paused=$2, paused_by=$3, paused_at=CASE WHEN $2 THEN now() END, updated_at=now()`,
+    [projectId, paused, paused ? actor.id : null],
+  );
+  await audit(projectId, actor, paused ? "queue.pause_all" : "queue.resume_all", paused ? "paused" : "resumed");
+  return paused ? { paused: true, assigned: 0 } : { paused: false, assigned: (await runQueue(projectId)).assigned };
 }
 
 /**
@@ -124,7 +147,18 @@ export async function pauseAgent(projectId: string, userId: string, paused: bool
 export async function handOff(projectId: string, ticketIds: string[], assigneeId: string | null) {
   if (!ticketIds.length) return;
   if (!assigneeId) {
-    await query("UPDATE cx_admin_ticket_state SET queue_agent=NULL, assigned_at=NULL, queued_at=now(), updated_at=now() WHERE project_id=$1 AND ticket_id = ANY($2) AND in_queue", [projectId, ticketIds]);
+    const s = await getQueueSettings(projectId);
+    if (!s.enabled) {
+      await query("UPDATE cx_admin_ticket_state SET queue_agent=NULL, assigned_at=NULL, queued_at=now(), updated_at=now() WHERE project_id=$1 AND ticket_id = ANY($2) AND in_queue", [projectId, ticketIds]);
+      return;
+    }
+    await query(
+      `INSERT INTO cx_admin_ticket_state(ticket_id,project_id,in_queue,queued_at,updated_at)
+       SELECT t.id, t.project_id, true, now(), now() FROM cx_tickets t WHERE t.project_id=$1 AND t.id = ANY($2) AND t.assignee_id IS NULL
+          AND t.status NOT IN ('solved','closed') AND NOT (t.status = ANY($3::text[]))
+       ON CONFLICT(ticket_id) DO UPDATE SET in_queue=true, queue_agent=NULL, assigned_at=NULL, queued_at=now(), updated_at=now()`,
+      [projectId, ticketIds, s.removeOn],
+    );
     return;
   }
   const inRotation = (await agentsOf(projectId)).some((m) => m.id === assigneeId && m.role === "agent" && !m.owner);
@@ -139,6 +173,44 @@ export async function handOff(projectId: string, ticketIds: string[], assigneeId
     );
   else
     await query("UPDATE cx_admin_ticket_state SET in_queue=false, queue_agent=NULL, updated_at=now() WHERE project_id=$1 AND ticket_id = ANY($2) AND in_queue", [projectId, ticketIds]);
+}
+
+/**
+ * Tickets the queue gave to someone who isn't an agent (the Super Admin, an Admin or a Supervisor: from before only
+ * agents were in the rotation, or set by an automation rule) go back to the queue for the agents, worked on or not,
+ * keeping their place in line. A ticket counts as given by the queue when it is still marked queued or when the
+ * queue made its last assignment; tickets a person handed to an admin on purpose (Assign with note) stay put.
+ * Nothing moves while the brand has no agents. Run by the queue every minute and when the queue page opens.
+ */
+export async function requeueFromNonAgents(projectId: string, opts: { agentIds?: string[]; settings?: QueueSettings } = {}) {
+  // Only while the queue is on and not paused: otherwise nobody would hand the ticket out again.
+  const s = opts.settings ?? (await getQueueSettings(projectId));
+  if (!s.enabled || s.paused) return 0;
+  const ids = opts.agentIds ?? (await agentsOf(projectId)).filter((m) => m.role === "agent" && !m.owner).map((m) => m.id);
+  if (!ids.length) return 0;
+  const rows = await query<{ id: string; holder: string }>(
+    `SELECT t.id, t.assignee_id AS holder FROM cx_tickets t LEFT JOIN cx_admin_ticket_state s ON s.ticket_id=t.id
+      WHERE t.project_id=$1 AND t.status NOT IN ('solved','closed') AND NOT (t.status = ANY($3::text[])) AND t.assignee_id IS NOT NULL AND NOT (t.assignee_id = ANY($2::text[]))
+        AND (COALESCE(s.in_queue,false) OR (
+          SELECT e.actor FROM cx_inbox_events e WHERE e.ticket_id=t.id
+             AND ((e.kind='queue' AND e.detail LIKE 'Assigned to %') OR (e.kind='update' AND e.detail ~ '(^|; )(assigned|unassigned)($|;)'))
+           ORDER BY e.created_at DESC LIMIT 1) = 'Queue')`,
+    [projectId, ids, s.removeOn],
+  );
+  for (const r of rows) {
+    await query("UPDATE cx_tickets SET assignee_id=NULL, updated_at=now() WHERE id=$1 AND assignee_id=$2", [r.id, r.holder]);
+    await query(
+      `INSERT INTO cx_admin_ticket_state(ticket_id,project_id,in_queue,queued_at,updated_at) VALUES($1,$2,true,now(),now())
+       ON CONFLICT(ticket_id) DO UPDATE SET in_queue=true, queue_agent=NULL, assigned_at=NULL, queued_at=COALESCE(cx_admin_ticket_state.queued_at, now()), updated_at=now()`,
+      [r.id, projectId],
+    );
+    await query("INSERT INTO cx_inbox_events(id,ticket_id,actor,kind,detail) VALUES($1,$2,'Queue','queue',$3)", [randomUUID(), r.id, "Unassigned: only agents take queued tickets (back in the queue)"]);
+  }
+  if (rows.length) {
+    const { settleHandOffTasks } = await import("@/lib/cx/ops/tasks");
+    await settleHandOffTasks(projectId, rows.map((r) => r.id));
+  }
+  return rows.length;
 }
 
 /** Return an agent's queued tickets they haven't worked on to the waiting queue. */
@@ -173,39 +245,43 @@ export async function queueTicket(projectId: string, ticketId: string) {
   );
 }
 
-/** Assign waiting tickets, apply cleanup (H6) and removal (G10), timed resets (H5). */
-export async function runQueue(projectId: string) {
+type RunResult = { assigned: number; cleaned: number; removed: number; paused?: boolean };
+const runs = ((globalThis as { synapseQueueRuns?: Map<string, Promise<RunResult>> }).synapseQueueRuns ??= new Map());
+
+/**
+ * Assign waiting tickets, apply cleanup (H6) and removal (G10), timed resets (H5). Runs for one brand never overlap
+ * (they queue behind each other): two at once could both see an agent under their limit and both give them a ticket.
+ */
+export async function runQueue(projectId: string): Promise<RunResult> {
+  const next = (runs.get(projectId) ?? Promise.resolve(null as unknown as RunResult)).catch(() => null).then(() => runQueueOnce(projectId));
+  runs.set(projectId, next);
+  try {
+    return await next;
+  } finally {
+    if (runs.get(projectId) === next) runs.delete(projectId);
+  }
+}
+
+async function runQueueOnce(projectId: string): Promise<RunResult> {
   const s = await getQueueSettings(projectId);
   if (!s.enabled) return { assigned: 0, cleaned: 0, removed: 0 };
   // G10: leave the queue on configured statuses.
   const removed = await query("UPDATE cx_admin_ticket_state st SET in_queue=false, updated_at=now() FROM cx_tickets t WHERE t.id=st.ticket_id AND st.project_id=$1 AND st.in_queue AND t.status = ANY($2) RETURNING st.ticket_id", [projectId, s.removeOn]);
-  // Tickets assigned by hand leave the waiting list.
-  await query("UPDATE cx_admin_ticket_state st SET queue_agent=t.assignee_id, assigned_at=COALESCE(st.assigned_at,now()) FROM cx_tickets t WHERE t.id=st.ticket_id AND st.project_id=$1 AND st.in_queue AND st.queue_agent IS NULL AND t.assignee_id IS NOT NULL", [projectId]);
-  let cleaned = 0;
   const agents = await queueAgents(projectId);
-  // Tickets the queue gave to someone who isn't an agent (an Admin or the Super Admin, from before only agents were
-  // in the rotation) and who hasn't worked on them yet go back to the waiting list for the agents.
-  const misplaced = await query<{ ticket_id: string; queue_agent: string }>(
-    `SELECT s.ticket_id,s.queue_agent FROM cx_admin_ticket_state s JOIN cx_tickets t ON t.id=s.ticket_id
-      WHERE s.project_id=$1 AND s.in_queue AND s.queue_agent IS NOT NULL AND t.assignee_id=s.queue_agent AND t.status NOT IN ('solved','closed')
-        AND NOT (s.queue_agent = ANY($2::text[]))
-        AND EXISTS (SELECT 1 FROM cx_inbox_events e WHERE e.ticket_id=t.id AND e.actor='Queue' AND e.detail LIKE 'Assigned to %')
-        AND NOT EXISTS (SELECT 1 FROM cx_messages m WHERE m.ticket_id=t.id AND m.author_user_id=s.queue_agent AND m.created_at >= COALESCE(s.assigned_at, s.queued_at))`,
-    [projectId, agents.map((a) => a.id)],
+  const agentIds = agents.map((a) => a.id);
+  // Tickets someone took by hand leave the waiting list: an agent's count toward their limit; anyone else's leave the
+  // queue (the person chose to handle it, so the queue never takes it back).
+  await query(
+    `UPDATE cx_admin_ticket_state st SET queue_agent=CASE WHEN t.assignee_id = ANY($2::text[]) THEN t.assignee_id END, in_queue = t.assignee_id = ANY($2::text[]),
+            assigned_at=CASE WHEN t.assignee_id = ANY($2::text[]) THEN COALESCE(st.assigned_at,now()) END, updated_at=now()
+       FROM cx_tickets t WHERE t.id=st.ticket_id AND st.project_id=$1 AND st.in_queue AND st.queue_agent IS NULL AND t.assignee_id IS NOT NULL`,
+    [projectId, agentIds],
   );
-  for (const m of misplaced) {
-    await unassign(m.ticket_id, m.queue_agent, "Queue", "only agents take queued tickets");
-    cleaned++;
-  }
-  // Queued tickets held by someone who isn't an agent (the Super Admin, an Admin or a Supervisor, e.g. from before
-  // only agents were in the rotation, or set by an automation rule) leave the queue and stay with that person: they
-  // never have a queue of their own.
-  const held = await query(
-    `UPDATE cx_admin_ticket_state s SET in_queue=false, queue_agent=NULL, updated_at=now() FROM cx_tickets t
-      WHERE t.id=s.ticket_id AND s.project_id=$1 AND s.in_queue AND t.assignee_id IS NOT NULL AND NOT (t.assignee_id = ANY($2::text[])) RETURNING s.ticket_id`,
-    [projectId, agents.map((a) => a.id)],
-  );
-  cleaned += held.length;
+  let cleaned = 0;
+  // Tickets the queue gave to a non-agent go back to the queue for the agents (before handing out, so they're handed out now).
+  cleaned += await requeueFromNonAgents(projectId, { agentIds, settings: s });
+  // Paused: nothing is handed out or taken back; tickets keep lining up in order until it is resumed.
+  if (s.paused) return { assigned: 0, cleaned, removed: removed.length, paused: true };
   if (s.cleanupMinutes || s.resetAfterMinutes) {
     const busy = await query<{ ticket_id: string; queue_agent: string; assigned_at: string; last_action: string | null }>(
       `SELECT s.ticket_id,s.queue_agent,s.assigned_at,(SELECT max(m.created_at) FROM cx_messages m WHERE m.ticket_id=s.ticket_id AND m.author_user_id=s.queue_agent) AS last_action
@@ -222,7 +298,10 @@ export async function runQueue(projectId: string) {
   }
   const waiting = await query<{ id: string; priority: string; due: string | null; created_at: string; segment: string | null; contact_id: string | null }>(
     `SELECT t.id,t.priority,LEAST(t.first_response_due,t.resolution_due) AS due,t.created_at,s.segment,t.contact_id FROM cx_admin_ticket_state s JOIN cx_tickets t ON t.id=s.ticket_id
-      WHERE s.project_id=$1 AND s.in_queue AND s.queue_agent IS NULL AND t.assignee_id IS NULL AND t.status NOT IN ('solved','closed') LIMIT 500`, [projectId]);
+      WHERE s.project_id=$1 AND s.in_queue AND s.queue_agent IS NULL AND t.assignee_id IS NULL AND t.status NOT IN ('solved','closed')
+      ORDER BY COALESCE((SELECT w.weight FROM unnest($2::text[], $3::int[]) AS w(name, weight) WHERE w.name = s.segment), 0) DESC,
+               CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, LEAST(t.first_response_due,t.resolution_due) NULLS LAST, t.created_at
+      LIMIT 2000`, [projectId, s.segments.map((x) => x.name), s.segments.map((x) => Math.round(Number(x.weight) || 0))]);
   if (!waiting.length) return { assigned: 0, cleaned, removed: removed.length };
   const weights = Object.fromEntries(s.segments.map((x) => [x.name, x.weight]));
   const ordered = orderQueue(waiting.map((w) => ({ ...w, due: iso(w.due), created_at: iso(w.created_at)!, segmentWeight: weights[w.segment ?? ""] ?? 0 })));

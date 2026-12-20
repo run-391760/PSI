@@ -210,4 +210,15 @@ CREATE TABLE IF NOT EXISTS cx_inbox_settings (
   settings jsonb NOT NULL DEFAULT '{}',
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Every id a network uses for one post (LinkedIn: share, ugcPost and activity URNs), per receiving account, so a
+-- post fetched again under another of its ids joins the ticket it already has instead of opening a second one.
+CREATE TABLE IF NOT EXISTS cx_inbox_post_aliases (
+  project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  channel_id text NOT NULL,
+  alias text NOT NULL,
+  ticket_id text NOT NULL REFERENCES cx_tickets(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, channel_id, alias)
+);
 `;
