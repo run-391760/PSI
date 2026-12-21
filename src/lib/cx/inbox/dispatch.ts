@@ -100,6 +100,9 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
     const tagged = t.channel_kind === "linkedin" && input.mentions?.length ? buildCommentMentions(body, input.mentions) : null;
     const mid = await insertMessage(q, ticketId, { direction: "out", authorName: user.name, authorUserId: user.id, body: tagged?.text ?? body, attachments, externalId, delivery: result.delivery, deliveryError: result.note });
     if (replyTo) await q("INSERT INTO cx_inbox_message_meta(message_id,reply_to) VALUES($1,$2)", [mid, replyTo.id]);
+    // Posted from another connected profile: deleting or editing it later must act as that profile.
+    if (externalId && input.asChannelId && input.asChannelId !== t.channel_id && !input.privateReply)
+      await q("INSERT INTO cx_inbox_message_meta(message_id,via_channel_id) VALUES($1,$2) ON CONFLICT(message_id) DO UPDATE SET via_channel_id=$2", [mid, input.asChannelId]);
     if (tagged?.attributes.length) {
       const people = input.mentions!;
       const spans = tagged.attributes.map((a, i) => ({ kind: "mention", start: a.start, length: a.length, urn: String((a.value as any).person?.person ?? (a.value as any).organization?.organization ?? people[i]?.urn ?? ""), name: tagged.text.slice(a.start, a.start + a.length) }));

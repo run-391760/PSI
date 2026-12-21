@@ -56,11 +56,11 @@ export async function moderateCommentAction(brand: string, ticketId: string, mes
   });
 }
 
-/** Edit (Facebook) or delete (Facebook / Instagram) a public reply the team already posted, on the platform too. */
+/** Edit or delete a reply the team already posted, on the platform too (own replies, or anyone's with the permission). */
 export async function manageReplyAction(brand: string, ticketId: string, messageId: string, action: "edit" | "delete", text?: string): Promise<ActionResult<string | null>> {
   return run(brand, async (user) => {
     const { manageSentReply } = await import("@/lib/cx/inbox/social");
-    return manageSentReply(brand, ticketId, messageId, action, text ?? null, user.name);
+    return manageSentReply(brand, ticketId, messageId, action, text ?? null, { id: user.id, name: user.name });
   });
 }
 

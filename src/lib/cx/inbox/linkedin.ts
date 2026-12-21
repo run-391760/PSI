@@ -437,3 +437,31 @@ export async function sendLinkedInReply(projectId: string, channelId: string | n
   });
   return String(r.json.commentUrn ?? r.id ?? "") || null;
 }
+
+/**
+ * Delete a comment the brand posted on LinkedIn, as the page that posted it (`channelId`). LinkedIn addresses a
+ * comment by what it was posted on plus its id; replies to comments are tried under the parent comment first.
+ */
+export async function deleteLinkedInComment(projectId: string, channelId: string | null, threadKey: string | null, commentUrn: string) {
+  const thread = parseLinkedInThread(threadKey);
+  const id = commentIdOf(commentUrn);
+  const inner = /^urn:li:comment:\((.+),\d+\)$/.exec(commentUrn)?.[1] ?? null;
+  if (!thread || !id) throw new AppError("This isn't a LinkedIn comment the tool can delete.");
+  const [ch] = channelId ? await query<LiChannel>("SELECT id,project_id,config,secret_enc FROM cx_channels WHERE id=$1 AND project_id=$2", [channelId, projectId]) : [];
+  const token = ch ? await tokenFor(ch) : null;
+  if (!ch || !token) throw new AppError("Add a LinkedIn access token to the page's channel (or connect LinkedIn in Publishing) to delete comments.");
+  const actor = encodeURIComponent(String(ch.config.accountId));
+  const targets = [...new Set([thread.kind === "lic" ? thread.commentUrn : thread.postUrn, inner, thread.postUrn].filter((x): x is string => !!x))];
+  let failure: unknown = null;
+  for (const target of targets) {
+    try {
+      await li(`socialActions/${encodeURIComponent(target)}/comments/${id}?actor=${actor}`, token, { method: "DELETE" });
+      return;
+    } catch (e) {
+      failure ??= e;
+      // Only "not found" means the comment may sit under another target; anything else (token, access) is final.
+      if (!(e instanceof Error && /\(404\)/.test(e.message))) throw e;
+    }
+  }
+  throw new AppError(`LinkedIn couldn't find this comment: it may already be deleted on LinkedIn. ${failure instanceof Error ? failure.message : ""}`.trim());
+}

@@ -66,7 +66,7 @@ export async function pollChat(channelId: string, token: string, typing = false)
   await query(`UPDATE cx_inbox_chat_sessions SET visitor_seen_at=now(), visitor_typing_at=CASE WHEN $2 THEN now() ELSE NULL END WHERE id=$1`, [s.id, typing]);
   if (!s.ticket_id) return { messages: [], agentTyping: false, status: "new" };
   const rows = await query<{ id: string; direction: string; author_name: string; body: string; created_at: string; attachments: { id?: string; name?: string }[] }>(
-    "SELECT id,direction,author_name,body,created_at,attachments FROM cx_messages WHERE ticket_id=$1 AND direction IN ('in','out') ORDER BY created_at, id",
+    "SELECT m.id,m.direction,m.author_name,m.body,m.created_at,m.attachments FROM cx_messages m LEFT JOIN cx_inbox_message_meta mm ON mm.message_id=m.id WHERE m.ticket_id=$1 AND m.direction IN ('in','out') AND mm.moderation IS DISTINCT FROM 'deleted' ORDER BY m.created_at, m.id",
     [s.ticket_id],
   );
   const links = await chatFileLinks(rows.filter((m) => m.direction === "out").flatMap((m) => (m.attachments ?? []).map((a) => a.id).filter((x): x is string => !!x)));

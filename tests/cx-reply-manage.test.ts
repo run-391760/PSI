@@ -25,3 +25,35 @@ test("sentReplyActions: nothing for failed, stored, deleted, inbound, private or
   assert.deepEqual(sentReplyActions(sent, "instagram", "igm:5"), none);
   assert.deepEqual(sentReplyActions(sent, "email", "fbc:1"), none);
 });
+
+test("sentReplyActions: LinkedIn comments, the Google reply still on the review, and live chat can be deleted", () => {
+  const li = { ...sent, external_id: "urn:li:comment:(urn:li:activity:1,2)" };
+  assert.deepEqual(sentReplyActions(li, "linkedin", "lic|urn:li:activity:1|x"), { edit: false, delete: true });
+  assert.deepEqual(sentReplyActions(li, "linkedin", "lip|urn:li:activity:1"), { edit: false, delete: true });
+  assert.deepEqual(sentReplyActions({ ...sent, external_id: "urn:li:share:9" }, "linkedin", "lip|urn:li:activity:1"), { edit: false, delete: false });
+  assert.deepEqual(sentReplyActions(li, "linkedin", "lim|thread"), { edit: false, delete: false }, "LinkedIn messages can't be unsent");
+  const g = { ...sent, external_id: "accounts/1/locations/2/reviews/3/reply@2026-12-01T00:00:00.000Z" };
+  assert.deepEqual(sentReplyActions(g, "gbp", "gbr|accounts/1/locations/2/reviews/3"), { edit: false, delete: true });
+  assert.deepEqual(sentReplyActions(g, "gbp", "gbr|accounts/1/locations/2/reviews/3", { latest: false }), { edit: false, delete: false }, "an older reply was already replaced");
+  assert.deepEqual(sentReplyActions({ ...sent, external_id: null }, "livechat", ""), { edit: false, delete: true });
+  for (const kind of ["email", "whatsapp", "webform"]) assert.deepEqual(sentReplyActions(sent, kind, "x"), { edit: false, delete: false });
+});
+
+test("sentReplyActions: own replies only, unless the role may change anyone's", () => {
+  const mine = { ...sent, author_user_id: "u1" };
+  const fb = (rights: { own: boolean; any: boolean }, me: string) => sentReplyActions(mine, "facebook", "fbc:1", { rights, me });
+  assert.deepEqual(fb({ own: true, any: false }, "u1"), { edit: true, delete: true });
+  assert.deepEqual(fb({ own: true, any: false }, "u2"), { edit: false, delete: false });
+  assert.deepEqual(fb({ own: false, any: true }, "u2"), { edit: true, delete: true });
+  assert.deepEqual(fb({ own: false, any: false }, "u1"), { edit: false, delete: false });
+  assert.deepEqual(sentReplyActions({ ...sent, author_user_id: null }, "facebook", "fbc:1", { rights: { own: true, any: false }, me: "u1" }), { edit: false, delete: false }, "automatic replies belong to no one");
+});
+
+test("permissions: agents may change their own posted replies; supervisors and admins anyone's; viewers neither", async () => {
+  const { effectivePermissions } = await import("../src/lib/cx/admin/pure/permissions");
+  const has = (role: "agent" | "supervisor" | "admin" | "viewer") => { const p = effectivePermissions(role, null); return [p.has("manage_own_replies"), p.has("manage_replies")]; };
+  assert.deepEqual(has("agent"), [true, false]);
+  assert.deepEqual(has("supervisor"), [true, true]);
+  assert.deepEqual(has("admin"), [true, true]);
+  assert.deepEqual(has("viewer"), [false, false]);
+});

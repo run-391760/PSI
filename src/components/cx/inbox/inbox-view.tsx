@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Callout } from "@/components/ui/feedback";
 import { ASSIGNMENT_TYPES } from "@/lib/cx/admin/pure/queue";
 import { listStatuses, requeueFromNonAgents } from "@/lib/cx/admin/queue";
-import { can } from "@/lib/cx/admin/roles";
+import { can, replyRightsFor } from "@/lib/cx/admin/roles";
 import { queuedTickets, unqueuedCount } from "@/lib/cx/ops/queued";
 import { waitLabel } from "@/lib/cx/ops/model";
 import { listeningCards } from "@/lib/cx/inbox/streams";
@@ -11,7 +11,10 @@ import { InboxClient } from "@/components/cx/inbox/inbox-client";
 import { NoBrand } from "@/components/cx/inbox/ui";
 import { Page, PageHeader } from "@/components/shell/page";
 import { Badge } from "@/components/ui/badge";
-import { requirePageUser } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { currentSessionKey, requirePageUser } from "@/lib/auth";
+import { filterQueryOf } from "@/lib/cx/inbox/filter-query";
+import { forgetFilters, recallFilters, rememberFilters } from "@/lib/cx/inbox/saved-filters";
 import { aiConfigured } from "@/lib/cx/ai";
 import { cxContext } from "@/lib/cx/context";
 import { getFieldDefs } from "@/lib/cx/admin/fields";
@@ -22,7 +25,7 @@ import { getInboxSettings } from "@/lib/cx/inbox/settings";
 import { maintainInboxAfterRender } from "@/lib/cx/inbox/page-maintenance";
 import { inboxRevision } from "@/lib/cx/inbox/revision";
 import { SETTABLE_STATUSES } from "@/lib/cx/inbox/model";
-import { listCanned, listSeverities, listTeams, listTickets, getTicket, inboxStats, panelCounts, slaPolicyCount, viewCounts, VIEWS, type View } from "@/lib/cx/inbox/store";
+import { listCanned, listSeverities, listTeams, listTickets, getTicket, inboxStats, panelCounts, peopleStats, queueAgentIds, slaPolicyCount, viewCounts, VIEWS, type View } from "@/lib/cx/inbox/store";
 import { emailChannel, emailSuggestions, getSignature } from "@/lib/cx/inbox/workspace";
 import { listChannels } from "@/lib/cx/inbox/channels";
 import { ticketBookmarks } from "@/lib/cx/ops/bookmarks";
@@ -42,6 +45,22 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   const crumbs = queue ? [{ label: "CX" }, { label: "Conversations" }, { label: "Queued tickets" }] : [{ label: "CX" }, { label: "Conversations" }];
   if (!brand) return <NoBrand title={title} breadcrumbs={crumbs} redirect={queue ? "/cx/inbox/queued" : "/cx/inbox"} />;
   const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
+  // Filters stay as they were set for this sign-in and day: a bare link (sidebar, back from a ticket, breadcrumb)
+  // brings them back; "Clear all filters" (?reset=1) goes back to the defaults.
+  const path = queue ? "/cx/inbox/queued" : "/cx/inbox";
+  const page = queue ? "queue" as const : "all" as const;
+  const session = await currentSessionKey();
+  const keep = new URLSearchParams({ brand: brand.id, ...(s("t") ? { t: s("t")! } : {}), ...(s("act") ? { act: s("act")! } : {}) });
+  if (session && s("reset") === "1") {
+    await forgetFilters(user.id, brand.id, page).catch((e) => console.error("[saved filters]", e));
+    redirect(`${path}?${keep}`);
+  }
+  const own = filterQueryOf(sp, page);
+  if (session && own) await rememberFilters(user.id, brand.id, page, session, own).catch((e) => console.error("[saved filters]", e));
+  else if (session) {
+    const saved = await recallFilters(user.id, brand.id, page, session).catch((e) => { console.error("[saved filters]", e); return null; });
+    if (saved) redirect(`${path}?${keep}&${saved}`);
+  }
   const view = (queue ? "queued" : VIEWS.some((v) => v.id === s("view")) ? s("view") : "open") as View;
   const from = s("from");
   const to = s("to");
@@ -79,6 +98,12 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   ]);
   const fieldDefs = defs.filter((d) => d.scope === "ticket");
   const fieldKeys = fieldDefs.map((d) => d.key);
+  // Statistics: All conversations shows the brand's overall numbers. Queued tickets shows the person's own; on the
+  // team's queue, the agents' together or the ones picked under "assignee".
+  const pickedPeople = who === "all" ? (filters.assignee ?? "").split(",").filter((x) => x && x !== "none") : [];
+  const statsScope = !queue ? "overall" as const : who === "mine" ? "mine" as const : pickedPeople.length ? "people" as const : "team" as const;
+  const agentIds = queue && who === "all" ? await queueAgentIds(brand.id) : [];
+  const statsPeople = statsScope === "mine" ? [user.id] : statsScope === "people" ? pickedPeople : agentIds;
   const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group, actionable: ticketKind, queueFor: queue && who === "mine" && isAgent ? user.id : undefined, ...(queue && who === "mine" && !isAgent ? { assignee: user.id } : {}) };
   const ticketId = s("t") ?? s("ticket");
   const detail = ticketId ? getTicket(brand.id, ticketId).then(async (selected) => {
@@ -95,7 +120,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
     topics, listening, channels, groups, panel, quickActionRows, sd, qd, ticket] = await Promise.all([
     !anyTickets ? [] : listTickets(brand.id, user.id, listFilters, 300, { fieldKeys }),
     viewCounts(brand.id, user.id, listFilters),
-    inboxStats(brand.id),
+    queue ? peopleStats(brand.id, statsPeople) : inboxStats(brand.id),
     listTeams(brand.id),
     listCanned(brand.id),
     slaPolicyCount(brand.id),
@@ -114,6 +139,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
     queue ? queueData(brand.id, user.id, brand.role, who) : null,
     detail,
   ]);
+  const replyRights = await replyRightsFor(brand.id, user.id).catch(() => ({ own: false, any: false }));
   maintainInboxAfterRender(brand, user.id, channels.some((c) => c.kind === "email" && c.status !== "paused"));
   // Severity options: the admin-defined "severity" field (Settings → Fields) when present, else a standard scale.
   const sevDef = defs.find((d) => d.key.toLowerCase() === "severity" && d.options.length);
@@ -152,6 +178,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
         tickets={tickets}
         counts={counts}
         stats={stats}
+        statsFor={{ scope: statsScope, people: statsPeople, agents: agentIds }}
         agents={sd.ctx.agents}
         teams={teams}
         tags={sd.options.tags}
@@ -172,6 +199,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
         tree={sd.classificationTree}
         signals={ticket?.signals ?? null}
         quickActions={quickActions}
+        replyRights={replyRights}
         groups={groups.map((g) => ({ id: g.id, name: g.name }))}
         panel={panel}
         ops={ticket?.ops ?? null}

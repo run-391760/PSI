@@ -88,6 +88,15 @@ export async function touchSession(idleMs: number) {
   return r.length > 0;
 }
 
+/**
+ * A key for the current sign-in (null when signed out): changes with every new sign-in. Derived from the session,
+ * never the session token itself.
+ */
+export const currentSessionKey = cache(async (): Promise<string | null> => {
+  const token = (await cookies()).get(COOKIE)?.value;
+  return token ? createHash("sha256").update(`sign-in:${hash(token)}`).digest("hex").slice(0, 32) : null;
+});
+
 /** For route handlers and server actions: throws 401. */
 export async function requireUser() {
   const user = await currentUser();

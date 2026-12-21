@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { bookmarkNoteAction, deleteBookmarkAction, toggleBookmarkAction } from "@/app/(app)/cx/bookmarks/actions";
-import { assignAction, replyAction, translateTextAction, updateTicketsAction } from "@/app/(app)/cx/inbox/actions";
+import { assignAction, manageReplyAction, replyAction, translateTextAction, updateTicketsAction } from "@/app/(app)/cx/inbox/actions";
 import { groundedReplyAction } from "@/app/(app)/cx/ask/actions";
 import { AskAi } from "./composer";
 import { removeFromQueueAction } from "@/app/(app)/cx/inbox/queued/actions";
@@ -25,6 +25,7 @@ import { Textarea } from "@/components/ui/input";
 import { crmLabel, describeChange, fillTemplate, statusActions, withTemplate, type CrmStatus } from "@/lib/cx/inbox/model";
 import { TemplatePicker } from "./template-picker";
 import { toast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/ui/confirm";
 import type { TicketPatch } from "@/lib/cx/inbox/store";
 import { isImage, isVideo, needsClamp, richSegments, ticketHref, type CardItem, type CardMedia } from "@/lib/cx/inbox/stream";
 import { profileBadge } from "@/lib/cx/ops/model";
@@ -425,11 +426,24 @@ function MI({ icon, label, onClick, href, active, plain }: { icon?: ReactNode; l
 function Thread({ ticketId }: { ticketId: string }) {
   const { brand } = useStream();
   const [state, setState] = useState<{ loading: boolean; error?: string; messages?: ThreadMessage[] }>({ loading: true });
+  const [reload, setReload] = useState(0);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const { confirm, confirmDialog } = useConfirm();
   useEffect(() => {
     let live = true;
     void ticketThreadAction(brand, ticketId).then((r) => { if (live) setState(r.ok ? { loading: false, messages: r.data.messages } : { loading: false, error: r.error }); });
     return () => { live = false; };
-  }, [brand, ticketId]);
+  }, [brand, ticketId, reload]);
+  // Delete a reply the team posted, on the platform too (own replies, or anyone's with the permission).
+  const remove = async (m: ThreadMessage) => {
+    if (!(await confirm({ title: m.place === "the visitor's chat" ? "Delete this chat reply?" : `Delete this reply on ${m.place}?`, description: `It is removed from ${m.place}. It stays in the ticket marked as deleted. This can't be undone.`, confirmLabel: "Delete reply", tone: "danger" }))) return;
+    setDeleting(m.id);
+    const r = await manageReplyAction(brand, ticketId, m.id, "delete");
+    setDeleting(null);
+    if (!r.ok) return setState((s) => ({ ...s, error: r.error }));
+    toast("Reply deleted");
+    setReload((n) => n + 1);
+  };
   return (
     <div className="space-y-2 border-t border-border bg-surface-2 px-3 py-3 sm:px-5">
       {state.loading && <p className="flex items-center gap-1.5 text-[12.5px] text-text-3"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading thread…</p>}
@@ -438,12 +452,19 @@ function Thread({ ticketId }: { ticketId: string }) {
         <div key={m.id} className={cn("flex", m.direction === "in" ? "justify-start" : "justify-end")}>
           <div className={cn("max-w-[85%] rounded-md border px-2.5 py-1.5", m.direction === "note" ? "border-warning/40 bg-warning-soft" : m.direction === "out" ? "border-border bg-brand-soft" : "border-border bg-surface")}>
             <div className="mb-0.5 flex gap-2 text-[11px] text-text-3"><span className="font-medium text-text-2">{m.author_name || (m.direction === "in" ? "Customer" : "Agent")}</span>{m.direction === "note" && <span>Private note</span>}<time suppressHydrationWarning>{dateTimeLabel(m.created_at)}</time></div>
-            <p className="line-clamp-6 text-[13px] break-words whitespace-pre-line text-text">{m.body || <span className="text-text-3 italic">(attachment)</span>}</p>
+            <p className={cn("line-clamp-6 text-[13px] break-words whitespace-pre-line text-text", m.deleted && "text-text-3 line-through")}>{m.body || <span className="text-text-3 italic">(attachment)</span>}</p>
+            {(m.deleted || m.deletable) && (
+              <div className="mt-1 flex justify-end gap-2 text-[11.5px]">
+                {m.deleted && <span className="rounded bg-critical-soft px-1 text-critical-ink">Deleted</span>}
+                {m.deletable && <button type="button" onClick={() => void remove(m)} disabled={deleting === m.id} className="inline-flex items-center gap-1 text-critical-ink hover:underline disabled:opacity-60" title={`Remove this reply from ${m.place}`}>{deleting === m.id && <Loader2 className="h-3 w-3 animate-spin" />}Delete</button>}
+              </div>
+            )}
           </div>
         </div>
       ))}
       {state.messages && state.messages.length === 0 && <p className="text-[12.5px] text-text-3">No messages.</p>}
       {state.messages && <Link href={ticketHref(brand, ticketId)} className={cn("inline-block text-[12px] font-semibold hover:underline", ACCENT_TEXT)}>Open full ticket →</Link>}
+      {confirmDialog}
     </div>
   );
 }

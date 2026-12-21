@@ -328,38 +328,57 @@ export async function deleteTicketComment(projectId: string, ticketId: string, a
 }
 
 /**
- * Edit or delete a public reply the team already posted on Facebook / Instagram, on the platform itself.
- * Facebook comments can be edited and deleted; Instagram comments can only be deleted (Instagram has no
- * comment editing). The message stays in the ticket history: an edit replaces its text and marks it edited,
- * a delete marks it "Deleted on the platform".
+ * Edit or delete a reply the team already posted, on the platform itself (see model.sentReplyActions for where).
+ * Allowed for anyone's replies with manage_replies, and for one's own with manage_own_replies. The message stays in
+ * the ticket history: an edit replaces its text and marks it edited, a delete marks it deleted.
  */
-export async function manageSentReply(projectId: string, ticketId: string, messageId: string, action: "edit" | "delete", text: string | null, actor: string) {
+export async function manageSentReply(projectId: string, ticketId: string, messageId: string, action: "edit" | "delete", text: string | null, actor: { id: string; name: string }) {
   const { AppError } = await import("@/lib/domain");
-  const { sentReplyActions, toPlainText } = await import("./model");
-  const [m] = await query<{ external_id: string | null; direction: string; delivery: string; delivery_error: string | null; moderation: string | null; channel_kind: string; channel_id: string | null; external_thread_id: string | null }>(
-    `SELECT m.external_id,m.direction,m.delivery,m.delivery_error,mm.moderation,t.channel_kind,t.channel_id,t.external_thread_id
+  const { sentReplyActions, replyPlace, toPlainText } = await import("./model");
+  const { can } = await import("@/lib/cx/admin/roles");
+  const [m] = await query<{ external_id: string | null; direction: string; delivery: string; delivery_error: string | null; moderation: string | null; author_user_id: string | null; channel_kind: string; channel_id: string | null; via_channel_id: string | null; external_thread_id: string | null; latest: boolean }>(
+    `SELECT m.external_id,m.direction,m.delivery,m.delivery_error,mm.moderation,m.author_user_id,t.channel_kind,t.channel_id,mm.via_channel_id,t.external_thread_id,
+            NOT EXISTS (SELECT 1 FROM cx_messages n WHERE n.ticket_id=m.ticket_id AND n.direction='out' AND n.delivery='sent' AND (n.created_at, n.id) > (m.created_at, m.id)) AS latest
        FROM cx_messages m JOIN cx_tickets t ON t.id=m.ticket_id LEFT JOIN cx_inbox_message_meta mm ON mm.message_id=m.id
       WHERE m.id=$1 AND m.ticket_id=$2 AND t.project_id=$3`, [messageId, ticketId, projectId]);
   if (!m) throw new AppError("Message not found.", 404);
-  const allowed = sentReplyActions(m, m.channel_kind, m.external_thread_id ?? "");
-  const net = m.channel_kind === "instagram" ? "Instagram" : "Facebook";
-  if (action === "edit" && !allowed.edit) throw new AppError(m.channel_kind === "instagram" ? "Instagram doesn't allow editing comments. Delete the reply and send a new one." : "Only public replies that were posted on Facebook can be edited.");
-  if (action === "delete" && !allowed.delete) throw new AppError("Only public replies that were posted on Facebook or Instagram can be deleted.");
+  const [any, own] = await Promise.all([can(projectId, actor.id, "manage_replies"), can(projectId, actor.id, "manage_own_replies")]);
+  if (!any && !(own && m.author_user_id === actor.id)) throw new AppError(own ? "You can only edit or delete replies you sent yourself." : "Your role can't edit or delete posted replies.", 403);
+  const allowed = sentReplyActions(m, m.channel_kind, m.external_thread_id ?? "", { latest: m.latest });
+  const net = replyPlace(m.channel_kind);
+  if (action === "edit" && !allowed.edit) throw new AppError(m.channel_kind === "facebook" ? "Only public replies that were posted on Facebook can be edited." : `${net} doesn't allow editing a posted reply. Delete it and send a new one.`);
+  if (action === "delete" && !allowed.delete)
+    throw new AppError(m.channel_kind === "gbp" ? "Google keeps one reply per review and this one was already replaced by a newer reply." : "This reply can't be deleted: it wasn't posted, or it's an email, a private message or a DM, which can't be unsent.");
   const body = (text ?? "").trim();
   if (action === "edit" && !body) throw new AppError("The reply can't be empty. Delete it instead.");
   if (body.length > 8000) throw new AppError("The reply is too long (8,000 characters at most).");
-  const [ch] = m.channel_id ? await query<{ project_id: string; config: Obj; secret_enc: string | null }>("SELECT project_id,config,secret_enc FROM cx_channels WHERE id=$1 AND project_id=$2", [m.channel_id, projectId]) : [];
-  const token = ch ? await metaToken(ch, m.channel_kind === "instagram" ? "instagram" : "facebook") : null;
-  if (!token) throw new AppError(`Add a Page access token to the ${net} channel to change replies on ${net}.`);
   if (action === "delete") {
-    await graph(m.external_id!, token, "DELETE");
+    if (m.channel_kind === "linkedin") {
+      const { deleteLinkedInComment } = await import("./linkedin");
+      await deleteLinkedInComment(projectId, m.via_channel_id ?? m.channel_id, m.external_thread_id, m.external_id!);
+    } else if (m.channel_kind === "gbp") {
+      const { parseReviewThread } = await import("@/lib/cx/google/model");
+      const { deleteReviewReply } = await import("@/lib/cx/google/gbp");
+      await deleteReviewReply(projectId, parseReviewThread(m.external_thread_id) ?? "");
+    } else if (m.channel_kind !== "livechat") {
+      await graph(m.external_id!, await metaReplyToken(projectId, m.via_channel_id ?? m.channel_id, m.channel_kind), "DELETE");
+    }
     await query("INSERT INTO cx_inbox_message_meta(message_id,moderation) VALUES($1,'deleted') ON CONFLICT(message_id) DO UPDATE SET moderation='deleted'", [messageId]);
-    await logEvent(query, ticketId, actor, "update", `deleted a ${net} reply`);
+    await logEvent(query, ticketId, actor.name, "update", m.channel_kind === "livechat" ? "deleted a chat reply" : `deleted a ${net} reply`);
     return null;
   }
-  await graph(m.external_id!, token, { message: toPlainText(body) });
+  await graph(m.external_id!, await metaReplyToken(projectId, m.via_channel_id ?? m.channel_id, m.channel_kind), { message: toPlainText(body) });
   await query("UPDATE cx_messages SET body=$1, html=NULL WHERE id=$2", [body, messageId]);
   await query("INSERT INTO cx_inbox_message_meta(message_id,edited_at) VALUES($1,now()) ON CONFLICT(message_id) DO UPDATE SET edited_at=now()", [messageId]);
-  await logEvent(query, ticketId, actor, "update", `edited a ${net} reply`);
+  await logEvent(query, ticketId, actor.name, "update", `edited a ${net} reply`);
   return body;
+}
+/** Page token of the Facebook / Instagram profile a reply was posted from. */
+async function metaReplyToken(projectId: string, channelId: string | null, kind: string) {
+  const { AppError } = await import("@/lib/domain");
+  const net = kind === "instagram" ? "Instagram" : "Facebook";
+  const [ch] = channelId ? await query<{ project_id: string; config: Obj; secret_enc: string | null }>("SELECT project_id,config,secret_enc FROM cx_channels WHERE id=$1 AND project_id=$2", [channelId, projectId]) : [];
+  const token = ch ? await metaToken(ch, kind === "instagram" ? "instagram" : "facebook") : null;
+  if (!token) throw new AppError(`Add a Page access token to the ${net} channel to change replies on ${net}.`);
+  return token;
 }

@@ -105,6 +105,12 @@ export async function pollGbpReviews(projectId: string, force = false) {
   return stored;
 }
 
+/** Remove the business's reply from a Google review (the review itself stays). */
+export async function deleteReviewReply(projectId: string, reviewName: string) {
+  if (!/^accounts\/[^/]+\/locations\/[^/]+\/reviews\/[^/]+$/.test(reviewName)) throw new AppError("This ticket isn't linked to a Google review.", 400);
+  await brandGoogleApi(projectId, "gbp", `${V4}/${reviewName}/reply`, { method: "DELETE" });
+}
+
 /** Post (or replace) the business's reply to a review. */
 export async function replyToReview(projectId: string, reviewName: string, text: string) {
   if (!/^accounts\/[^/]+\/locations\/[^/]+\/reviews\/[^/]+$/.test(reviewName)) throw new AppError("This ticket isn't linked to a Google review.", 400);

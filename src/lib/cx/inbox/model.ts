@@ -305,21 +305,36 @@ export function toPlainText(text: string, signature?: string | null): string {
   const body = linkSegments(text).map((s) => (s.href && s.text !== s.href ? `${s.text} (${s.href})` : s.text)).join("");
   return signature?.trim() ? `${body}\n\n-- \n${toPlainText(signature)}` : body;
 }
+/** Who may change posted replies: their own (manage_own_replies) and anyone's (manage_replies). */
+export type ReplyRights = { own: boolean; any: boolean };
+
 /**
- * What staff can do with a reply they already posted in a public Facebook / Instagram thread (pure; the
- * server checks the same rule). Only public comment replies that reached the platform qualify, not private
- * replies (those are DMs, which Meta can't edit or delete). Instagram has no comment editing, only delete.
+ * What staff can do with a reply the team already posted (pure; the server checks the same rule):
+ * - Facebook public replies: edit and delete. Instagram comment replies: delete (Instagram has no comment editing).
+ * - LinkedIn comments: delete. Google review replies: delete the one on Google now (`latest`; earlier ones were replaced).
+ * - Live chat: delete (the visitor no longer sees it).
+ * Never DMs, emails, WhatsApp or private replies: those can't be unsent. With `rights`, only someone allowed to
+ * change this reply gets the actions: anyone's (any) or their own (own, the reply's author is `me`).
  */
 export function sentReplyActions(
-  m: { direction: string; delivery: string; delivery_error?: string | null; external_id?: string | null; moderation?: string | null },
+  m: { direction: string; delivery: string; delivery_error?: string | null; external_id?: string | null; moderation?: string | null; author_user_id?: string | null },
   channelKind: string, threadKey: string,
+  opts: { rights?: ReplyRights; me?: string; latest?: boolean } = {},
 ): { edit: boolean; delete: boolean } {
   const none = { edit: false, delete: false };
-  if (m.direction !== "out" || m.delivery !== "sent" || !m.external_id || m.moderation === "deleted") return none;
-  if (m.delivery_error?.startsWith("Sent as a private message")) return none;
+  if (m.direction !== "out" || m.delivery !== "sent" || m.moderation === "deleted") return none;
+  if (opts.rights && !(opts.rights.any || (opts.rights.own && !!m.author_user_id && m.author_user_id === opts.me))) return none;
+  if (channelKind === "livechat") return { edit: false, delete: true };
+  if (!m.external_id || m.delivery_error?.startsWith("Sent as a private message")) return none;
   if (channelKind === "facebook" && /^(fbc|fbp|fbr):/.test(threadKey)) return { edit: true, delete: true };
   if (channelKind === "instagram" && /^igc:/.test(threadKey)) return { edit: false, delete: true };
+  if (channelKind === "linkedin" && /^li[cp]\|/.test(threadKey) && m.external_id.startsWith("urn:li:comment:")) return { edit: false, delete: true };
+  if (channelKind === "gbp" && /^gbr\|/.test(threadKey) && m.external_id.includes("/reply@") && opts.latest !== false) return { edit: false, delete: true };
   return none;
+}
+/** Where a deleted reply disappears from, for confirmations and the timeline. */
+export function replyPlace(channelKind: string) {
+  return channelKind === "instagram" ? "Instagram" : channelKind === "linkedin" ? "LinkedIn" : channelKind === "gbp" ? "Google" : channelKind === "livechat" ? "the visitor's chat" : "Facebook";
 }
 /** Quote a message for reply-on-reply emails. */
 export function quoteMessage(m: { author_name: string; created_at: string; body: string }) {

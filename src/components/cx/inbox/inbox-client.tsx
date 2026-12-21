@@ -3,10 +3,10 @@
 import { toast } from "@/components/ui/toast";
 import { QueueControls } from "./queue-controls";
 import { publicLink } from "@/lib/cx/inbox/links";
-import { activeInboxFilters, clearInboxFilters } from "@/lib/cx/inbox/filter-query";
+import { activeInboxFilters, clearInboxFilters, markDefaults } from "@/lib/cx/inbox/filter-query";
 import { cxLabel } from "@/components/shell/cx-labels";
 import { useUiPrefs } from "@/components/shell/ui-prefs";
-import { AlarmClock, ArrowUpRight, ChevronDown, Download, Expand, Filter, GitBranch, Inbox, ListOrdered, Loader2, MessagesSquare, Paperclip, Plus, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
+import { AlarmClock, ArrowUpRight, Download, Expand, Filter, GitBranch, Inbox, ListOrdered, Loader2, MessagesSquare, Paperclip, Plus, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -14,17 +14,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, Menu } from "@/components/ui/dialog";
 import { Callout, EmptyState } from "@/components/ui/feedback";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/input";
-import { Metric, MetricStrip } from "@/components/ui/metric";
 import { Segmented } from "@/components/ui/tabs";
 import { mergeAction, newTicketAction, updateTicketsAction } from "@/app/(app)/cx/inbox/actions";
 import { runQuickActionAction } from "@/app/(app)/cx/settings/automation/admin-actions";
 import type { Signals } from "@/lib/cx/insights/signals";
 import type { ClassificationNode, FieldDef } from "@/lib/cx/admin/fields";
-import { applySuggestion, CRM_STATUSES, crmLabel, describeChange, searchSuggestions, SETTABLE_STATUSES, statusAction, toPlainText, type InboxPrefs, type InboxSettings } from "@/lib/cx/inbox/model";
-import type { Agent, Canned, PanelCounts, TicketDetail, TicketFilters, TicketListRow, View } from "@/lib/cx/inbox/store";
+import { type ReplyRights, applySuggestion, CRM_STATUSES, crmLabel, describeChange, searchSuggestions, SETTABLE_STATUSES, statusAction, toPlainText, type InboxPrefs, type InboxSettings } from "@/lib/cx/inbox/model";
+import type { Agent, Canned, InboxStats, PanelCounts, TicketDetail, TicketFilters, TicketListRow, View } from "@/lib/cx/inbox/store";
 import type { Task } from "@/lib/cx/ops/tasks";
-import { formatSpan } from "@/lib/cx/inbox/sla";
-import { dateTimeLabel, num } from "@/lib/format";
+import { dateTimeLabel } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 import { Conversation } from "./conversation";
@@ -34,6 +32,7 @@ import { StreamProvider, useNavPending, useStreamHref, type AgentState } from ".
 import type { ScopeOptions } from "@/lib/cx/ops/scope-model";
 import { MEDIA_TYPES } from "@/lib/cx/ops/model";
 import { type CardItem, profilePatch, sameStatusList, selectedProfileKey, statusBuckets, ticketCard, ticketHref, TICKET_SORT_OPTIONS, toggleListValue } from "@/lib/cx/inbox/stream";
+import { StatsStrip, type StatsFor } from "./stats-strip";
 import { playAlert, PrefsProvider, useNewItems, usePrefs } from "./prefs";
 import { SettingsDialog } from "./ticket-dialogs";
 import { Ago, SlaChip } from "./time";
@@ -51,7 +50,6 @@ const VIEW_LABELS: { id: View; label: string }[] = [
 const SORTS: [string, string][] = [["", "Priority, then latest"], ["latest", "Date – Latest first"], ["sla", "SLA priority – highest first"], ["updated", "Last updated"], ["newest", "Newest first"], ["oldest", "Oldest first"]];
 const MORE_KEYS = ["from", "to", "profile", "topic", "severity", "escalated", "email", "assignee"] as const;
 
-type Stats = { open: number; unassigned: number; breached: number; created_7d: number; solved_7d: number; frt_min: number | null; csat: number | null; csat_n: number };
 export type InboxProps = {
   brand: { id: string; name: string };
   me: { id: string; name: string };
@@ -59,7 +57,9 @@ export type InboxProps = {
   filters: TicketFilters;
   tickets: TicketListRow[];
   counts: Record<View, number>;
-  stats: Stats;
+  stats: InboxStats;
+  /** Whose numbers the statistics are: the whole brand, the signed-in person, the agents together or picked people. */
+  statsFor: StatsFor;
   agents: Agent[];
   teams: string[];
   tags: string[];
@@ -79,6 +79,8 @@ export type InboxProps = {
   tree: ClassificationNode[];
   signals: Signals | null;
   quickActions: { id: string; name: string; description: string }[];
+  /** May edit or delete posted replies: anyone's, or only their own (Settings → Roles). */
+  replyRights: ReplyRights;
   /** WP-B: clusters (profile groups), filter-panel counters, the selected ticket's tasks/bookmarks, a card action to open (?act=). */
   groups: { id: string; name: string }[];
   panel: PanelCounts;
@@ -140,7 +142,7 @@ function InboxInner(props: InboxProps) {
     const p = new URLSearchParams(search.toString());
     for (const [k, v] of Object.entries(patch)) if (v) p.set(k, v); else p.delete(k);
     if (!("act" in patch)) p.delete("act");
-    return `${pathname}?${p.toString()}`;
+    return `${pathname}?${markDefaults(pathname, p.toString())}`;
   };
   // Tracked navigation: the toolbar and filter panel show "Updating…" until the filtered page arrives.
   const { nav } = useStreamHref();
@@ -150,6 +152,7 @@ function InboxInner(props: InboxProps) {
     setMoreOpen(false);
     setChecked(new Set());
     const query = new URLSearchParams(clearInboxFilters(search.toString()));
+    query.set("reset", "1");
     nav(query.size ? `${pathname}?${query}` : pathname);
   };
   const setView = (v: ViewKind) => setPrefs(v === "cards" ? { mode: "cards" } : { mode: "split", align: v });
@@ -445,19 +448,7 @@ function InboxInner(props: InboxProps) {
 
   return (
     <div className="cx-inbox min-w-0 space-y-5">
-      <details className="cx-inbox-stats group/stats" data-focus-hide>
-        <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-md px-1 py-1 text-[12.5px] font-medium text-text-2 hover:text-text [&::-webkit-details-marker]:hidden">
-          Statistics<ChevronDown className="h-4 w-4 transition-transform group-open/stats:rotate-180" aria-hidden="true" />
-        </summary>
-      <MetricStrip className="mt-3 grid-cols-2 divide-y-0 rounded-lg border border-border bg-surface sm:grid-flow-row sm:grid-cols-3 sm:divide-x-0 xl:grid-flow-col xl:grid-cols-none xl:divide-x">
-        <Metric label="Open" value={num(stats.open)} size="sm" href={href({ view: "open", t: null })} />
-        <Metric label="Unassigned" value={num(stats.unassigned)} size="sm" href={href({ view: "unassigned", t: null })} />
-        <Metric label="SLA breached" value={num(stats.breached)} size="sm" href={href({ view: "breached", t: null })} info="Open tickets past their first-response or resolution due time." />
-        <Metric label="Median first response" value={stats.frt_min == null ? "n/a" : formatSpan(stats.frt_min * 60_000)} size="sm" sub="last 30 days" />
-        <Metric label="Created / resolved (7d)" value={`${num(stats.created_7d)} / ${num(stats.solved_7d)}`} size="sm" />
-        <Metric label="CSAT" value={stats.csat == null ? "n/a" : `${stats.csat.toFixed(1)} / 5`} size="sm" sub={stats.csat_n ? `${stats.csat_n} ratings` : "no ratings yet"} />
-      </MetricStrip>
-      </details>
+      <StatsStrip brand={brand.id} stats={stats} who={props.statsFor} agents={props.agents} me={props.me.id} />
 
       <div className="flex min-w-0 items-start gap-4">
         <div className="min-w-0 flex-1">

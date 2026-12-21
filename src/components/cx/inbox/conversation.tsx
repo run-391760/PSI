@@ -16,7 +16,7 @@ import { Dialog, Menu } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { mentionHref, type LinkedInSpan, hasLittleMarkup, parseLittleText } from "@/lib/cx/inbox/linkedin-text";
-import { crmLabel, describeChange, linkSegments, sentReplyActions, SETTABLE_STATUSES, type CrmStatus } from "@/lib/cx/inbox/model";
+import { crmLabel, describeChange, linkSegments, replyPlace, sentReplyActions, SETTABLE_STATUSES, type CrmStatus } from "@/lib/cx/inbox/model";
 import { toast } from "@/components/ui/toast";
 import type { Attachment, MessageRow, TicketDetail } from "@/lib/cx/inbox/store";
 import { publicLink } from "@/lib/cx/inbox/links";
@@ -37,7 +37,7 @@ import { AssignDialog, ChildDialog, CoachDialog, EmailDialog, FieldsPanel, fmtSi
 import { Ago, SlaClockRow, useNow } from "./time";
 import { Avatar, ChannelIcon, channelLabel, KeyValue, SentimentBadge, statusLabel, StatusBadge } from "./ui";
 
-export type ConversationProps = Pick<InboxProps, "brand" | "me" | "agents" | "teams" | "ai" | "settings" | "act" | "canned" | "emailSuggestions" | "fieldDefs" | "hasEmail" | "hasSignature" | "ops" | "quickActions" | "role" | "severities" | "signals" | "tickets" | "tree">;
+export type ConversationProps = Pick<InboxProps, "brand" | "me" | "agents" | "teams" | "ai" | "settings" | "act" | "canned" | "emailSuggestions" | "fieldDefs" | "hasEmail" | "hasSignature" | "ops" | "quickActions" | "replyRights" | "role" | "severities" | "signals" | "tickets" | "tree">;
 /** `fullPage`: rendered by the One Ticket View (/cx/ticket/[id]); related-ticket links then stay in that view. */
 /** `headerTools`: extra icon buttons before Bookmark (the One Ticket View's Contact / Other tickets / Activity). */
 type Props = ConversationProps & { detail: TicketDetail; backHref: string; fullPage?: boolean; headerTools?: React.ReactNode };
@@ -96,10 +96,11 @@ export function Conversation(props: Props) {
     if (!r.ok) setError(r.error);
     else { toast(action === "delete" ? "Comment deleted" : action === "hide" ? "Comment hidden" : "Comment unhidden"); router.refresh(); }
   };
-  // The team's own public replies on Facebook / Instagram: edit (Facebook only) or delete them on the platform too.
-  const net = t.channel_kind === "instagram" ? "Instagram" : "Facebook";
+  // The team's posted replies: edit (Facebook) or delete them on the platform too, by whoever may (own or anyone's).
+  const net = replyPlace(t.channel_kind);
+  const lastSentId = [...detail.messages].reverse().find((x) => x.direction === "out" && x.delivery === "sent")?.id ?? null;
   const manageReply = async (m: MessageRow, action: "edit" | "delete", text?: string) => {
-    if (action === "delete" && !(await confirm({ title: `Delete this reply on ${net}?`, description: `It is removed from ${net} for everyone. It stays in this conversation marked as deleted. This can't be undone.` }))) return false;
+    if (action === "delete" && !(await confirm({ title: t.channel_kind === "livechat" ? "Delete this chat reply?" : `Delete this reply on ${net}?`, description: `It is removed from ${net}${t.channel_kind === "livechat" ? "" : " for everyone"}. It stays in this conversation marked as deleted. This can't be undone.` }))) return false;
     const r = await manageReplyAction(brand.id, t.id, m.id, action, text);
     if (!r.ok) { setError(r.error); return false; }
     toast(action === "delete" ? "Reply deleted" : "Reply edited");
@@ -280,6 +281,7 @@ export function Conversation(props: Props) {
             {items.length === 0 && <p className="py-8 text-center text-[13px] text-text-3">{tab === "private" ? "No private messages yet. Internal notes, escalations and child-ticket notes appear here." : "No messages."}</p>}
             {items.map((m, i) => (
               <Message
+                chat={t.channel_kind === "livechat"}
                 key={`${m.id}-${m.from_ticket ?? ""}`} m={m}
                 sourceUrl={m.direction === "note" || m.from_ticket || (m.direction === "out" && m.delivery !== "sent") ? null : publicLink({ threadKey, mentionUrl: detail.mentions?.find((mention) => mention.url)?.url, postUrl: t.post_url, firstBody: detail.messages.find((message) => message.direction === "in")?.body, commentId: m.external_id })}
                 align={prefs.align} brand={brand.id} ai={ai} lang={prefs.translateTo}
@@ -288,7 +290,7 @@ export function Conversation(props: Props) {
                 mentionNames={(m.mentions ?? []).map(agentName).filter(Boolean)}
                 onReply={m.direction === "in" && !disabled && (isEmail || (socialThread && !!m.external_id && !m.external_id.startsWith("tag:"))) ? () => setReplyTo(m) : undefined}
                 onModerate={moderatable && m.direction === "in" && !m.from_ticket && m.external_id && m.moderation !== "deleted" ? (a) => moderate(m, a) : undefined}
-                manage={!readOnlyRole && !m.from_ticket ? { ...sentReplyActions(m, t.channel_kind, threadKey), net, run: (a, text) => manageReply(m, a, text) } : undefined}
+                manage={!readOnlyRole && !m.from_ticket ? { ...sentReplyActions(m, t.channel_kind, threadKey, { rights: props.replyRights, me: me.id, latest: m.id === lastSentId }), net, run: (a, text) => manageReply(m, a, text) } : undefined}
                 bookmarked={bm.messages.includes(m.id)} onBookmark={m.from_ticket ? undefined : () => toggleBm(m.id)}
               />
             ))}
@@ -535,7 +537,7 @@ function Body({ text: raw, rich: richIn }: { text: string; rich?: LinkedInSpan[]
 
 type ManageReply = { edit: boolean; delete: boolean; net: string; run: (action: "edit" | "delete", text?: string) => Promise<boolean> };
 
-function Message({ m, sourceUrl, align, brand, ai, lang, collapsible, defaultOpen, replyTo, mentionNames, onReply, bookmarked, onBookmark, onModerate, manage }: { m: Item; sourceUrl: string | null; align: "split" | "left"; brand: string; ai: boolean; lang: string; collapsible: boolean; defaultOpen: boolean; replyTo: MessageRow | null; mentionNames: string[]; onReply?: () => void; bookmarked?: boolean; onBookmark?: () => void; onModerate?: (action: "hide" | "unhide" | "delete") => void; manage?: ManageReply }) {
+function Message({ chat, m, sourceUrl, align, brand, ai, lang, collapsible, defaultOpen, replyTo, mentionNames, onReply, bookmarked, onBookmark, onModerate, manage }: { chat?: boolean; m: Item; sourceUrl: string | null; align: "split" | "left"; brand: string; ai: boolean; lang: string; collapsible: boolean; defaultOpen: boolean; replyTo: MessageRow | null; mentionNames: string[]; onReply?: () => void; bookmarked?: boolean; onBookmark?: () => void; onModerate?: (action: "hide" | "unhide" | "delete") => void; manage?: ManageReply }) {
   const [open, setOpen] = useState(defaultOpen);
   const [editing, setEditing] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -573,7 +575,7 @@ function Message({ m, sourceUrl, align, brand, ai, lang, collapsible, defaultOpe
           {onBookmark && <button type="button" onClick={onBookmark} className={cn("inline-flex items-center gap-0.5 hover:underline", bookmarked ? "text-link" : "text-text-3")} aria-label={bookmarked ? "Remove message bookmark" : "Bookmark message"} title={bookmarked ? "Bookmarked" : "Bookmark this message"}>{bookmarked ? <BookmarkCheck className="h-3 w-3" /> : <Bookmark className="h-3 w-3" />}{bookmarked ? "Saved" : ""}</button>}
           {onReply && <button type="button" onClick={onReply} className="inline-flex items-center gap-0.5 text-link hover:underline"><CornerDownRight className="h-3 w-3" />Reply to this</button>}
           {m.moderation === "hidden" && <span className="rounded bg-warning-soft px-1 text-warning-ink">Hidden on the platform</span>}
-          {m.moderation === "deleted" && <span className="rounded bg-critical-soft px-1 text-critical-ink">Deleted on the platform</span>}
+          {m.moderation === "deleted" && <span className="rounded bg-critical-soft px-1 text-critical-ink">{chat ? "Deleted from the chat" : "Deleted on the platform"}</span>}
           {onModerate && <button type="button" onClick={() => onModerate(m.moderation === "hidden" ? "unhide" : "hide")} className="text-link hover:underline" title="Hide or show this comment for everyone except its author and their friends">{m.moderation === "hidden" ? "Unhide" : "Hide"}</button>}
           {onModerate && <button type="button" onClick={() => onModerate("delete")} className="text-critical-ink hover:underline">Delete</button>}
           {m.edited_at && m.moderation !== "deleted" && <span title={`Edited ${dateTimeLabel(m.edited_at)}`}>Edited</span>}

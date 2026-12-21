@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useSyncExternalStore, useTransition, type ReactNode } from "react";
+import { markDefaults } from "@/lib/cx/inbox/filter-query";
 import type { Agent } from "@/lib/cx/inbox/store";
 import { patchQuery } from "@/lib/cx/inbox/stream";
 import type { TreeNode } from "@/components/cx/ops/task-dialog";
@@ -57,8 +58,8 @@ export function useStreamHref() {
     return () => { navPending--; emitNav(); };
   }, [pending]);
   const href = useCallback((patch: Record<string, string | null | undefined>) => {
-    const qs = patchQuery(search.toString(), { act: null, ...patch });
-    return `${pathname}${qs === "?" ? "" : qs}`;
+    const qs = markDefaults(pathname, patchQuery(search.toString(), { act: null, ...patch }).slice(1));
+    return `${pathname}${qs ? `?${qs}` : ""}`;
   }, [pathname, search]);
   const nav = useCallback((url: string) => startTransition(() => router.push(url, { scroll: false })), [router]);
   const go = useCallback((patch: Record<string, string | null | undefined>) => nav(href(patch)), [nav, href]);

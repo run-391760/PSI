@@ -371,19 +371,66 @@ export async function viewCounts(projectId: string, userId: string, f: TicketFil
   return r;
 }
 
-export async function inboxStats(projectId: string) {
-  const [r] = await query<{ open: number; unassigned: number; breached: number; created_7d: number; solved_7d: number; frt_min: number | null; csat: number | null; csat_n: number }>(
+/** Closed by a clean-up of old tickets (bulk-close.ts), not resolved by an agent. A later reopen + resolve counts as a resolution. */
+// One index lookup per recently resolved ticket: stays fast even when the database has no fresh statistics.
+const JOIN_CLEANED = "LEFT JOIN LATERAL (SELECT max(e.created_at) AS at FROM cx_inbox_events e WHERE t.resolved_at > now()-interval '7 days' AND e.ticket_id=t.id AND e.detail LIKE 'Closed: clean-up of tickets%') ce ON true";
+const SOLVED_7D = `count(*) FILTER (WHERE t.resolved_at > now()-interval '7 days' AND (ce.at IS NULL OR ce.at < t.resolved_at))::int AS solved_7d,
+            count(*) FILTER (WHERE t.resolved_at > now()-interval '7 days' AND ce.at >= t.resolved_at)::int AS cleaned_7d`;
+
+export type InboxStats = {
+  open: number; breached: number; solved_7d: number; frt_min: number | null; csat: number | null; csat_n: number;
+  /** Overall: open tickets nobody has. People: tickets waiting in the queue for an agent (shared by the team). */
+  unassigned: number;
+  /** Overall: tickets created in 7 days. People: tickets they replied to in 7 days. */
+  in_7d: number;
+  /** Closed by a clean-up in 7 days (not in solved_7d). */
+  cleaned_7d: number;
+};
+
+/** The brand's overall numbers (All conversations): the same for everyone, every date, whatever the filters. */
+export async function inboxStats(projectId: string): Promise<InboxStats> {
+  const [r] = await query<InboxStats>(
     `SELECT count(*) FILTER (WHERE t.status NOT IN ${DONE})::int AS open,
             count(*) FILTER (WHERE t.status NOT IN ${DONE} AND t.assignee_id IS NULL)::int AS unassigned,
             count(*) FILTER (WHERE ${BREACHED})::int AS breached,
-            count(*) FILTER (WHERE t.created_at > now()-interval '7 days')::int AS created_7d,
-            count(*) FILTER (WHERE t.resolved_at > now()-interval '7 days')::int AS solved_7d,
+            count(*) FILTER (WHERE t.created_at > now()-interval '7 days')::int AS in_7d,
+            ${SOLVED_7D},
             (percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM t.first_response_at - t.created_at)/60) FILTER (WHERE t.first_response_at > now()-interval '30 days'))::float AS frt_min,
             avg(t.csat) FILTER (WHERE t.csat IS NOT NULL)::float AS csat, count(t.csat)::int AS csat_n
-       FROM cx_tickets t WHERE t.project_id=$1`,
+       FROM cx_tickets t ${JOIN_CLEANED} WHERE t.project_id=$1`,
     [projectId],
   );
   return r;
+}
+
+/** User ids of the brand's agents (the people the queue hands tickets to). */
+export async function queueAgentIds(projectId: string): Promise<string[]> {
+  return (await query<{ id: string }>("SELECT m.user_id AS id FROM cx_members m JOIN projects p ON p.id=m.project_id WHERE m.project_id=$1 AND m.role='agent' AND m.user_id<>p.owner_id", [projectId])).map((r) => r.id);
+}
+
+/**
+ * The same numbers for one person or a group of people (Queued tickets): tickets assigned to them, how fast THEY
+ * sent a ticket's first reply, what they replied to, and the resolutions and ratings of their tickets.
+ */
+export async function peopleStats(projectId: string, userIds: string[]): Promise<InboxStats> {
+  const params = [projectId, userIds];
+  const [[r], [w], [f], [m]] = await Promise.all([
+    query<Pick<InboxStats, "open" | "breached" | "solved_7d" | "cleaned_7d" | "csat" | "csat_n">>(
+      `SELECT count(*) FILTER (WHERE t.status NOT IN ${DONE})::int AS open, count(*) FILTER (WHERE ${BREACHED})::int AS breached,
+              ${SOLVED_7D},
+              avg(t.csat)::float AS csat, count(t.csat)::int AS csat_n
+         FROM cx_tickets t ${JOIN_CLEANED} WHERE t.project_id=$1 AND t.assignee_id = ANY($2::text[])`, params),
+    query<{ n: number }>(`SELECT count(*)::int AS n FROM cx_admin_ticket_state s JOIN cx_tickets t ON t.id=s.ticket_id WHERE s.project_id=$1 AND s.in_queue AND t.assignee_id IS NULL AND t.status NOT IN ${DONE}`, [projectId]),
+    // Only tickets whose first reply is theirs; automatic replies are sent in the owner's name and don't count.
+    query<{ frt: number | null }>(
+      `SELECT (percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM t.first_response_at - t.created_at)/60))::float AS frt
+         FROM cx_tickets t JOIN LATERAL (SELECT o.author_user_id, o.author_name FROM cx_messages o WHERE o.ticket_id=t.id AND o.direction='out' AND o.delivery<>'failed' ORDER BY o.created_at LIMIT 1) o ON true
+        WHERE t.project_id=$1 AND t.first_response_at > now()-interval '30 days' AND o.author_user_id = ANY($2::text[]) AND o.author_name<>'Automation'`, params),
+    query<{ n: number }>(
+      `SELECT count(DISTINCT o.ticket_id)::int AS n FROM cx_messages o JOIN cx_tickets t ON t.id=o.ticket_id
+        WHERE t.project_id=$1 AND o.direction='out' AND o.author_user_id = ANY($2::text[]) AND o.author_name<>'Automation' AND o.delivery<>'failed' AND o.created_at > now()-interval '7 days'`, params),
+  ]);
+  return { ...r, unassigned: w.n, frt_min: f.frt, in_7d: m.n };
 }
 
 export async function projectOwner(projectId: string) {

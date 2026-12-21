@@ -39,6 +39,12 @@ export async function can(projectId: string, userId: string, perm: Permission | 
   return perms.includes(perm);
 }
 
+/** Whether the user may edit or delete posted replies: anyone's, or only their own. */
+export async function replyRightsFor(projectId: string, userId: string) {
+  const { perms } = await permissionsFor(projectId, userId);
+  return { own: perms.includes("manage_own_replies"), any: perms.includes("manage_replies") };
+}
+
 /** Throw 403 unless the user holds the permission. */
 export async function requirePermission(projectId: string, userId: string, perm: Permission | `status:${string}`, what = "do that") {
   if (!(await can(projectId, userId, perm))) throw new AppError(`Your role can't ${what}.`, 403);

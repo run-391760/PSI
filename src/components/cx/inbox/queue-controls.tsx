@@ -23,7 +23,7 @@ export function QueueControls({ brand, me, statuses, nextId, canManage, readOnly
   const router = useRouter();
   const search = useSearchParams();
   const pathname = usePathname();
-  const whoHref = (v: "mine" | "all") => { const p = new URLSearchParams(search.toString()); if (v === "all") p.set("who", "all"); else { p.delete("who"); p.delete("assignee"); } p.delete("t"); return `${pathname}?${p}`; };
+  const whoHref = (v: "mine" | "all") => { const p = new URLSearchParams(search.toString()); if (v === "all") p.set("who", "all"); else { p.set("who", "mine"); p.delete("assignee"); } p.delete("t"); return `${pathname}?${p}`; };
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const run = async (key: string, fn: () => Promise<{ ok: true; data: unknown } | { ok: false; error: string }>, ok: (d: unknown) => string) => {

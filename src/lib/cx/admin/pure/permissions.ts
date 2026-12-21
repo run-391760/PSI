@@ -22,6 +22,8 @@ export const PAGE_PERMS = [
 export const ACTION_PERMS = [
   { key: "reply_public", label: "Public reply", group: "Replies" },
   { key: "reply_private", label: "Private reply / internal note", group: "Replies" },
+  { key: "manage_own_replies", label: "Edit or delete own posted replies", group: "Replies" },
+  { key: "manage_replies", label: "Edit or delete anyone's posted replies", group: "Replies" },
   { key: "status:open", label: "Set Open", group: "CRM status" },
   { key: "status:wip", label: "Set Work in progress", group: "CRM status" },
   { key: "status:follow_up", label: "Set Follow-up", group: "CRM status" },
@@ -62,7 +64,7 @@ export const BUILT_IN: Record<BaseRole, { pages: PagePerm[]; actions: ActionPerm
   },
   agent: {
     pages: [...WORK_PAGES, "page:listening"],
-    actions: ["reply_public", "reply_private", "status:open", "status:wip", "status:follow_up", "status:pending", "status:on_hold", "status:solved", "quick_actions", "classify", "content_tags", "download_attachments", "view_pii"],
+    actions: ["reply_public", "reply_private", "manage_own_replies", "status:open", "status:wip", "status:follow_up", "status:pending", "status:on_hold", "status:solved", "quick_actions", "classify", "content_tags", "download_attachments", "view_pii"],
   },
   viewer: { pages: ["page:insights", "page:analytics", "page:listening"], actions: [] },
 };

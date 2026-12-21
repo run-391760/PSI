@@ -77,6 +77,9 @@ CREATE TABLE IF NOT EXISTS cx_messages (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS cx_messages_ticket ON cx_messages(ticket_id, created_at);
+-- A person's own replies (per-user statistics). Only usable when a query names the author: a condition such as
+-- direction='out' here would tempt the planner into reading every reply for each ticket.
+CREATE INDEX IF NOT EXISTS cx_messages_author ON cx_messages(author_user_id, created_at) WHERE author_user_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS cx_topics (
   id text PRIMARY KEY,

@@ -60,6 +60,18 @@ CREATE TABLE IF NOT EXISTS cx_inbox_sla_alerts (
   PRIMARY KEY (ticket_id, kind)
 );
 
+-- Filters someone last used on the inbox pages, for one sign-in on one day (saved-filters.ts).
+CREATE TABLE IF NOT EXISTS cx_inbox_saved_filters (
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  page text NOT NULL CHECK (page IN ('all','queue')),
+  session_key text NOT NULL,
+  day date NOT NULL,
+  query text NOT NULL DEFAULT '',
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, project_id, page)
+);
+
 CREATE TABLE IF NOT EXISTS cx_inbox_events (
   id text PRIMARY KEY,
   ticket_id text NOT NULL REFERENCES cx_tickets(id) ON DELETE CASCADE,
@@ -69,6 +81,8 @@ CREATE TABLE IF NOT EXISTS cx_inbox_events (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS cx_inbox_events_ticket ON cx_inbox_events(ticket_id, created_at);
+-- Tickets closed by a clean-up (bulk close of old tickets), so statistics can count them apart from real resolutions.
+CREATE INDEX IF NOT EXISTS cx_inbox_events_cleanup ON cx_inbox_events(ticket_id, created_at) WHERE detail LIKE 'Closed: clean-up of tickets%';
 
 CREATE TABLE IF NOT EXISTS cx_contact_notes (
   id text PRIMARY KEY,
@@ -155,6 +169,8 @@ ALTER TABLE cx_inbox_message_meta ADD COLUMN IF NOT EXISTS moderation text;
 ALTER TABLE cx_inbox_message_meta ADD COLUMN IF NOT EXISTS edited_at timestamptz;
 -- LinkedIn mention / hashtag spans of a message's text, so it shows the way LinkedIn does.
 ALTER TABLE cx_inbox_message_meta ADD COLUMN IF NOT EXISTS rich jsonb;
+-- The connected profile a reply was posted from, when it isn't the ticket's own.
+ALTER TABLE cx_inbox_message_meta ADD COLUMN IF NOT EXISTS via_channel_id text;
 
 -- People seen in LinkedIn content about the brand (tagged in posts, or authors of posts/comments), so authors
 -- show a name and replies can tag them. Names come from the content itself; notes and tags are the team's own.

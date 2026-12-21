@@ -32,15 +32,26 @@ export async function mentionSentimentAction(brand: string, id: string, sentimen
   return runOps(brand, async () => { await updateMentionLabels(brand, id, { sentiment }); return null; }, { paths: PATHS });
 }
 
-export type ThreadMessage = Pick<MessageRow, "id" | "direction" | "author_name" | "body" | "attachments" | "created_at" | "delivery">;
+export type ThreadMessage = Pick<MessageRow, "id" | "direction" | "author_name" | "body" | "attachments" | "created_at" | "delivery"> & {
+  /** Deleted on the platform (or from the chat). */ deleted: boolean;
+  /** This person may delete it here (their rights, the platform's rules). */ deletable: boolean;
+  /** Where it disappears from when deleted. */ place: string;
+};
 /** The thread of a ticket for a card's inline expand (read access is enough). */
 export async function ticketThreadAction(brand: string, ticketId: string): Promise<ActionResult<{ messages: ThreadMessage[]; subject: string }>> {
-  return runOps(brand, async () => {
+  return runOps(brand, async (user, role) => {
     const d = await getTicket(brand, ticketId);
     if (!d) throw new AppError("Ticket not found.", 404);
+    const { replyRightsFor } = await import("@/lib/cx/admin/roles");
+    const { replyPlace, sentReplyActions } = await import("@/lib/cx/inbox/model");
+    const rights = role === "viewer" ? { own: false, any: false } : await replyRightsFor(brand, user.id).catch(() => ({ own: false, any: false }));
+    const thread = (d.ticket as unknown as { external_thread_id?: string | null }).external_thread_id ?? "";
+    const lastSent = [...d.messages].reverse().find((m) => m.direction === "out" && m.delivery === "sent")?.id;
     return {
       subject: d.ticket.subject,
-      messages: d.messages.slice(-50).map((m) => ({ id: m.id, direction: m.direction, author_name: m.author_name, body: m.body.slice(0, 4000), attachments: m.attachments, created_at: m.created_at, delivery: m.delivery })),
+      messages: d.messages.slice(-50).map((m) => ({ id: m.id, direction: m.direction, author_name: m.author_name, body: m.body.slice(0, 4000), attachments: m.attachments, created_at: m.created_at, delivery: m.delivery,
+        deleted: m.moderation === "deleted", place: replyPlace(d.ticket.channel_kind),
+        deletable: sentReplyActions(m, d.ticket.channel_kind, thread, { rights, me: user.id, latest: m.id === lastSent }).delete })),
     };
   }, { write: false });
 }
