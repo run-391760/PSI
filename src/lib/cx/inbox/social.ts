@@ -288,9 +288,11 @@ export type Moderation = "hide" | "unhide" | "delete";
  * Hide, unhide or delete a Facebook / Instagram comment that arrived in a ticket. Only comments on the
  * brand's own posts can be moderated (Meta rule); the result is stored on the message and logged.
  */
-export async function moderateComment(projectId: string, ticketId: string, messageId: string, action: Moderation, actor: string) {
+export async function moderateComment(projectId: string, ticketId: string, messageId: string, action: Moderation, actor: { id: string; name: string }) {
   const { AppError } = await import("@/lib/domain");
   const { parseMetaThread } = await import("./webhooks");
+  const { can } = await import("@/lib/cx/admin/roles");
+  const { metaModerationError } = await import("./model");
   const [m] = await query<{ external_id: string | null; direction: string; channel_kind: string; channel_id: string | null; external_thread_id: string | null }>(
     `SELECT m.external_id,m.direction,t.channel_kind,t.channel_id,t.external_thread_id FROM cx_messages m JOIN cx_tickets t ON t.id=m.ticket_id
       WHERE m.id=$1 AND m.ticket_id=$2 AND t.project_id=$3`, [messageId, ticketId, projectId]);
@@ -298,15 +300,20 @@ export async function moderateComment(projectId: string, ticketId: string, messa
   const thread = parseMetaThread(m.external_thread_id);
   // Only comments on the brand's own posts: Page comments (fbc) and IG comments (igc), not @mentions elsewhere.
   if (!thread || (thread.kind !== "fbc" && thread.kind !== "igc") || m.direction !== "in" || !m.external_id) throw new AppError("Only comments on your own Facebook and Instagram posts can be hidden or deleted.");
+  if (!(await can(projectId, actor.id, "moderate_comments"))) throw new AppError("Your role can't hide or delete customers' comments.", 403);
   const [ch] = m.channel_id ? await query<{ project_id: string; config: Obj; secret_enc: string | null }>("SELECT project_id,config,secret_enc FROM cx_channels WHERE id=$1 AND project_id=$2", [m.channel_id, projectId]) : [];
   const token = ch ? await metaToken(ch, m.channel_kind === "instagram" ? "instagram" : "facebook") : null;
   if (!token) throw new AppError("Add a Page access token to the channel (or connect the Page in Publishing) to moderate comments.");
-  if (action === "delete") await graph(m.external_id, token, "DELETE");
-  else if (m.channel_kind === "instagram") await graph(m.external_id, token, { hide: action === "hide" ? "true" : "false" });
-  else await graph(m.external_id, token, { is_hidden: action === "hide" ? "true" : "false" });
+  try {
+    if (action === "delete") await graph(m.external_id, token, "DELETE");
+    else if (m.channel_kind === "instagram") await graph(m.external_id, token, { hide: action === "hide" ? "true" : "false" });
+    else await graph(m.external_id, token, { is_hidden: action === "hide" ? "true" : "false" });
+  } catch (e) {
+    throw new AppError(metaModerationError(e instanceof Error ? e.message : String(e), m.channel_kind));
+  }
   const state = action === "unhide" ? null : action === "hide" ? "hidden" : "deleted";
   await query("INSERT INTO cx_inbox_message_meta(message_id,moderation) VALUES($1,$2) ON CONFLICT(message_id) DO UPDATE SET moderation=$2", [messageId, state]);
-  await logEvent(query, ticketId, actor, "update", `${action === "delete" ? "deleted" : action === "hide" ? "hid" : "unhid"} a ${m.channel_kind === "instagram" ? "Instagram" : "Facebook"} comment`);
+  await logEvent(query, ticketId, actor.name, "update", `${action === "delete" ? "deleted" : action === "hide" ? "hid" : "unhid"} a ${m.channel_kind === "instagram" ? "Instagram" : "Facebook"} comment`);
   return state;
 }
 
@@ -314,7 +321,7 @@ export async function moderateComment(projectId: string, ticketId: string, messa
  * Delete a comment ticket's comment on Facebook / Instagram (Reports drill-down): the thread's root comment,
  * else its first inbound comment. Same rules and log entry as deleting it from the conversation.
  */
-export async function deleteTicketComment(projectId: string, ticketId: string, actor: string) {
+export async function deleteTicketComment(projectId: string, ticketId: string, actor: { id: string; name: string }) {
   const { AppError } = await import("@/lib/domain");
   const [m] = await query<{ id: string; moderation: string | null }>(
     `SELECT m.id, mm.moderation FROM cx_messages m JOIN cx_tickets t ON t.id=m.ticket_id LEFT JOIN cx_inbox_message_meta mm ON mm.message_id=m.id

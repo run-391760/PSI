@@ -24,7 +24,8 @@ export type Delivery = { delivery: "sent" | "stored" | "failed"; note: string | 
 export type ReplyInput = { body: string; note?: boolean; status?: Status | CrmStatus | null; attachmentIds?: string[]; replyToId?: string | null; signature?: boolean; /** Facebook/Instagram comment threads: DM the commenter instead of replying in public. */ privateReply?: boolean;
   /** LinkedIn: people tagged in the reply ("@Name" in the text), shown as mentions on LinkedIn. */ mentions?: { name: string; urn: string }[];
   /** Reply as another connected page / account of the brand (LinkedIn, Facebook, Instagram). */ asChannelId?: string | null;
-  /** Also post the same reply from these other connected profiles of the same network ("Comment from" with several ticked). */ alsoChannelIds?: string[] };
+  /** Also post the same reply from these other connected profiles of the same network ("Comment from" with several ticked). */ alsoChannelIds?: string[];
+  /** Set by the server for people without "Set Closed": the reply leaves the ticket open instead of closing it. */ noAutoClose?: boolean };
 
 export async function postReply(projectId: string, ticketId: string, user: { id: string; name: string }, input: ReplyInput): Promise<Delivery> {
   const body = input.body.trim();
@@ -93,7 +94,7 @@ export async function postReply(projectId: string, ticketId: string, user: { id:
   // A reply without a chosen status closes the ticket (the setting, on by default): answered is done, and if the
   // customer writes again that is a new ticket. Live chat stays open (one chat, one ticket); a failed send, or a
   // parent with open child tickets, stays open too.
-  const autoClose = !stored && settings.closeOnReply && t.channel_kind !== "livechat" && result.delivery !== "failed" && t.open_children === 0;
+  const autoClose = !stored && settings.closeOnReply && !input.noAutoClose && t.channel_kind !== "livechat" && result.delivery !== "failed" && t.open_children === 0;
   const nextStatus = autoClose ? "closed" : stored?.status ?? (t.status === "new" ? "open" : t.status === "solved" || t.status === "closed" ? "open" : t.status);
   await transaction(async (q) => {
     // A LinkedIn reply is kept as LinkedIn shows it: tagged names without "@", highlighted.

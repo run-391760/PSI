@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useSyncExternalStore
 import { markDefaults } from "@/lib/cx/inbox/filter-query";
 import type { Agent } from "@/lib/cx/inbox/store";
 import { patchQuery } from "@/lib/cx/inbox/stream";
+import { FeatureProvider } from "./features";
 import type { TreeNode } from "@/components/cx/ops/task-dialog";
 
 /**
@@ -24,10 +25,12 @@ export type StreamCtx = {
   readOnly: boolean;
   /** Ticket setting: a reply without a chosen status closes the ticket (default on). */
   closeOnReply?: boolean;
+  /** The person's features (Settings → Users): cards hide the ones they lack. */
+  perms?: string[];
 };
 const Ctx = createContext<StreamCtx | null>(null);
 export function StreamProvider({ value, children }: { value: StreamCtx; children: ReactNode }) {
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={value}>{value.perms ? <FeatureProvider perms={value.perms}>{children}</FeatureProvider> : children}</Ctx.Provider>;
 }
 export function useStream(): StreamCtx {
   const v = useContext(Ctx);

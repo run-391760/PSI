@@ -158,7 +158,8 @@ test("automations apply in order, override single values, merge tags/fields, hon
 test("permission checks: built-in roles, custom roles, admins keep everything", () => {
   const agentPerms = perm.effectivePermissions("agent", null);
   assert.equal(perm.hasPermission(agentPerms, "reply_public"), true);
-  assert.equal(perm.hasPermission(agentPerms, "status:closed"), false);
+  assert.equal(perm.hasPermission(agentPerms, "status:closed"), true, "agents close tickets (a reply closes them)");
+  assert.equal(perm.hasPermission(agentPerms, "manage_queue"), false);
   assert.equal(perm.hasPermission(agentPerms, "page:settings.roles"), false);
   const custom = { id: "r1", name: "Private only", pages: ["page:inbox", "page:nope"], actions: ["reply_private", "download_attachments", "bogus"] };
   const c = perm.effectivePermissions("agent", custom);

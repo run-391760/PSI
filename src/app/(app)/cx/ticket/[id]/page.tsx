@@ -12,7 +12,8 @@ import { listQuickActions } from "@/lib/cx/admin/quick-actions";
 import { cxContext } from "@/lib/cx/context";
 import { ticketSignals } from "@/lib/cx/insights/signals";
 import { getInboxSettings, getPrefs } from "@/lib/cx/inbox/settings";
-import { replyRightsFor } from "@/lib/cx/admin/roles";
+import { permissionsFor, replyRightsFor } from "@/lib/cx/admin/roles";
+import { NO_REPLY_RIGHTS } from "@/lib/cx/inbox/model";
 import { getTicket, listAgents, listCanned, listSeverities, listTeams, listTickets } from "@/lib/cx/inbox/store";
 import { emailChannel, emailSuggestions, getSignature } from "@/lib/cx/inbox/workspace";
 import { ticketBookmarks } from "@/lib/cx/ops/bookmarks";
@@ -49,7 +50,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
     listQuickActions(brand.id).catch(() => []),
   ]);
   if (!detail) notFound();
-  const replyRights = await replyRightsFor(brand.id, user.id).catch(() => ({ own: false, any: false }));
+  const [replyRights, access] = await Promise.all([replyRightsFor(brand.id, user.id).catch(() => NO_REPLY_RIGHTS), permissionsFor(brand.id, user.id).catch(() => ({ perms: [] as string[] }))]);
   const t = detail.ticket;
   const fieldDefs = defs.filter((d) => d.scope === "ticket");
   const sevDef = defs.find((d) => d.key.toLowerCase() === "severity" && d.options.length);
@@ -85,6 +86,7 @@ export default async function TicketPage({ params, searchParams }: { params: Pro
         signals={signals}
         quickActions={quick.map((q) => ({ id: q.id, name: q.name, description: q.description }))}
         replyRights={replyRights}
+        perms={access.perms}
         ops={{ tasks, bookmarks }}
         act={act}
       />

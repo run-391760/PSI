@@ -16,7 +16,7 @@ export const createUserAction = async (brand: string, input: CreateUserInput) =>
   settingsAction(brand, TEAM, PATHS, async (u, p) => createUserWithPassword(brand, u, input, await requestOrigin(), p.name));
 export const revokeInviteAction = async (brand: string, inviteId: string) => settingsAction(brand, TEAM, PATHS, async (u) => { await revokeInvite(brand, inviteId, u); return null; });
 export const addExistingUsersAction = async (brand: string, userIds: string[], role: Role, customRoleId: string | null) => settingsAction(brand, TEAM, PATHS, (u) => addExistingUsers(brand, u, userIds, role, customRoleId));
-export const changeUserRoleAction = async (brand: string, userId: string, role: Role, customRoleId: string | null, access?: { tabs?: string[] | null; items?: string[] | null; seo?: boolean }) => settingsAction(brand, TEAM, PATHS, async (u) => { await changeUserRole(brand, u, userId, role, customRoleId, access); return null; });
+export const changeUserRoleAction = async (brand: string, userId: string, role: Role, customRoleId: string | null, access?: { tabs?: string[] | null; items?: string[] | null; seo?: boolean; actions?: string[] | null }) => settingsAction(brand, TEAM, PATHS, async (u) => { await changeUserRole(brand, u, userId, role, customRoleId, access); return null; });
 export const removeUserAction = async (brand: string, userId: string) => settingsAction(brand, TEAM, PATHS, async (u) => { await removeUser(brand, u, userId); return null; });
 export const uploadUsersAction = async (brand: string, csv: string) =>
   settingsAction(brand, TEAM, PATHS, async (u, p) => uploadUsers(brand, u, csv.slice(0, 500_000), await requestOrigin(), p.name));

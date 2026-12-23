@@ -1,6 +1,7 @@
 import { query } from "@/lib/db";
 import { getClassificationTree } from "@/lib/cx/admin/fields";
 import { queueAgents } from "@/lib/cx/admin/queue";
+import { permissionsFor } from "@/lib/cx/admin/roles";
 import { languageName } from "@/lib/cx/listening/sources";
 import { scopeOptions } from "@/lib/cx/ops/scope";
 import { getPrefs } from "./settings";
@@ -11,7 +12,7 @@ import { listAgents, listTags } from "./store";
  * tree, me, read-only), the user's view preferences, the Topic / Profile picker options and the More Filters options.
  */
 export async function streamPageData(brand: { id: string; role: string }, user: { id: string; name?: string | null; email: string }) {
-  const [agents, states, tree, prefs, scope, tags, langs] = await Promise.all([
+  const [agents, states, tree, prefs, scope, tags, langs, access] = await Promise.all([
     listAgents(brand.id),
     queueAgents(brand.id).catch(() => []),
     getClassificationTree(brand.id).catch(() => []),
@@ -19,6 +20,7 @@ export async function streamPageData(brand: { id: string; role: string }, user: 
     scopeOptions(brand.id),
     listTags(brand.id).catch(() => []),
     query<{ l: string }>("SELECT DISTINCT language AS l FROM cx_tickets WHERE project_id=$1 AND language IS NOT NULL UNION SELECT DISTINCT language FROM cx_mentions WHERE project_id=$1 AND language IS NOT NULL", [brand.id]).catch(() => []),
+    permissionsFor(brand.id, user.id).catch(() => ({ perms: [] as string[] })),
   ]);
   const ctx = {
     brand: brand.id,
@@ -27,6 +29,7 @@ export async function streamPageData(brand: { id: string; role: string }, user: 
     agentStates: states.map((a) => ({ id: a.id, name: a.name, status: a.status, statusName: a.statusName, paused: a.paused })),
     tree: tree.map((n) => ({ id: n.id, parentId: n.parentId, label: n.label, level: n.level, hidden: n.hidden })),
     readOnly: brand.role === "viewer",
+    perms: access.perms,
   };
   const options = {
     assignees: [["none", "Unassigned"], ...agents.map((a) => [a.id, a.name] as [string, string])] as [string, string][],

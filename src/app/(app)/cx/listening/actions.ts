@@ -9,11 +9,13 @@ import { bulkUpdate, createTicketFromMention, updateMentionLabels } from "@/lib/
 
 const FETCH = "cx.listening.fetch";
 
-async function brand(brandId: string) {
+async function brand(brandId: string, needs: import("@/lib/cx/inbox/feature-needs").Need[] = []) {
   const user = await requireUser();
   const project = await getCxBrand(user.id, brandId);
+  if (needs.length) await (await import("@/lib/cx/admin/roles")).requireAll(project.id, user.id, needs);
   return { user, project };
 }
+const ACT = { perm: "listening_act", what: "act on listening mentions" } as const;
 
 async function startFetch(ownerId: string, projectId: string) {
   const running = await latestJob(projectId, FETCH);
@@ -33,7 +35,7 @@ export async function fetchNowAction(brandId: string): Promise<ActionResult<{ jo
 
 export async function bulkMentionsAction(brandId: string, ids: string[], op: "read" | "new" | "ignored" | "actioned" | "tag" | "untag", tag?: string): Promise<ActionResult<{ count: number }>> {
   try {
-    const { project } = await brand(brandId);
+    const { project } = await brand(brandId, [ACT]);
     const count = await bulkUpdate(project.id, { ids, op, tag });
     revalidatePath("/cx/listening");
     return { ok: true, data: { count } };
@@ -44,7 +46,7 @@ export async function bulkMentionsAction(brandId: string, ids: string[], op: "re
 
 export async function labelMentionAction(brandId: string, id: string, patch: { sentiment?: string; intent?: string }): Promise<ActionResult<null>> {
   try {
-    const { project } = await brand(brandId);
+    const { project } = await brand(brandId, [ACT]);
     await updateMentionLabels(project.id, id, patch);
     return { ok: true, data: null };
   } catch (e) {
@@ -54,7 +56,7 @@ export async function labelMentionAction(brandId: string, id: string, patch: { s
 
 export async function createTicketAction(brandId: string, mentionId: string): Promise<ActionResult<{ ticketId: string; number: number; existing: boolean }>> {
   try {
-    const { project } = await brand(brandId);
+    const { project } = await brand(brandId, [ACT]);
     const r = await createTicketFromMention(project.id, mentionId);
     revalidatePath("/cx/listening");
     return { ok: true, data: r };
@@ -66,7 +68,7 @@ export async function createTicketAction(brandId: string, mentionId: string): Pr
 /** Like an item (a ticket's post / comment, or a listening mention) as the brand's own profile on that network. */
 export async function likeAction(brandId: string, ref: { ticketId?: string; mentionId?: string }): Promise<ActionResult<{ as: string }>> {
   try {
-    const { user, project } = await brand(brandId);
+    const { user, project } = await brand(brandId, [ref.mentionId ? ACT : { perm: "reply_public", what: "like posts as the brand" }]);
     if (project.role === "viewer") throw new Error("Viewers cannot like posts.");
     const { likeItem, mentionTarget, recordEngagement, ticketTarget } = await import("@/lib/cx/engage");
     const target = ref.mentionId ? await mentionTarget(project.id, ref.mentionId) : await ticketTarget(project.id, String(ref.ticketId ?? ""));
@@ -82,7 +84,7 @@ export async function likeAction(brandId: string, ref: { ticketId?: string; ment
 /** Reply to a listening mention (YouTube video / comment, X post) as the brand's own profile. */
 export async function replyMentionAction(brandId: string, mentionId: string, text: string): Promise<ActionResult<{ as: string; url: string | null }>> {
   try {
-    const { user, project } = await brand(brandId);
+    const { user, project } = await brand(brandId, [ACT, { perm: "reply_public", what: "reply as the brand" }]);
     if (project.role === "viewer") throw new Error("Viewers cannot reply.");
     const { mentionTarget, recordEngagement, replyItem } = await import("@/lib/cx/engage");
     const target = await mentionTarget(project.id, mentionId);
@@ -98,7 +100,7 @@ export async function replyMentionAction(brandId: string, mentionId: string, tex
 /** One inbox ticket per selected mention, several at a time (already-ticketed mentions keep their ticket). */
 export async function createTicketsAction(brandId: string, mentionIds: string[]): Promise<ActionResult<{ created: number; existing: number; failed: number }>> {
   try {
-    const { project } = await brand(brandId);
+    const { project } = await brand(brandId, [ACT]);
     if (project.role === "viewer") throw new Error("Viewers cannot create tickets.");
     const ids = [...new Set(mentionIds)].slice(0, 200);
     let created = 0, existing = 0, failed = 0;

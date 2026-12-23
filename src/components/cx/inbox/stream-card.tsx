@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { bookmarkNoteAction, deleteBookmarkAction, toggleBookmarkAction } from "@/app/(app)/cx/bookmarks/actions";
-import { assignAction, manageReplyAction, replyAction, translateTextAction, updateTicketsAction } from "@/app/(app)/cx/inbox/actions";
+import { assignAction, manageReplyAction, moderateCommentAction, replyAction, translateTextAction, updateTicketsAction } from "@/app/(app)/cx/inbox/actions";
 import { groundedReplyAction } from "@/app/(app)/cx/ask/actions";
 import { AskAi } from "./composer";
 import { removeFromQueueAction } from "@/app/(app)/cx/inbox/queued/actions";
@@ -37,9 +37,12 @@ import { Avatar, SentimentBadge, StatusBadge } from "./ui";
 import { LinkedInNameFix } from "./linkedin-name";
 import { CommentFrom } from "./comment-from";
 import { ClassifyMenu } from "./classify-menu";
+import { useFeatures } from "./features";
 
 export type CardVariant = "ticket" | "queued" | "message" | "bookmark";
 const DONE = new Set(["solved", "closed", "ignored"]);
+/** Closed / Ignored: a closed case; only Reopen until someone reopens it. */
+const CLOSED = new Set(["closed", "ignored"]);
 
 /**
  * Konnect ticket card: header (avatar + network badge, author, @handle, bookmark / real-time / related icons, relative
@@ -49,6 +52,8 @@ const DONE = new Set(["solved", "closed", "ignored"]);
  */
 export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; variant: CardVariant; align?: "split" | "left" | null; detailUrl?: string }) {
   const { brand, readOnly, me } = useStream();
+  // Features this person has (Settings → Users); the others are hidden.
+  const has = useFeatures();
   const router = useRouter();
   const { href } = useStreamHref();
   const [bm, setBm] = useState(c.bookmarked);
@@ -172,7 +177,7 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
                 c.url ? <a href={c.url} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5 text-[14px] text-text-2 hover:text-text" title="This source has no reply API: comment on the original post"><MessageCircle className="h-[18px] w-[18px]" />Comment</a>
                   : <span className="inline-flex items-center gap-1.5 text-[14px] text-text-3" title="No reply API for this source"><MessageCircle className="h-[18px] w-[18px]" />Comment</span>
               ) : (
-                <button type="button" disabled={readOnly || !isTicket} onClick={() => setReplying((x) => !x)} className="inline-flex items-center gap-1.5 text-[14px] text-text-2 hover:text-text disabled:opacity-50" aria-expanded={replying}>
+                (has("reply_public") || has("reply_private")) && <button type="button" disabled={readOnly || !isTicket || (!!c.status && CLOSED.has(c.status))} title={c.status && CLOSED.has(c.status) ? "Closed: reopen the ticket to reply" : undefined} onClick={() => setReplying((x) => !x)} className="inline-flex items-center gap-1.5 text-[14px] text-text-2 hover:text-text disabled:opacity-50" aria-expanded={replying}>
                   {c.isPublic ? <MessageCircle className="h-[18px] w-[18px]" /> : <Send className="h-[18px] w-[18px]" />}{c.isPublic ? "Comment" : "Reply"}
                 </button>
               )}
@@ -300,8 +305,11 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onAssign, onCreate
   onTranslate: () => void; translating: boolean; translated: boolean;
 }) {
   const { brand, readOnly, agents, me } = useStream();
+  const has = useFeatures();
+  const act = has("listening_act");
   const { href } = useStreamHref();
   const done = !!c.status && DONE.has(c.status);
+  const closedCase = !!c.status && CLOSED.has(c.status);
   const ignored = c.status === "ignored" || c.mentionStatus === "ignored";
   // Shown while the card is hovered or focused, and kept visible while one of its menus is open: Safari does not focus
   // a clicked button, so without the last two the toolbar (and the open menu inside it) vanished as soon as the
@@ -320,9 +328,9 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onAssign, onCreate
   const likeTool = (
     <Tool icon={<ThumbsUp className={cn("h-[20px] w-[20px]", liked && "fill-current")} />} busy={busy === "like"} active={liked}
       label={!likeable ? (c.network === "instagram" ? "Instagram's API does not let apps like posts or comments" : "Liking is not available for this network") : liked ? "Liked" : "Like as your brand profile"}
-      off={readOnly || !likeable || liked} onClick={like} />
+      off={readOnly || !likeable || liked || !(c.kind === "mention" ? act : has("reply_public"))} onClick={like} />
   );
-  const sentimentMenu = (
+  const sentimentMenu = !(c.kind === "mention" ? act : has("triage")) ? null : (
     <Menu floating align="right" trigger={() => <span className={cn("inline-flex h-[36px] w-[36px] items-center justify-center rounded text-text-2 hover:bg-surface-3 hover:text-text", readOnly && "pointer-events-none opacity-35")} title="Sentiment" aria-label="Sentiment"><Smile className="h-[20px] w-[20px]" /></span>}>
       {(close) => (
         <div className="w-[192px] py-0.5">
@@ -341,15 +349,15 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onAssign, onCreate
     return (
       <span className={wrap}>
         {likeTool}
-        <Tool icon={<SquarePlus className="h-[20px] w-[20px]" />} label={c.ticketId ? "Open ticket" : "Create ticket"} href={c.ticketId ? ticketHref(brand, c.ticketId) : null} onClick={onCreate} off={readOnly && !c.ticketId} busy={busy === "create"} />
-        <Tool icon={<Languages className="h-[20px] w-[20px]" />} label={translated ? "Hide translation" : "Translate to English"} active={translated} busy={translating} off={!c.body} onClick={onTranslate} />
-        <Tool icon={<Ban className="h-[20px] w-[20px]" />} label={ignored ? "Restore (not spam)" : "Ignore / spam"} active={ignored} off={readOnly} busy={busy === "ignore"} onClick={() => onMention("ignore", () => mentionStatusAction(brand, [c.mentionId!], ignored ? "read" : "ignored"), ignored ? "Mention restored" : "Mention marked as spam")} />
+        <Tool icon={<SquarePlus className="h-[20px] w-[20px]" />} label={c.ticketId ? "Open ticket" : "Create ticket"} href={c.ticketId ? ticketHref(brand, c.ticketId) : null} onClick={onCreate} off={(readOnly || !act) && !c.ticketId} busy={busy === "create"} />
+        {has("translate") && <Tool icon={<Languages className="h-[20px] w-[20px]" />} label={translated ? "Hide translation" : "Translate to English"} active={translated} busy={translating} off={!c.body} onClick={onTranslate} />}
+        <Tool icon={<Ban className="h-[20px] w-[20px]" />} label={ignored ? "Restore (not spam)" : "Ignore / spam"} active={ignored} off={readOnly || !act} busy={busy === "ignore"} onClick={() => onMention("ignore", () => mentionStatusAction(brand, [c.mentionId!], ignored ? "read" : "ignored"), ignored ? "Mention restored" : "Mention marked as spam")} />
         {sentimentMenu}
         <Menu floating align="right" trigger={() => <span className="inline-flex h-[36px] w-[36px] items-center justify-center rounded border border-border text-text-2 hover:bg-surface-3" title="More" aria-label="More actions"><MoreHorizontal className="h-[20px] w-[20px]" /></span>}>
           {(close) => (
             <div className="w-[224px] py-0.5 text-[13px]">
-              {!readOnly && <MI icon={<CircleCheck className="h-[18px] w-[18px] shrink-0" />} label="Mark as actioned" onClick={() => { close(); onMention("st", () => mentionStatusAction(brand, [c.mentionId!], "actioned"), "Mention marked as actioned"); }} />}
-              {!readOnly && <MI icon={<Inbox className="h-[18px] w-[18px] shrink-0" />} label="Mark as read" onClick={() => { close(); onMention("st", () => mentionStatusAction(brand, [c.mentionId!], "read"), "Mention marked as read"); }} />}
+              {!readOnly && act && <MI icon={<CircleCheck className="h-[18px] w-[18px] shrink-0" />} label="Mark as actioned" onClick={() => { close(); onMention("st", () => mentionStatusAction(brand, [c.mentionId!], "actioned"), "Mention marked as actioned"); }} />}
+              {!readOnly && act && <MI icon={<Inbox className="h-[18px] w-[18px] shrink-0" />} label="Mark as read" onClick={() => { close(); onMention("st", () => mentionStatusAction(brand, [c.mentionId!], "read"), "Mention marked as read"); }} />}
               {c.url && <MI icon={<ExternalLink className="h-[18px] w-[18px] shrink-0" />} label="View original post" href={c.url} />}
               <MI icon={<ExternalLink className="h-[18px] w-[18px] shrink-0" />} label="Open in Listening" href={`/cx/listening?brand=${brand}&q=${encodeURIComponent(c.author)}`} />
               {c.url && <MI icon={<Copy className="h-[18px] w-[18px] shrink-0" />} label="Copy link" onClick={() => { close(); void navigator.clipboard?.writeText(c.url!); }} />}
@@ -365,13 +373,13 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onAssign, onCreate
     <span className={wrap}>
       {likeTool}
       <Tool icon={<FileText className="h-[20px] w-[20px]" />} label="Ticket details" href={ticketHref(brand, id)} />
-      <Tool icon={<SquarePlus className="h-[20px] w-[20px]" />} label="Create child ticket" href={ticketHref(brand, id, { act: "child" })} off={readOnly || !!c.parentId} />
-      <Tool icon={<Languages className="h-[20px] w-[20px]" />} label={translated ? "Hide translation" : "Translate to English"} active={translated} busy={translating} off={!c.body && !c.first?.body} onClick={onTranslate} />
-      <Tool icon={<Mail className="h-[20px] w-[20px]" />} label="Compose mail" href={ticketHref(brand, id, { act: "compose" })} off={readOnly} />
-      <Tool icon={<Ban className="h-[20px] w-[20px]" />} label={ignored ? "Reopen (not spam)" : "Ignore / spam"} active={ignored} off={readOnly} busy={busy === "ignore"} onClick={() => onPatch("ignore", { status: ignored ? "reopened" : "ignored" })} />
+      {has("link_merge") && <Tool icon={<SquarePlus className="h-[20px] w-[20px]" />} label="Create child ticket" href={ticketHref(brand, id, { act: "child" })} off={readOnly || closedCase || !!c.parentId} />}
+      {has("translate") && <Tool icon={<Languages className="h-[20px] w-[20px]" />} label={translated ? "Hide translation" : "Translate to English"} active={translated} busy={translating} off={!c.body && !c.first?.body} onClick={onTranslate} />}
+      {has("send_email") && <Tool icon={<Mail className="h-[20px] w-[20px]" />} label="Compose mail" href={ticketHref(brand, id, { act: "compose" })} off={readOnly || closedCase} />}
+      <Tool icon={<Ban className="h-[20px] w-[20px]" />} label={ignored ? "Reopen (not spam)" : "Ignore / spam"} active={ignored} off={readOnly || (closedCase && !ignored) || !has(ignored ? "status:reopened" : "status:ignored")} busy={busy === "ignore"} onClick={() => onPatch("ignore", { status: ignored ? "reopened" : "ignored" })} />
       {sentimentMenu}
-      <ClassifyMenu brand={brand} ticketId={id} current={c.classification ?? null} readOnly={readOnly} />
-      <Menu floating align="right" trigger={() => <span className={cn("inline-flex h-[36px] w-[36px] items-center justify-center rounded text-text-2 hover:bg-surface-3 hover:text-text", readOnly && "pointer-events-none opacity-35")} title="Assign" aria-label="Assign"><UserPlus className="h-[20px] w-[20px]" /></span>}>
+      <ClassifyMenu brand={brand} ticketId={id} current={c.classification ?? null} readOnly={readOnly || closedCase || !has("classify")} />
+      {has("assign") && <Menu floating align="right" trigger={() => <span className={cn("inline-flex h-[36px] w-[36px] items-center justify-center rounded text-text-2 hover:bg-surface-3 hover:text-text", (readOnly || closedCase) && "pointer-events-none opacity-35")} title={closedCase ? "Closed: reopen the ticket to assign it" : "Assign"} aria-label="Assign"><UserPlus className="h-[20px] w-[20px]" /></span>}>
         {(close) => (
           <div className="max-h-72 w-[224px] overflow-y-auto py-0.5 text-[13px]">
             <div className="px-3 pt-1 pb-0.5 text-[11px] font-medium text-text-3 uppercase">Assign to</div>
@@ -380,9 +388,9 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onAssign, onCreate
             {c.assigneeId && <MI label="Unassign" onClick={() => { close(); onPatch("assign", { assignee_id: null }); }} />}
           </div>
         )}
-      </Menu>
-      <Tool icon={<CircleCheck className="h-[20px] w-[20px]" />} label={done ? "Reopen" : "Close"} active={done} off={readOnly} busy={busy === "close"} onClick={() => onPatch("close", { status: done ? "reopened" : "closed" })} />
-      <Tool icon={<ClipboardPlus className="h-[20px] w-[20px]" />} label="Create task" off={readOnly} onClick={onTask} />
+      </Menu>}
+      <Tool icon={<CircleCheck className="h-[20px] w-[20px]" />} label={done ? "Reopen" : "Close"} active={done} off={readOnly || !has(done ? "status:reopened" : "status:closed")} busy={busy === "close"} onClick={() => onPatch("close", { status: done ? "reopened" : "closed" })} />
+      {has("tasks") && <Tool icon={<ClipboardPlus className="h-[20px] w-[20px]" />} label="Create task" off={readOnly || closedCase} onClick={onTask} />}
       <Menu floating align="right" trigger={() => <span className="inline-flex h-[36px] w-[36px] items-center justify-center rounded border border-border text-text-2 hover:bg-surface-3" title="More" aria-label="More actions"><MoreHorizontal className="h-[20px] w-[20px]" /></span>}>
         {(close) => (
           <div className="max-h-80 w-[240px] overflow-y-auto py-0.5 text-[13px]">
@@ -396,10 +404,10 @@ function Toolbar({ c, variant, busy, bm, onBookmark, onPatch, onAssign, onCreate
                 <div className="my-1 border-t border-border" />
                 <div className="px-3 pt-0.5 pb-0.5 text-[11px] font-medium text-text-3 uppercase">Status</div>
                 {c.status && <div className="px-3 pb-1 text-[12px] text-text-3">Now: <span className="font-medium text-text-2">{crmLabel(c.status)}</span></div>}
-                {statusActions(c.status).map((s) => <MI key={s.id} label={s.label} onClick={() => { close(); onPatch("status", { status: s.id }); }} />)}
-                <div className="my-1 border-t border-border" />
-                <div className="px-3 pt-0.5 pb-0.5 text-[11px] font-medium text-text-3 uppercase">Priority</div>
-                {(["urgent", "high", "normal", "low"] as const).map((p) => <MI key={p} label={p[0].toUpperCase() + p.slice(1)} active={c.priority === p} onClick={() => { close(); onPatch("prio", { priority: p }); }} />)}
+                {statusActions(c.status).filter((s) => has(`status:${s.id}`)).map((s) => <MI key={s.id} label={s.label} onClick={() => { close(); onPatch("status", { status: s.id }); }} />)}
+                {has("triage") && <div className="my-1 border-t border-border" />}
+                {has("triage") && <div className="px-3 pt-0.5 pb-0.5 text-[11px] font-medium text-text-3 uppercase">Priority</div>}
+                {has("triage") && (["urgent", "high", "normal", "low"] as const).map((p) => <MI key={p} label={p[0].toUpperCase() + p.slice(1)} active={c.priority === p} onClick={() => { close(); onPatch("prio", { priority: p }); }} />)}
               </>
             )}
             <div className="my-1 border-t border-border" />
@@ -444,6 +452,16 @@ function Thread({ ticketId }: { ticketId: string }) {
     toast("Reply deleted");
     setReload((n) => n + 1);
   };
+  // Delete a customer's comment on the brand's own Facebook / Instagram post (needs "Hide or delete customers' comments").
+  const removeComment = async (m: ThreadMessage) => {
+    if (!(await confirm({ title: `Delete this comment on ${m.place}?`, description: `It is removed from ${m.place} for everyone. It stays in the ticket marked as deleted. This can't be undone.`, confirmLabel: "Delete comment", tone: "danger" }))) return;
+    setDeleting(m.id);
+    const r = await moderateCommentAction(brand, ticketId, m.id, "delete");
+    setDeleting(null);
+    if (!r.ok) return setState((s) => ({ ...s, error: r.error }));
+    toast("Comment deleted");
+    setReload((n) => n + 1);
+  };
   return (
     <div className="space-y-2 border-t border-border bg-surface-2 px-3 py-3 sm:px-5">
       {state.loading && <p className="flex items-center gap-1.5 text-[12.5px] text-text-3"><Loader2 className="h-3.5 w-3.5 animate-spin" />Loading thread…</p>}
@@ -453,10 +471,11 @@ function Thread({ ticketId }: { ticketId: string }) {
           <div className={cn("max-w-[85%] rounded-md border px-2.5 py-1.5", m.direction === "note" ? "border-warning/40 bg-warning-soft" : m.direction === "out" ? "border-border bg-brand-soft" : "border-border bg-surface")}>
             <div className="mb-0.5 flex gap-2 text-[11px] text-text-3"><span className="font-medium text-text-2">{m.author_name || (m.direction === "in" ? "Customer" : "Agent")}</span>{m.direction === "note" && <span>Private note</span>}<time suppressHydrationWarning>{dateTimeLabel(m.created_at)}</time></div>
             <p className={cn("line-clamp-6 text-[13px] break-words whitespace-pre-line text-text", m.deleted && "text-text-3 line-through")}>{m.body || <span className="text-text-3 italic">(attachment)</span>}</p>
-            {(m.deleted || m.deletable) && (
+            {(m.deleted || m.deletable || m.removable) && (
               <div className="mt-1 flex justify-end gap-2 text-[11.5px]">
                 {m.deleted && <span className="rounded bg-critical-soft px-1 text-critical-ink">Deleted</span>}
                 {m.deletable && <button type="button" onClick={() => void remove(m)} disabled={deleting === m.id} className="inline-flex items-center gap-1 text-critical-ink hover:underline disabled:opacity-60" title={`Remove this reply from ${m.place}`}>{deleting === m.id && <Loader2 className="h-3 w-3 animate-spin" />}Delete</button>}
+                {m.removable && <button type="button" onClick={() => void removeComment(m)} disabled={deleting === m.id} className="inline-flex items-center gap-1 text-critical-ink hover:underline disabled:opacity-60" title={`Remove this comment from ${m.place}`}>{deleting === m.id && <Loader2 className="h-3 w-3 animate-spin" />}Delete comment</button>}
               </div>
             )}
           </div>
@@ -471,12 +490,13 @@ function Thread({ ticketId }: { ticketId: string }) {
 
 function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
   const { brand, me, closeOnReply } = useStream();
+  const has = useFeatures();
   const [text, setText] = useState("");
   const [status, setStatus] = useState("");
-  const closes = closeOnReply !== false && c.network !== "livechat";
+  const closes = closeOnReply !== false && c.network !== "livechat" && has("status:closed");
   // "Comment from": public comments on Facebook / Instagram / LinkedIn can go out from other connected profiles too.
   const channelId = c.profileKey.startsWith("ch:") ? c.profileKey.slice(3) : null;
-  const canPickFrom = c.isPublic && !!channelId && ["facebook", "instagram", "linkedin"].includes(c.network);
+  const canPickFrom = c.isPublic && !!channelId && ["facebook", "instagram", "linkedin"].includes(c.network) && has("comment_from");
   const [fromIds, setFromIds] = useState<string[]>(channelId ? [channelId] : []);
   const [busy, setBusy] = useState<"reply" | "note" | "ai" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -524,7 +544,7 @@ function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
   return (
     <div className="mb-3 rounded-md border border-border bg-surface-2 p-2">
       <div className="mb-1.5 flex items-center gap-0.5">
-        <Menu floating trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><Sparkles className="h-3.5 w-3.5" />{busy === "ai" ? "Working…" : "AI"}</span>}>
+        {has("ai_suggest") && <Menu floating trigger={() => <span className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3"><Sparkles className="h-3.5 w-3.5" />{busy === "ai" ? "Working…" : "AI"}</span>}>
           {(close) => (
             <div className="scroll-thin max-h-[60vh] w-72 overflow-y-auto p-1 text-[12.5px]">
               <AskAi hasDraft={!!text.trim()} onAsk={(i) => { close(); void draft(i); }} />
@@ -532,25 +552,25 @@ function QuickReply({ c, onDone }: { c: CardItem; onDone: () => void }) {
               <button type="button" onClick={() => { close(); void draft(); }} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-text hover:bg-surface-3"><Sparkles className="h-3.5 w-3.5" />Suggest a reply</button>
             </div>
           )}
-        </Menu>
-        <button type="button" onClick={dictate} className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] hover:bg-surface-3", listening ? "bg-critical-soft text-critical-ink" : "text-text-2")} title={listening ? "Stop dictation" : "Dictate (speech to text)"}>
+        </Menu>}
+        {has("dictate") && <button type="button" onClick={dictate} className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] hover:bg-surface-3", listening ? "bg-critical-soft text-critical-ink" : "text-text-2")} title={listening ? "Stop dictation" : "Dictate (speech to text)"}>
           {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}{listening ? "Stop" : "Dictate"}
-        </button>
+        </button>}
       </div>
       {canPickFrom && <CommentFrom brand={brand} kind={c.network} defaultId={channelId!} value={fromIds} onChange={setFromIds} preferUrns={(c.tagged ?? []).map((x) => x.urn)} />}
       <Textarea rows={3} autoFocus value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send(false); }}
         placeholder={c.isPublic ? `Public comment to ${c.author} (⌘/Ctrl + Enter to send)` : `Reply to ${c.author} (⌘/Ctrl + Enter to send)`} className="text-[13.5px]" aria-label={c.isPublic ? "Comment" : "Reply"} />
       {error && <p className="mt-1 text-[12px] text-critical-ink" role="alert">{error}</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <TemplatePicker brand={brand} draft={text} className="h-8 border border-border-strong" onPick={({ template, brandName }) => setText((x) => withTemplate(x, fillTemplate(template.body, { name: c.author, ticket: c.number ?? undefined, brand: brandName, agent: me.name })))} />
+        {has("templates") && <TemplatePicker brand={brand} draft={text} className="h-8 border border-border-strong" onPick={({ template, brandName }) => setText((x) => withTemplate(x, fillTemplate(template.body, { name: c.author, ticket: c.number ?? undefined, brand: brandName, agent: me.name })))} />}
         <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-8 rounded-md border border-border-strong bg-surface px-2 text-[12.5px] text-text" aria-label="Status after sending">
           <option value="">{closes ? "Then: Close" : "Keep status"}</option>
-          {statusActions(c.status).filter((s) => !(closes && s.id === "closed")).map((s) => <option key={s.id} value={s.id}>Then: {s.label}</option>)}
+          {statusActions(c.status).filter((s) => !(closes && s.id === "closed") && has(`status:${s.id}`)).map((s) => <option key={s.id} value={s.id}>Then: {s.label}</option>)}
         </select>
         <Link href={ticketHref(brand, c.ticketId!)} className={cn("text-[12px] hover:underline", ACCENT_TEXT)}>Full composer (attachments, canned, private reply) →</Link>
         <span className="ml-auto flex gap-2">
-          <Button size="sm" variant="ghost" disabled={!!busy} loading={busy === "note"} onClick={() => send(true)}>Add note</Button>
-          <Button size="sm" variant="primary" disabled={!!busy} loading={busy === "reply"} onClick={() => send(false)}>{busy !== "reply" && <Send className="h-3.5 w-3.5" />}{c.isPublic ? "Comment" : "Reply"}</Button>
+          {has("reply_private") && <Button size="sm" variant="ghost" disabled={!!busy} loading={busy === "note"} onClick={() => send(true)}>Add note</Button>}
+          {has("reply_public") && <Button size="sm" variant="primary" disabled={!!busy} loading={busy === "reply"} onClick={() => send(false)}>{busy !== "reply" && <Send className="h-3.5 w-3.5" />}{c.isPublic ? "Comment" : "Reply"}</Button>}
         </span>
       </div>
     </div>

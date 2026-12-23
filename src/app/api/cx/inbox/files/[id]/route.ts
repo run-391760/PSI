@@ -12,8 +12,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const user = await requireUser();
     const { id } = await ctx.params;
     const f = await fileForUser(user.id, id);
-    const res = serveBytes(req, await readFileBytes(f), f.mime, f.filename, "private, max-age=3600");
+    // Previews (images, video, audio, PDF, text) stay open to the brand's members; files that can only be saved,
+    // and ?download=1, are the "Download attachments" feature.
     const risky = !/^(image\/(png|jpeg|gif|webp)|video\/|audio\/|application\/pdf|text\/plain)/.test(f.mime);
+    if (risky || new URL(req.url).searchParams.get("download") === "1") await (await import("@/lib/cx/admin/roles")).requireAll(f.project_id, user.id, [{ perm: "download_attachments", what: "download attachments" }]);
+    const res = serveBytes(req, await readFileBytes(f), f.mime, f.filename, "private, max-age=3600");
     if (risky || new URL(req.url).searchParams.get("download") === "1") res.headers.set("Content-Disposition", `attachment; filename="${f.filename.replace(/["\\\r\n]/g, "_")}"`);
     res.headers.set("X-Content-Type-Options", "nosniff");
     return res;

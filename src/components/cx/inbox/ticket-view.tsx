@@ -12,11 +12,12 @@ import { profileBadge } from "@/lib/cx/ops/model";
 import { cn } from "@/lib/utils";
 import { Conversation, type ConversationProps } from "./conversation";
 import { PrefsProvider } from "./prefs";
+import { FeatureProvider } from "./features";
 import { ACCENT_BG, ACCENT_TEXT } from "./stream-ui";
 import { Ago, SlaChip } from "./time";
 import { Avatar, ChannelIcon, PriorityBadge, StatusBadge, statusLabel } from "./ui";
 
-type Props = ConversationProps & { detail: TicketDetail; mediaType: string; backHref: string };
+type Props = ConversationProps & { detail: TicketDetail; mediaType: string; backHref: string; perms?: string[] };
 
 /**
  * One Ticket View (/cx/ticket/[id]?brand=): the full-page ticket. Header bar (ticket id, status, priority, channel-profile
@@ -30,6 +31,7 @@ export function TicketView(props: Props & { prefs: Parameters<typeof PrefsProvid
   // Keep the thread live (the Conversation component polls presence and refreshes on new messages).
   useEffect(() => { document.title = `#${t.number} ${t.subject} · Ticket`; }, [t.number, t.subject]);
   return (
+    <FeatureProvider perms={props.perms}>
     <PrefsProvider brand={brand.id} initial={props.prefs}>
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-border bg-surface px-3 py-2 shadow-card sm:px-4">
         <span className={cn("text-[12.5px] font-semibold tracking-wider uppercase", ACCENT_TEXT)}>Ticket ID: {t.number}</span>
@@ -59,6 +61,7 @@ export function TicketView(props: Props & { prefs: Parameters<typeof PrefsProvid
         <Conversation {...props} fullPage headerTools={<TicketSideTools detail={detail} brand={brand.id} />} />
       </div>
     </PrefsProvider>
+    </FeatureProvider>
   );
 }
 

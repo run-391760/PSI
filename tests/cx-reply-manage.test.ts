@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sentReplyActions } from "../src/lib/cx/inbox/model";
+import { commentActions, metaModerationError, sentReplyActions } from "../src/lib/cx/inbox/model";
 
 const sent = { direction: "out", delivery: "sent", delivery_error: null, external_id: "123_456", moderation: null };
 
@@ -51,9 +51,28 @@ test("sentReplyActions: own replies only, unless the role may change anyone's", 
 
 test("permissions: agents may change their own posted replies; supervisors and admins anyone's; viewers neither", async () => {
   const { effectivePermissions } = await import("../src/lib/cx/admin/pure/permissions");
-  const has = (role: "agent" | "supervisor" | "admin" | "viewer") => { const p = effectivePermissions(role, null); return [p.has("manage_own_replies"), p.has("manage_replies")]; };
-  assert.deepEqual(has("agent"), [true, false]);
-  assert.deepEqual(has("supervisor"), [true, true]);
-  assert.deepEqual(has("admin"), [true, true]);
-  assert.deepEqual(has("viewer"), [false, false]);
+  const has = (role: "agent" | "supervisor" | "admin" | "viewer") => { const p = effectivePermissions(role, null); return [p.has("manage_own_replies"), p.has("manage_replies"), p.has("moderate_comments")]; };
+  assert.deepEqual(has("agent"), [true, false, true]);
+  assert.deepEqual(has("supervisor"), [true, true, true]);
+  assert.deepEqual(has("admin"), [true, true, true]);
+  assert.deepEqual(has("viewer"), [false, false, false]);
+});
+
+test("commentActions: customers' comments on the brand's own Facebook and Instagram posts, with the permission", () => {
+  const c = { direction: "in", external_id: "178_1", moderation: null };
+  assert.deepEqual(commentActions(c, "igc:178"), { hide: true, delete: true });
+  assert.deepEqual(commentActions(c, "fbc:1_2"), { hide: true, delete: true });
+  assert.deepEqual(commentActions({ ...c, moderation: "hidden" }, "igc:178"), { hide: true, delete: true }, "a hidden comment can still be deleted");
+  assert.deepEqual(commentActions(c, "igc:178", false), { hide: false, delete: false }, "without the permission");
+  for (const key of ["igm:5:", "igt:5", "fbp:1", "lic|x"]) assert.deepEqual(commentActions(c, key), { hide: false, delete: false }, key);
+  assert.deepEqual(commentActions({ ...c, moderation: "deleted" }, "igc:178"), { hide: false, delete: false });
+  assert.deepEqual(commentActions({ ...c, direction: "out" }, "igc:178"), { hide: false, delete: false });
+  assert.deepEqual(commentActions({ ...c, external_id: null }, "igc:178"), { hide: false, delete: false });
+});
+
+test("metaModerationError says what to do", () => {
+  assert.match(metaModerationError("(#10) Application does not have permission for this action", "instagram"), /instagram_manage_comments/);
+  assert.match(metaModerationError("(#200) Permissions error", "facebook"), /pages_manage_engagement/);
+  assert.match(metaModerationError("Unsupported delete request. Object with ID '1' does not exist", "instagram"), /couldn't find this comment/);
+  assert.equal(metaModerationError("Something else", "instagram"), "Instagram: Something else");
 });

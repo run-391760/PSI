@@ -43,6 +43,8 @@ export async function runQuickActionAction(brand: string, id: string, ticketIds:
       const [qa] = await query<{ status: string | null }>("SELECT actions->>'status' AS status FROM cx_admin_quick_actions WHERE id=$1 AND project_id=$2", [id, brand]).catch(() => []);
       if (qa?.status === "closed" || qa?.status === "ignored") throw new AppError("Only the Super Admin can close or ignore several tickets at once.", 403);
     }
+    const { requireReopened } = await import("@/lib/cx/inbox/store");
+    await requireReopened(brand, ticketIds, "run a quick action");
     const data = await runQuickAction(brand, id, ticketIds, user);
     revalidatePath("/cx/inbox");
     return { ok: true, data };

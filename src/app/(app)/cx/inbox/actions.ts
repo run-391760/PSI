@@ -9,13 +9,18 @@ import { AppError } from "@/lib/domain";
 import { useCanned } from "@/lib/cx/inbox/automation";
 import { postReply, sendSurveysOnSolve, type Delivery, type ReplyInput } from "@/lib/cx/inbox/dispatch";
 import { brandUser } from "@/lib/cx/inbox/guard";
+import { can, requireAll } from "@/lib/cx/admin/roles";
+import { patchNeeds, replyNeeds, type Need } from "@/lib/cx/inbox/feature-needs";
 import { createHandOffTasks, settleHandOffTasks } from "@/lib/cx/ops/tasks";
 import type { InboxPrefs, InboxSettings } from "@/lib/cx/inbox/model";
 import { saveInboxSettings, savePrefs } from "@/lib/cx/inbox/settings";
-import { createTicket, getTicket, mergeTickets, updateTickets, type Canned, type TicketPatch } from "@/lib/cx/inbox/store";
+import { createTicket, getTicket, mergeTickets, requireReopened, updateTickets, type Canned, type TicketPatch } from "@/lib/cx/inbox/store";
 import {
   aiRewrite, assignWithNote, coachingNote, createChildTicket, deleteReminder, linkParent, saveReminder, saveSignature, sendTicketEmail, summarizeTicket, translateMessage, unlinkParent, type EmailInput,
 } from "@/lib/cx/inbox/workspace";
+
+/** Refuse unless the person has every feature (Settings → Users → Change role & access). */
+const need = (brand: string, u: { id: string }, ...needs: Need[]) => requireAll(brand, u.id, needs);
 
 async function run<T>(brand: string, fn: (u: { id: string; name: string; email: string }, role: string) => Promise<T>, opts: { write?: boolean; revalidate?: boolean } = {}): Promise<ActionResult<T>> {
   try {
@@ -32,6 +37,9 @@ export async function updateTicketsAction(brand: string, ids: string[], patch: T
   return run(brand, async (user, role) => {
     if (new Set(ids).size > 1 && (patch.status === "closed" || patch.status === "ignored") && role !== "owner")
       throw new AppError("Only the Super Admin can close or ignore several tickets at once. Close them one at a time, or ask the Super Admin.", 403);
+    await need(brand, user, ...patchNeeds(patch, new Set(ids).size));
+    // Closed / Ignored tickets: only Reopen until they are reopened.
+    await requireReopened(brand, ids.slice(0, 500), "change it", patch);
     const n = await updateTickets(brand, ids.slice(0, 500), patch, user.name);
     if ("assignee_id" in patch) await createHandOffTasks(brand, ids.slice(0, 500), user, patch.assignee_id ?? null);
     if (patch.status === "solved") await sendSurveysOnSolve(brand, ids.slice(0, 500), user.name);
@@ -41,7 +49,11 @@ export async function updateTicketsAction(brand: string, ids: string[], patch: T
 
 export async function replyAction(brand: string, ticketId: string, input: ReplyInput): Promise<ActionResult<Delivery>> {
   return run(brand, async (user) => {
-    const r = await postReply(brand, ticketId, user, input);
+    await need(brand, user, ...replyNeeds(input));
+    await requireReopened(brand, [ticketId], input.note ? "add a note" : "reply");
+    // Without "Set Closed", a reply that would close the ticket leaves it open.
+    const noAutoClose = !input.note && !input.status && !(await can(brand, user.id, "status:closed"));
+    const r = await postReply(brand, ticketId, user, { ...input, noAutoClose });
     if (!input.note) await settleHandOffTasks(brand, [ticketId]);
     if (input.status === "solved" && !input.note) await sendSurveysOnSolve(brand, [ticketId], user.name);
     return r;
@@ -51,14 +63,16 @@ export async function replyAction(brand: string, ticketId: string, input: ReplyI
 /** Hide, unhide or delete a Facebook / Instagram comment on the brand's own post. */
 export async function moderateCommentAction(brand: string, ticketId: string, messageId: string, action: "hide" | "unhide" | "delete"): Promise<ActionResult<string | null>> {
   return run(brand, async (user) => {
+    await requireReopened(brand, [ticketId], "hide or delete comments");
     const { moderateComment } = await import("@/lib/cx/inbox/social");
-    return moderateComment(brand, ticketId, messageId, action, user.name);
+    return moderateComment(brand, ticketId, messageId, action, { id: user.id, name: user.name });
   });
 }
 
 /** Edit or delete a reply the team already posted, on the platform too (own replies, or anyone's with the permission). */
 export async function manageReplyAction(brand: string, ticketId: string, messageId: string, action: "edit" | "delete", text?: string): Promise<ActionResult<string | null>> {
   return run(brand, async (user) => {
+    await requireReopened(brand, [ticketId], action === "edit" ? "edit replies" : "delete replies");
     const { manageSentReply } = await import("@/lib/cx/inbox/social");
     return manageSentReply(brand, ticketId, messageId, action, text ?? null, { id: user.id, name: user.name });
   });
@@ -102,12 +116,15 @@ export async function mergeAction(brand: string, targetId: string, sourceIds: st
       if (missing.length) throw new AppError(`Ticket ${missing.map((n) => `#${n}`).join(", ")} not found.`);
       ids.push(...rows.map((r) => r.id));
     }
+    await need(brand, user, { perm: "link_merge", what: "merge tickets" });
+    await requireReopened(brand, [targetId, ...ids], "merge it");
     return mergeTickets(brand, targetId, ids, user.name);
   });
 }
 
 export async function suggestReplyAction(brand: string, ticketId: string): Promise<ActionResult<string | null>> {
-  return run(brand, async (_u, _r) => {
+  return run(brand, async (u) => {
+    await need(brand, u, { perm: "ai_suggest", what: "use AI reply suggestions" });
     const { project } = await brandUser(brand);
     const d = await getTicket(brand, ticketId);
     if (!d) throw new AppError("Ticket not found.", 404);
@@ -121,7 +138,7 @@ export async function suggestReplyAction(brand: string, ticketId: string): Promi
 }
 
 export async function cannedUsedAction(brand: string, id: string): Promise<ActionResult<null>> {
-  return run(brand, async () => { await useCanned(brand, id); return null; }, { revalidate: false });
+  return run(brand, async (u) => { await need(brand, u, { perm: "templates", what: "use response templates" }); await useCanned(brand, id); return null; }, { revalidate: false });
 }
 
 /**
@@ -130,8 +147,9 @@ export async function cannedUsedAction(brand: string, id: string): Promise<Actio
  */
 export async function listTemplatesAction(brand: string): Promise<ActionResult<{ templates: Canned[]; canEdit: boolean; brandName: string }>> {
   return run(brand, async (u) => {
-    const [{ listCanned }, { can }, [p]] = await Promise.all([
-      import("@/lib/cx/inbox/store"), import("@/lib/cx/admin/roles"),
+    await need(brand, u, { perm: "templates", what: "use response templates" });
+    const [{ listCanned }, [p]] = await Promise.all([
+      import("@/lib/cx/inbox/store"),
       query<{ name: string }>("SELECT name FROM projects WHERE id=$1", [brand]),
     ]);
     const [templates, canEdit] = await Promise.all([listCanned(brand), can(brand, u.id, "page:settings.automation")]);
@@ -143,6 +161,7 @@ export async function listTemplatesAction(brand: string): Promise<ActionResult<{
 export async function saveTemplateAction(brand: string, t: { title: string; shortcut: string; body: string }): Promise<ActionResult<null>> {
   return run(brand, async (u) => {
     const { requirePermission } = await import("@/lib/cx/admin/roles");
+    await need(brand, u, { perm: "templates", what: "use response templates" });
     await requirePermission(brand, u.id, "page:settings.automation", "add response templates");
     const { saveCanned } = await import("@/lib/cx/inbox/automation");
     await saveCanned(brand, t);
@@ -153,6 +172,7 @@ export async function saveTemplateAction(brand: string, t: { title: string; shor
 
 export async function newTicketAction(brand: string, input: { name: string; email: string; phone: string; subject: string; body: string; channel: string }): Promise<ActionResult<{ id: string; number: number }>> {
   return run(brand, async (user) => {
+    await need(brand, user, { perm: "new_ticket", what: "create tickets" });
     if (!input.subject.trim() || !input.body.trim()) throw new AppError("Subject and description are required.");
     if (!input.name.trim() && !input.email.trim() && !input.phone.trim()) throw new AppError("Add the customer's name, email or phone.");
     if (input.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) throw new AppError("Enter a valid email address.");
@@ -169,16 +189,16 @@ export async function newTicketAction(brand: string, input: { name: string; emai
 // ---------------------------------------------------------------- reminders, parent–child, assignment, email
 
 export const saveReminderAction = async (brand: string, input: { id?: string; ticketId: string; remindAt: string; note: string; userIds: string[] }) =>
-  run(brand, async (u) => { await saveReminder(brand, u, input); return null; });
-export const deleteReminderAction = async (brand: string, id: string) => run(brand, async (u) => { await deleteReminder(brand, u, id); return null; });
+  run(brand, async (u) => { await need(brand, u, { perm: "tasks", what: "add tasks or reminders" }); await requireReopened(brand, [input.ticketId], "set a reminder"); await saveReminder(brand, u, input); return null; });
+export const deleteReminderAction = async (brand: string, id: string) => run(brand, async (u) => { await need(brand, u, { perm: "tasks", what: "add tasks or reminders" }); await deleteReminder(brand, u, id); return null; });
 
 export const createChildAction = async (brand: string, parentId: string, input: { subject: string; body: string; assigneeId?: string | null }) =>
-  run(brand, (u) => createChildTicket(brand, parentId, u, input));
-export const linkParentAction = async (brand: string, childId: string, parentNumber: number) => run(brand, async (u) => { await linkParent(brand, childId, parentNumber, u.name); return null; });
-export const unlinkParentAction = async (brand: string, childId: string) => run(brand, async (u) => { await unlinkParent(brand, childId, u.name); return null; });
+  run(brand, async (u) => { await need(brand, u, { perm: "link_merge", what: "link child and parent tickets" }); await requireReopened(brand, [parentId], "add a child ticket"); return createChildTicket(brand, parentId, u, input); });
+export const linkParentAction = async (brand: string, childId: string, parentNumber: number) => run(brand, async (u) => { await need(brand, u, { perm: "link_merge", what: "link child and parent tickets" }); await requireReopened(brand, [childId], "link it to a parent"); await linkParent(brand, childId, parentNumber, u.name); return null; });
+export const unlinkParentAction = async (brand: string, childId: string) => run(brand, async (u) => { await need(brand, u, { perm: "link_merge", what: "link child and parent tickets" }); await requireReopened(brand, [childId], "unlink it"); await unlinkParent(brand, childId, u.name); return null; });
 
 export const assignAction = async (brand: string, ticketId: string, input: { assigneeId: string | null; note: string; attachmentIds: string[] }) =>
-  run(brand, async (u) => { await assignWithNote(brand, ticketId, u, input); return null; });
+  run(brand, async (u) => { await need(brand, u, { perm: "assign", what: "assign tickets" }, ...(input.attachmentIds?.length ? [{ perm: "attach" as const, what: "attach files" }] : [])); await requireReopened(brand, [ticketId], "assign it"); await assignWithNote(brand, ticketId, u, input); return null; });
 
 /** Admin/supervisor: leave a private coaching note for the agent who handled the ticket. Notifies that
  *  agent (alerts, optionally tasks); does not change ticket status or send anything to the customer. */
@@ -188,7 +208,8 @@ export const coachingNoteAction = async (brand: string, ticketId: string, input:
     return coachingNote(brand, ticketId, u, input);
   });
 
-export const sendEmailAction = async (brand: string, ticketId: string, input: EmailInput) => run(brand, (u) => sendTicketEmail(brand, ticketId, u, input));
+export const sendEmailAction = async (brand: string, ticketId: string, input: EmailInput) =>
+  run(brand, async (u) => { await need(brand, u, { perm: "send_email", what: "email, forward or escalate" }, ...(input.attachmentIds?.length ? [{ perm: "attach" as const, what: "attach files" }] : [])); await requireReopened(brand, [ticketId], "send an email"); return sendTicketEmail(brand, ticketId, u, input); });
 
 export type ClassNode = { id: string; parentId: string | null; label: string; level: number; sentiment: string | null };
 /** The brand's classification tree for the Classify button (hidden ones left out). */
@@ -219,7 +240,7 @@ export async function seedClassificationsAction(brand: string): Promise<ActionRe
 }
 
 export const classifyAction = async (brand: string, ticketId: string, input: { classificationIds?: string[]; values?: Record<string, unknown> }) =>
-  run(brand, async (u) => { await classifyTicket(brand, ticketId, input, u.id); return null; });
+  run(brand, async (u) => { await need(brand, u, { perm: "classify", what: "classify tickets or edit fields" }); await requireReopened(brand, [ticketId], "classify it"); await classifyTicket(brand, ticketId, input, u.id); return null; });
 
 // ---------------------------------------------------------------- personal settings, ticket settings
 
@@ -234,19 +255,25 @@ export const saveSettingsAction = async (brand: string, patch: Partial<InboxSett
 
 // ---------------------------------------------------------------- AI helpers (null when no AI key)
 
-export const aiRewriteAction = async (brand: string, kind: "grammar" | "translate", text: string, lang?: string) => run(brand, () => aiRewrite(kind, text, lang), { revalidate: false });
-export const translateTextAction = async (brand: string, text: string, lang = "English") => run(brand, async () => {
+export const aiRewriteAction = async (brand: string, kind: "grammar" | "translate", text: string, lang?: string) =>
+  run(brand, async (u) => { await need(brand, u, { perm: "ai_rewrite", what: "use AI to fix or translate drafts" }); return aiRewrite(kind, text, lang); }, { revalidate: false });
+const TRANSLATE = { perm: "translate", what: "translate messages" } as const;
+export const translateTextAction = async (brand: string, text: string, lang = "English") => run(brand, async (u) => {
+  await need(brand, u, TRANSLATE);
   const { translateText } = await import("@/lib/cx/inbox/workspace");
   return translateText(String(text ?? ""), lang);
 }, { write: false, revalidate: false });
-export const translateMessageAction = async (brand: string, messageId: string, lang: string) => run(brand, () => translateMessage(brand, messageId, lang), { write: false, revalidate: false });
-export const summarizeAction = async (brand: string, ticketId: string) => run(brand, () => summarizeTicket(brand, ticketId), { write: false, revalidate: false });
+export const translateMessageAction = async (brand: string, messageId: string, lang: string) =>
+  run(brand, async (u) => { await need(brand, u, TRANSLATE); return translateMessage(brand, messageId, lang); }, { write: false, revalidate: false });
+export const summarizeAction = async (brand: string, ticketId: string) =>
+  run(brand, async (u) => { await need(brand, u, { perm: "ai_summary", what: "summarise tickets with AI" }); return summarizeTicket(brand, ticketId); }, { write: false, revalidate: false });
 
 // ---------------------------------------------------------------- LinkedIn people (tagging in replies)
 
 /** People to tag in a LinkedIn reply, by name, notes or tags. */
 export async function searchLinkedInPeopleAction(brand: string, q: string): Promise<ActionResult<import("@/lib/cx/inbox/linkedin-people").TagPerson[]>> {
-  return run(brand, async () => {
+  return run(brand, async (u) => {
+    await need(brand, u, { perm: "linkedin_tag", what: "tag people in LinkedIn replies" });
     const { tagPeople } = await import("@/lib/cx/inbox/linkedin-people");
     return tagPeople(brand, q.slice(0, 60), 8);
   }, { write: false, revalidate: false });
@@ -254,7 +281,8 @@ export async function searchLinkedInPeopleAction(brand: string, q: string): Prom
 
 /** AI: a warm comment for a LinkedIn post that tags relevant PU people from the directory. */
 export async function suggestLinkedInTagsAction(brand: string, ticketId: string, opts: { allowNoCandidates?: boolean } = {}): Promise<ActionResult<{ comment: string; mentions: import("@/lib/cx/inbox/linkedin-people").TagPerson[]; reasons: { urn: string; why: string }[] }>> {
-  return run(brand, async () => {
+  return run(brand, async (u) => {
+    await need(brand, u, { perm: "linkedin_tag", what: "tag people in LinkedIn replies" }, { perm: "ai_suggest", what: "use AI reply suggestions" });
     if (!aiConfigured()) throw new AppError("Connect an AI key (Gemini or Sarvam) to suggest people to tag.");
     const { suggestLinkedInTags } = await import("@/lib/cx/inbox/linkedin-suggest");
     return suggestLinkedInTags(brand, ticketId, opts);

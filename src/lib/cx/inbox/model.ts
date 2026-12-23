@@ -32,6 +32,26 @@ export const crmLabel = (s: string | null | undefined) => CRM_STATUSES.find((x) 
 export const DONE_STATUSES = new Set(["solved", "closed", "ignored"]);
 
 /**
+ * Closed and Ignored tickets are a closed case: nobody replies, adds notes, assigns, tags, classifies or moderates
+ * on them until someone reopens them (logged with who did it). A customer's new message starts a new ticket.
+ * Resolved is not a closed case: it reopens by itself when the customer writes again.
+ */
+export const CLOSED_CASE = new Set(["closed", "ignored"]);
+
+/** Whether a change may be made on a closed case without reopening it first: only Reopen (or keeping its status). */
+export function closedPatchAllowed(patch: Record<string, unknown>, current: string): boolean {
+  const keys = Object.keys(patch).filter((k) => patch[k] !== undefined);
+  return keys.length === 1 && keys[0] === "status" && (patch.status === "reopened" || patch.status === current);
+}
+
+/** "#12 is closed. Reopen it first to reply." / "#12, #14 are closed. Reopen them first to …" */
+export function closedCaseMessage(numbers: number[], what: string): string {
+  const many = numbers.length > 1;
+  const list = numbers.slice(0, 10).map((n) => `#${n}`).join(", ") + (numbers.length > 10 ? ` and ${numbers.length - 10} more` : "");
+  return `${list} ${many ? "are" : "is"} closed. Reopen ${many ? "them" : "it"} first to ${what}.`;
+}
+
+/**
  * Status names describe what a ticket IS (Reopened, Resolved); actions that change it use verbs, the same way
  * everywhere (Reopen, Resolve, Close, like Bookmark or Assign).
  */
@@ -75,6 +95,8 @@ export function describeChange(
  * "Open"), "Open" otherwise; never the status it already has. Without a current status (bulk), every action.
  */
 export function statusActions(current?: string | null): { id: CrmStatus; label: string }[] {
+  // A closed case (Closed, Ignored) only offers Reopen: nothing else is done on it until someone reopens it.
+  if (current && CLOSED_CASE.has(current)) return [{ id: "reopened", label: statusAction("reopened") }];
   const known = current != null && current !== "";
   const done = known && DONE_STATUSES.has(current!);
   return SETTABLE_STATUSES
@@ -306,7 +328,29 @@ export function toPlainText(text: string, signature?: string | null): string {
   return signature?.trim() ? `${body}\n\n-- \n${toPlainText(signature)}` : body;
 }
 /** Who may change posted replies: their own (manage_own_replies) and anyone's (manage_replies). */
-export type ReplyRights = { own: boolean; any: boolean };
+/** Who may change what was posted: own replies, anyone's replies, customers' comments on the brand's own posts. */
+export type ReplyRights = { own: boolean; any: boolean; comments: boolean };
+export const NO_REPLY_RIGHTS: ReplyRights = { own: false, any: false, comments: false };
+
+/**
+ * What staff can do with a customer's comment (pure; the server checks the same rule): hide or delete it, only on
+ * the brand's own Facebook Page posts (fbc) and Instagram posts (igc) — Meta allows nothing on other people's posts.
+ */
+export function commentActions(m: { direction: string; external_id?: string | null; moderation?: string | null }, threadKey: string, allowed = true): { hide: boolean; delete: boolean } {
+  const ok = allowed && m.direction === "in" && !!m.external_id && m.moderation !== "deleted" && /^(fbc|igc):/.test(threadKey);
+  return { hide: ok, delete: ok };
+}
+
+/** Meta's refusal to hide or delete a comment, in words staff can act on. */
+export function metaModerationError(message: string, kind: string): string {
+  const net = kind === "instagram" ? "Instagram" : "Facebook";
+  const scope = kind === "instagram" ? "instagram_manage_comments" : "pages_manage_engagement";
+  if (/\(#(10|200|190)\)|permission|access token/i.test(message))
+    return `${net} refused: the connected Page token can't manage comments (it needs ${scope}). Reconnect the account in Settings → Channels with that permission.`;
+  if (/does not exist|cannot be loaded|unsupported (delete|post) request/i.test(message))
+    return `${net} couldn't find this comment or doesn't let this Page change it. It may already be removed on ${net}, or it is on a post that isn't yours.`;
+  return `${net}: ${message}`;
+}
 
 /**
  * What staff can do with a reply the team already posted (pure; the server checks the same rule):
@@ -319,7 +363,7 @@ export type ReplyRights = { own: boolean; any: boolean };
 export function sentReplyActions(
   m: { direction: string; delivery: string; delivery_error?: string | null; external_id?: string | null; moderation?: string | null; author_user_id?: string | null },
   channelKind: string, threadKey: string,
-  opts: { rights?: ReplyRights; me?: string; latest?: boolean } = {},
+  opts: { rights?: Pick<ReplyRights, "own" | "any">; me?: string; latest?: boolean } = {},
 ): { edit: boolean; delete: boolean } {
   const none = { edit: false, delete: false };
   if (m.direction !== "out" || m.delivery !== "sent" || m.moderation === "deleted") return none;

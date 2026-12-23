@@ -26,12 +26,21 @@ export async function baseRole(projectId: string, userId: string): Promise<BaseR
 
 export async function permissionsFor(projectId: string, userId: string) {
   const base = await baseRole(projectId, userId);
-  const [role] = await query<RoleDef>(
-    "SELECT r.id,r.name,r.pages,r.actions FROM cx_admin_member_roles mr JOIN cx_admin_roles r ON r.id=mr.role_id WHERE mr.project_id=$1 AND mr.user_id=$2",
-    [projectId, userId],
-  );
-  const perms = effectivePermissions(base, role ?? null);
-  return { base, role: role ?? null, perms: [...perms] };
+  const [[role], [own]] = await Promise.all([
+    query<RoleDef>("SELECT r.id,r.name,r.pages,r.actions FROM cx_admin_member_roles mr JOIN cx_admin_roles r ON r.id=mr.role_id WHERE mr.project_id=$1 AND mr.user_id=$2", [projectId, userId]),
+    // The person's own features (Settings → Users), null = the role's.
+    query<{ actions: string[] | null }>("SELECT actions FROM cx_members WHERE project_id=$1 AND user_id=$2", [projectId, userId]),
+  ]);
+  const perms = effectivePermissions(base, role ?? null, own?.actions ?? null);
+  return { base, role: role ?? null, perms: [...perms], custom: Array.isArray(own?.actions) };
+}
+
+/** Throw 403 unless the user holds every one of the permissions (one lookup). */
+export async function requireAll(projectId: string, userId: string, needs: { perm: Permission | `status:${string}`; what: string }[]) {
+  if (!needs.length) return;
+  const { perms } = await permissionsFor(projectId, userId);
+  const miss = needs.find((n) => !perms.includes(n.perm));
+  if (miss) throw new AppError(`You can't ${miss.what}: it isn't turned on for you. An admin can turn it on in Settings → Users.`, 403);
 }
 
 export async function can(projectId: string, userId: string, perm: Permission | `status:${string}`) {
@@ -39,10 +48,10 @@ export async function can(projectId: string, userId: string, perm: Permission | 
   return perms.includes(perm);
 }
 
-/** Whether the user may edit or delete posted replies: anyone's, or only their own. */
+/** Whether the user may edit or delete posted replies (anyone's, or only their own) and customers' comments. */
 export async function replyRightsFor(projectId: string, userId: string) {
   const { perms } = await permissionsFor(projectId, userId);
-  return { own: perms.includes("manage_own_replies"), any: perms.includes("manage_replies") };
+  return { own: perms.includes("manage_own_replies"), any: perms.includes("manage_replies"), comments: perms.includes("moderate_comments") };
 }
 
 /** Throw 403 unless the user holds the permission. */

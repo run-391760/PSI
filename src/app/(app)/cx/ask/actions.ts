@@ -84,10 +84,13 @@ export async function aiSignalAction(projectId: string, ticketId: string): Promi
 }
 
 /** For the inbox (WP1): KB-grounded reply suggestion with sources. `text` is null when AI is off. */
-export async function groundedReplyAction(projectId: string, ticketId: string, opts: { instruction?: string; draft?: string } = {}): Promise<ActionResult<{ text: string | null; sources: KbHit[]; ai: boolean }>> {
+export async function groundedReplyAction(projectId: string, ticketId: string, opts: { instruction?: string; draft?: string; sourcesOnly?: boolean } = {}): Promise<ActionResult<{ text: string | null; sources: KbHit[]; ai: boolean }>> {
   try {
-    await brand(projectId, false);
-    return { ok: true, data: await groundedReply(projectId, ticketId, { instruction: String(opts.instruction ?? "").slice(0, 500), draft: String(opts.draft ?? "").slice(0, 4000) }) };
+    const user = await brand(projectId, false);
+    // Knowledge base articles only (the KB button), or an AI draft (Suggest a reply, Ask AI).
+    const { requireAll } = await import("@/lib/cx/admin/roles");
+    await requireAll(projectId, user.id, [opts.sourcesOnly ? { perm: "kb_insert", what: "look up knowledge base articles" } : { perm: "ai_suggest", what: "use AI reply suggestions" }]);
+    return { ok: true, data: await groundedReply(projectId, ticketId, { instruction: String(opts.instruction ?? "").slice(0, 500), draft: String(opts.draft ?? "").slice(0, 4000), sourcesOnly: !!opts.sourcesOnly }) };
   } catch (e) {
     return actionError(e);
   }

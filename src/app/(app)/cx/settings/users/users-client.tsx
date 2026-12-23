@@ -18,7 +18,49 @@ import { addExistingUsersAction, changeUserRoleAction, deleteUserGroupAction, in
 type Role = "admin" | "supervisor" | "agent" | "viewer";
 type Opt = { id: string; name: string };
 type Candidate = { id: string; name: string; email: string; brands: string };
-type Props = { brand: string; me: string; users: UserRow[]; groups: UserGroup[]; roles: Opt[]; teams: Opt[]; candidates: Candidate[]; canEdit: boolean; canGrantSeo?: boolean; tabPages: TabPages };
+type Props = { brand: string; me: string; users: UserRow[]; groups: UserGroup[]; roles: Opt[]; teams: Opt[]; candidates: Candidate[]; canEdit: boolean; canGrantSeo?: boolean; tabPages: TabPages; features: Features };
+/** The feature catalogue by tab, and each role's default features (built-in roles by name, custom roles by id). */
+type Features = { groups: Record<string, { group: string; items: { key: string; label: string }[] }[]>; base: Record<string, readonly string[]>; custom: Record<string, string[]> };
+const roleFeatures = (f: Features, role: Role, custom: string) => [...((custom && f.custom[custom]) || f.base[role] || [])];
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/**
+ * The features a person may use, ticked per tab (pre-ticked from their role). Features they don't have disappear from
+ * their screens and the server refuses them.
+ */
+function FeatureList({ groups, actions, setActions, defaults }: { groups: Features["groups"][string]; actions: string[]; setActions: (a: string[]) => void; defaults: string[] }) {
+  const all = groups.flatMap((g) => g.items.map((i) => i.key));
+  const setMany = (keys: string[], on: boolean) => setActions(on ? [...new Set([...actions, ...keys])] : actions.filter((a) => !keys.includes(a)));
+  const own = !sameSet(actions.filter((a) => all.includes(a)), defaults.filter((a) => all.includes(a)));
+  return (
+    <div className="mt-1.5">
+      <div className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+        <span className="text-text-3">{own ? "Changed from the role's defaults." : "The role's defaults."} Unticked features disappear from their screens.</span>
+        <button type="button" className="text-link hover:underline" onClick={() => setMany(all, true)}>Tick all</button>
+        <button type="button" className="text-link hover:underline" onClick={() => setMany(all, false)}>Untick all</button>
+        {own && <button type="button" className="text-link hover:underline" onClick={() => setActions([...actions.filter((a) => !all.includes(a)), ...defaults.filter((a) => all.includes(a))])}>Reset to role defaults</button>}
+      </div>
+      <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-3">
+        {groups.map((g) => {
+          const keys = g.items.map((i) => i.key);
+          const on = keys.filter((k) => actions.includes(k)).length;
+          return (
+            <div key={g.group} className="mb-2">
+              <label className="mb-0.5 flex cursor-pointer items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.1em] text-text-3 uppercase">
+                <input type="checkbox" checked={on === keys.length} ref={(el) => { if (el) el.indeterminate = on > 0 && on < keys.length; }} onChange={(e) => setMany(keys, e.target.checked)} />{g.group}
+              </label>
+              {g.items.map((i) => (
+                <label key={i.key} className="flex cursor-pointer items-start gap-1.5 py-0.5 text-[12.5px] text-text-2">
+                  <input type="checkbox" className="mt-0.5" checked={actions.includes(i.key)} onChange={(e) => setMany([i.key], e.target.checked)} />{i.label}
+                </label>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 /** Which tabs the user may open (all ticked = every tab, as before); SEO workspace only for SEO managers to grant. */
 type TabPages = Record<string, { href: string; label: string; group: string }[]>;
@@ -26,23 +68,25 @@ type TabPages = Record<string, { href: string; label: string; group: string }[]>
  * Which tabs (top bar) and pages (left menu) the user may open. Every page of a ticked tab is allowed until you
  * untick some; SEO workspace only for SEO managers to grant.
  */
-function TabAccessFields({ tabs, setTabs, items, setItems, pages, seo, setSeo, canGrantSeo, adminRole }: {
+function TabAccessFields({ tabs, setTabs, items, setItems, pages, seo, setSeo, canGrantSeo, adminRole, features }: {
   tabs: string[]; setTabs: (t: string[]) => void; items: string[]; setItems: (i: string[]) => void; pages: TabPages; seo: boolean; setSeo: (v: boolean) => void; canGrantSeo?: boolean; adminRole: boolean;
+  features?: { groups: Features["groups"]; actions: string[]; setActions: (a: string[]) => void; defaults: string[] };
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [openF, setOpenF] = useState<string | null>(null);
   const toggle = (id: string) => setTabs(tabs.includes(id) ? tabs.filter((t) => t !== id) : [...tabs, id]);
   const togglePage = (href: string) => setItems(items.includes(href) ? items.filter((h) => h !== href) : [...items, href]);
   return (
     <fieldset className="space-y-1.5">
-      <legend className="mb-1 text-[12.5px] font-medium text-text">Tab and page access</legend>
-      {adminRole ? <p className="text-[12px] text-text-3">Admins open every tab and page.</p> : (
+      <legend className="mb-1 text-[12.5px] font-medium text-text">Tab, page and feature access</legend>
+      {adminRole ? <p className="text-[12px] text-text-3">Admins open every tab and page and use every feature.</p> : (
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           {CX_TAB_OPTIONS.map((t) => {
             const list = pages[t.id] ?? [];
             const on = list.filter((p) => items.includes(p.href)).length;
             const groups = [...new Set(list.map((p) => p.group))];
             return (
-              <div key={t.id} className={cn("rounded-md border border-border", open === t.id && "sm:col-span-2")}>
+              <div key={t.id} className={cn("rounded-md border border-border", (open === t.id || openF === t.id) && "sm:col-span-2")}>
                 <label className="flex cursor-pointer items-start gap-2 p-2 hover:bg-surface-2">
                   <input type="checkbox" className="mt-0.5" checked={tabs.includes(t.id)} onChange={() => toggle(t.id)} />
                   <span className="min-w-0 flex-1"><span className="block text-[13px] font-medium text-text">{t.label}</span><span className="block text-[11.5px] text-text-3">{t.hint}</span></span>
@@ -52,6 +96,16 @@ function TabAccessFields({ tabs, setTabs, items, setItems, pages, seo, setSeo, c
                     <button type="button" onClick={() => setOpen(open === t.id ? null : t.id)} className="text-[12px] text-link hover:underline">
                       {open === t.id ? "Hide pages" : `Left-menu pages: ${on === list.length ? "all" : `${on} of ${list.length}`}`}
                     </button>
+                    {features && (features.groups[t.id] ?? []).length > 0 && (() => {
+                      const keys = features.groups[t.id].flatMap((g) => g.items.map((i) => i.key));
+                      const n = keys.filter((k) => features.actions.includes(k)).length;
+                      return (
+                        <button type="button" onClick={() => setOpenF(openF === t.id ? null : t.id)} className="ml-3 text-[12px] text-link hover:underline">
+                          {openF === t.id ? "Hide features" : `Features: ${n === keys.length ? "all" : `${n} of ${keys.length}`}`}
+                        </button>
+                      );
+                    })()}
+                    {features && openF === t.id && <FeatureList groups={features.groups[t.id]} actions={features.actions} setActions={features.setActions} defaults={features.defaults} />}
                     {open === t.id && (
                       <div className="mt-1.5 grid grid-cols-1 gap-x-4 sm:grid-cols-3">
                         {groups.map((g) => (
@@ -114,7 +168,7 @@ function RoleFields({ role, setRole, custom, setCustom, roles }: { role: Role; s
   );
 }
 
-export function UsersClient({ brand, me, users, groups, roles, teams, candidates, canEdit, canGrantSeo, tabPages }: Props) {
+export function UsersClient({ brand, me, users, groups, roles, teams, candidates, canEdit, canGrantSeo, tabPages, features }: Props) {
   const { run, busy, error, setError, messages } = useRun();
   const [dlg, setDlg] = useState<null | "new" | "existing" | "upload" | { t: "role"; u: UserRow } | { t: "remove"; u: UserRow } | { t: "group"; g: UserGroup | null } | { t: "delgroup"; g: UserGroup }>(null);
   const members = users.filter((u) => u.userId);
@@ -143,7 +197,7 @@ export function UsersClient({ brand, me, users, groups, roles, teams, candidates
             {users.map((u) => (
               <tr key={u.id} className="border-b border-border last:border-0">
                 <td className="py-2.5 pr-3"><div className="flex min-w-0 items-center gap-2.5"><KAvatar name={u.name} className="h-8 w-8" /><span className="truncate font-semibold text-text" title={u.name}>{u.name}{u.userId === me && <span className="ml-1 font-normal text-text-3">(you)</span>}</span></div></td>
-                <td className="py-2.5 pr-3 text-text-2"><div>{roleLabel(u.role)}</div>{u.customRole && <div className="text-[11.5px] text-text-3">{u.customRole}</div>}</td>
+                <td className="py-2.5 pr-3 text-text-2"><div>{roleLabel(u.role)}</div>{u.customRole && <div className="text-[11.5px] text-text-3">{u.customRole}</div>}{u.actions && <div className="text-[11.5px] text-text-3">Own feature access</div>}</td>
                 <td className="py-2.5 pr-3"><span className="inline-flex max-w-full items-center gap-1.5 text-text-2"><span className="truncate" title={u.email}>{u.email}</span>{u.verified ? <CheckCircle2 className="h-4 w-4 shrink-0 text-good-ink" aria-label="Account verified" /> : <Badge tone="warning"><Clock className="h-3 w-3" />Invite pending</Badge>}</span></td>
                 <td className="py-2.5 pr-3 text-text-2"><div className="truncate">{u.createdBy ?? (u.owner ? "Brand owner" : "n/a")}</div><KDate iso={u.createdAt} /></td>
                 <td className="py-2.5 text-right">{canEdit && !u.owner && <UserMenu u={u} me={me} onRole={() => setDlg({ t: "role", u })} onRemove={() => { setError(null); setDlg({ t: "remove", u }); }} onRevoke={() => run(`rv-${u.id}`, revokeInviteAction(brand, u.inviteId!), () => `Invite for ${u.email} revoked.`)} onResend={() => run(`rs-${u.id}`, inviteUserAction(brand, { email: u.email, role: u.role as Role, customRoleId: u.customRoleId }), (r) => (r.added ? `${u.email} added.` : r.emailed ? `New invite emailed to ${u.email}.` : `New invite link: ${r.link}`))} />}</td>
@@ -195,10 +249,10 @@ export function UsersClient({ brand, me, users, groups, roles, teams, candidates
         )}
       </KSection>
 
-      {dlg === "new" && <NewUserDialog brand={brand} roles={roles} teams={teams} canGrantSeo={canGrantSeo} tabPages={tabPages} onClose={() => setDlg(null)} />}
+      {dlg === "new" && <NewUserDialog brand={brand} roles={roles} teams={teams} canGrantSeo={canGrantSeo} tabPages={tabPages} features={features} onClose={() => setDlg(null)} />}
       {dlg === "existing" && <ExistingDialog brand={brand} roles={roles} candidates={candidates} onClose={() => setDlg(null)} />}
       {dlg === "upload" && <UploadDialog brand={brand} onClose={() => setDlg(null)} />}
-      {dlg && typeof dlg === "object" && dlg.t === "role" && <RoleDialog brand={brand} u={dlg.u} roles={roles} tabPages={tabPages} onClose={() => setDlg(null)} />}
+      {dlg && typeof dlg === "object" && dlg.t === "role" && <RoleDialog brand={brand} u={dlg.u} roles={roles} tabPages={tabPages} features={features} onClose={() => setDlg(null)} />}
       {dlg && typeof dlg === "object" && dlg.t === "remove" && (
         <ConfirmDialog open onCancel={() => setDlg(null)} title={`Remove ${dlg.u.name}?`} confirmLabel="Remove" busy={busy === "rm"} error={error}
           description={<>{dlg.u.email} loses access to this brand. Their past replies and notes stay.</>}
@@ -225,7 +279,7 @@ function UserMenu({ u, me, onRole, onRemove, onRevoke, onResend }: { u: UserRow;
           </>
         ) : (
           <>
-            <MenuItem icon={<ShieldCheck className="h-3.5 w-3.5" />} onClick={() => { close(); onRole(); }}>Change role</MenuItem>
+            <MenuItem icon={<ShieldCheck className="h-3.5 w-3.5" />} onClick={() => { close(); onRole(); }}>Change role &amp; access</MenuItem>
             {u.userId !== me && <MenuItem danger icon={<UserMinus className="h-3.5 w-3.5" />} onClick={() => { close(); onRemove(); }}>Remove</MenuItem>}
           </>
         )
@@ -234,14 +288,19 @@ function UserMenu({ u, me, onRole, onRemove, onRevoke, onResend }: { u: UserRow;
   );
 }
 
-function NewUserDialog({ brand, roles, teams, canGrantSeo, tabPages, onClose }: { brand: string; roles: Opt[]; teams: Opt[]; canGrantSeo?: boolean; tabPages: TabPages; onClose: () => void }) {
+function NewUserDialog({ brand, roles, teams, canGrantSeo, tabPages, features, onClose }: { brand: string; roles: Opt[]; teams: Opt[]; canGrantSeo?: boolean; tabPages: TabPages; features: Features; onClose: () => void }) {
   const [tabs, setTabs] = useState<string[]>(ALL_TABS);
   const [items, setItems] = useState<string[]>(allPages(tabPages));
   const [seo, setSeo] = useState(false);
   const { run, busy, error } = useRun();
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Role>("agent");
-  const [custom, setCustom] = useState("");
+  const [role, setRoleRaw] = useState<Role>("agent");
+  const [custom, setCustomRaw] = useState("");
+  const [actions, setActions] = useState<string[]>(() => roleFeatures(features, "agent", ""));
+  // A new role (or custom role) brings its default features.
+  const setRole = (r: Role) => { setRoleRaw(r); setActions(roleFeatures(features, r, custom)); };
+  const setCustom = (c: string) => { setCustomRaw(c); setActions(roleFeatures(features, role, c)); };
+  const own = role === "admin" || sameSet(actions, roleFeatures(features, role, custom)) ? null : actions;
   const [team, setTeam] = useState("");
   const [link, setLink] = useState<{ url: string; emailed: boolean; err: string | null } | null>(null);
   const [mode, setMode] = useState<"password" | "invite">("password");
@@ -251,11 +310,11 @@ function NewUserDialog({ brand, roles, teams, canGrantSeo, tabPages, onClose }: 
   const invite = async () => {
     if (busy === "inv") return;
     if (mode === "password") {
-      const r = await run("inv", createUserAction(brand, { email, name, password, role, customRoleId: custom || null, teamId: team || null, tabs, items, seo }));
+      const r = await run("inv", createUserAction(brand, { email, name, password, role, customRoleId: custom || null, teamId: team || null, tabs, items, seo, actions: own }));
       if (r) setCreated({ emailed: r.emailed, err: r.emailError });
       return;
     }
-    const r = await run("inv", inviteUserAction(brand, { email, role, customRoleId: custom || null, teamId: team || null, tabs, items, seo }), (d) => (d.added ? `${email} added to the brand.` : undefined));
+    const r = await run("inv", inviteUserAction(brand, { email, role, customRoleId: custom || null, teamId: team || null, tabs, items, seo, actions: own }), (d) => (d.added ? `${email} added to the brand.` : undefined));
     if (r?.added) onClose();
     else if (r?.link) setLink({ url: r.link, emailed: r.emailed, err: r.emailError });
   };
@@ -286,7 +345,7 @@ function NewUserDialog({ brand, roles, teams, canGrantSeo, tabPages, onClose }: 
             {mode === "password" && <Field label="Password" hint="At least 10 characters. Share it with them privately."><Input type="text" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={10} maxLength={128} /></Field>}
             <RoleFields role={role} setRole={setRole} custom={custom} setCustom={setCustom} roles={roles} />
             <Field label="Team (optional)"><Select value={team} onChange={(e) => setTeam(e.target.value)}><option value="">No team</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
-            <TabAccessFields tabs={tabs} setTabs={setTabs} items={items} setItems={setItems} pages={tabPages} seo={seo} setSeo={setSeo} canGrantSeo={canGrantSeo} adminRole={role === "admin"} />
+            <TabAccessFields tabs={tabs} setTabs={setTabs} items={items} setItems={setItems} pages={tabPages} seo={seo} setSeo={setSeo} canGrantSeo={canGrantSeo} adminRole={role === "admin"} features={{ groups: features.groups, actions, setActions, defaults: roleFeatures(features, role, custom) }} />
           </>
         )}
       </div>
@@ -364,19 +423,24 @@ function UploadDialog({ brand, onClose }: { brand: string; onClose: () => void }
   );
 }
 
-function RoleDialog({ brand, u, roles, tabPages, onClose }: { brand: string; u: UserRow; roles: Opt[]; tabPages: TabPages; onClose: () => void }) {
+function RoleDialog({ brand, u, roles, tabPages, features, onClose }: { brand: string; u: UserRow; roles: Opt[]; tabPages: TabPages; features: Features; onClose: () => void }) {
   const { run, busy, error } = useRun();
-  const [role, setRole] = useState<Role>((u.role === "owner" ? "admin" : u.role) as Role);
-  const [custom, setCustom] = useState(u.customRoleId ?? "");
+  const [role, setRoleRaw] = useState<Role>((u.role === "owner" ? "admin" : u.role) as Role);
+  const [custom, setCustomRaw] = useState(u.customRoleId ?? "");
+  const [actions, setActions] = useState<string[]>(() => u.actions ?? roleFeatures(features, (u.role === "owner" ? "admin" : u.role) as Role, u.customRoleId ?? ""));
+  // A different role (or custom role) brings its default features.
+  const setRole = (r: Role) => { setRoleRaw(r); setActions(roleFeatures(features, r, custom)); };
+  const setCustom = (c: string) => { setCustomRaw(c); setActions(roleFeatures(features, role, c)); };
+  const own = role === "admin" || sameSet(actions, roleFeatures(features, role, custom)) ? null : actions;
   const [tabs, setTabs] = useState<string[]>(u.tabs ?? ALL_TABS);
   const [items, setItems] = useState<string[]>(u.items ?? allPages(tabPages));
   return (
-    <Dialog open onClose={onClose} title={`Change role: ${u.name}`} error={error}
-      onSubmit={async () => { if (busy !== "role" && (await runOk(run, "role", changeUserRoleAction(brand, u.userId!, role, custom || null, { tabs: role === "admin" ? null : tabs, items: role === "admin" ? null : items }), () => "Role and tab access updated."))) onClose(); }}
+    <Dialog open onClose={onClose} size="lg" title={`Role & access: ${u.name}`} error={error}
+      onSubmit={async () => { if (busy !== "role" && (await runOk(run, "role", changeUserRoleAction(brand, u.userId!, role, custom || null, { tabs: role === "admin" ? null : tabs, items: role === "admin" ? null : items, actions: own }), () => "Role and access updated. They see the change on their next click."))) onClose(); }}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" loading={busy === "role"} disabled={role !== "admin" && !tabs.length}>Save</Button></>}>
       <div className="space-y-3">
         <RoleFields role={role} setRole={setRole} custom={custom} setCustom={setCustom} roles={roles} />
-        <TabAccessFields tabs={tabs} setTabs={setTabs} items={items} setItems={setItems} pages={tabPages} seo={false} setSeo={() => {}} adminRole={role === "admin"} />
+        <TabAccessFields tabs={tabs} setTabs={setTabs} items={items} setItems={setItems} pages={tabPages} seo={false} setSeo={() => {}} adminRole={role === "admin"} features={{ groups: features.groups, actions, setActions, defaults: roleFeatures(features, role, custom) }} />
       </div>
     </Dialog>
   );

@@ -17,6 +17,7 @@ import { PrefsProvider, usePrefs } from "./prefs";
 import { QueueControls } from "./queue-controls";
 import { StreamCard, type CardVariant } from "./stream-card";
 import { StreamProvider, useStreamHref, type StreamCtx } from "./stream-ui";
+import { useFeatures } from "./features";
 
 export type QueueUsers = { unassigned: number; agents: { id: string; name: string; status: string; statusName: string; paused: boolean; n: number }[] };
 
@@ -40,6 +41,8 @@ function CardStreamInner({ cards, facets, variant, scopeOptions, more, total, pa
   const { prefs, setPrefs } = usePrefs();
   const { href, search } = useStreamHref();
   const [drawer, setDrawer] = useState(false);
+  // Without the filters feature: no search box or filter panel.
+  const canFilter = useFeatures()("filters");
   const view: ViewKind = prefs.mode === "split" ? prefs.align : "cards";
   const setView = (v: ViewKind) => setPrefs(v === "cards" ? { mode: "cards" } : { mode: "split", align: v });
   useEffect(() => {
@@ -78,9 +81,9 @@ function CardStreamInner({ cards, facets, variant, scopeOptions, more, total, pa
     <div className="flex items-start gap-5">
       <div className="min-w-0 flex-1">
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <SearchBox placeholder={searchPlaceholder} />
+          {canFilter && <SearchBox placeholder={searchPlaceholder} />}
           {queue && <QueueControls {...queue} />}
-          <button type="button" onClick={() => setDrawer(true)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 text-[13px] text-text-2 hover:bg-surface-3 lg:hidden"><Filter className="h-4 w-4" />Filter</button>
+          {canFilter && <button type="button" onClick={() => setDrawer(true)} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 text-[13px] text-text-2 hover:bg-surface-3 lg:hidden"><Filter className="h-4 w-4" />Filter</button>}
         </div>
         {active.length > 0 && (
           <div className="mb-3 flex flex-wrap items-center gap-1.5 text-[12px]">
@@ -105,8 +108,8 @@ function CardStreamInner({ cards, facets, variant, scopeOptions, more, total, pa
           </nav>
         )}
       </div>
-      <div className="sticky top-12 hidden h-[calc(100dvh-4rem)] w-[300px] self-start shrink-0 lg:flex xl:w-[330px]" data-focus-hide>{panel()}</div>
-      {drawer && (
+      {canFilter && <div className="sticky top-12 hidden h-[calc(100dvh-4rem)] w-[300px] self-start shrink-0 lg:flex xl:w-[330px]" data-focus-hide>{panel()}</div>}
+      {drawer && canFilter && (
         <div className="fixed inset-0 z-40 flex justify-end bg-black/30 lg:hidden" onClick={(e) => e.target === e.currentTarget && setDrawer(false)} role="dialog" aria-label="Filter">
           <div className="h-full w-[340px] max-w-[92vw] overflow-hidden border-l border-border bg-bg p-3 shadow-pop">{panel(() => setDrawer(false))}</div>
         </div>

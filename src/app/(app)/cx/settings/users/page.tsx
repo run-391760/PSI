@@ -9,6 +9,7 @@ import { getLeaderboard, LEADERBOARD_DAYS } from "@/lib/cx/insights/leaderboard"
 import { listTeams } from "@/lib/cx/insights/team";
 import { getIpSettings } from "@/lib/cx/admin/ip";
 import { listRoles } from "@/lib/cx/admin/roles";
+import { BUILT_IN, featureGroups } from "@/lib/cx/admin/pure/permissions";
 import { existingUserCandidates, listUserGroups, listUsers, canGrantSeo } from "@/lib/cx/admin/users";
 import { settingsPage, SettingsHeader } from "../_admin/settings-page";
 import { UsersClient } from "./users-client";
@@ -42,6 +43,11 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         canEdit={ctx.canEdit}
         canGrantSeo={await canGrantSeo(ctx.user.id)}
         tabPages={Object.fromEntries(CX_TAB_OPTIONS.map((t) => [t.id, cxTabPages(t.id)]))}
+        features={{
+          groups: Object.fromEntries(CX_TAB_OPTIONS.map((t) => [t.id, featureGroups(t.id)])),
+          base: { supervisor: BUILT_IN.supervisor.actions, agent: BUILT_IN.agent.actions, viewer: BUILT_IN.viewer.actions },
+          custom: Object.fromEntries(roles.map((r) => [r.id, r.actions])),
+        }}
       />
       <Leaderboard rows={leaders} days={lb} href={(d) => `/cx/settings/users?brand=${id}&lb=${d}#leaderboard`} />
     </Page>

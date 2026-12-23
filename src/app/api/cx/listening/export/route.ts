@@ -15,6 +15,7 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     const sp = Object.fromEntries(url.searchParams.entries());
     const project = await getCxBrand(user.id, sp.brand ?? "", { write: false });
+    await (await import("@/lib/cx/admin/roles")).requireAll(project.id, user.id, [{ perm: "export", what: "export mentions" }]);
     const rows = await exportMentions(project.id, readFilters(sp));
     const csv = toCsv([
       ["Published", "Topic", "Topic type", "Source", "Author", "Handle", "Followers", "Title", "Text", "Link", "Language", "Sentiment", "Sentiment score", "Intent", "Status", "Tags", "Engagement"],

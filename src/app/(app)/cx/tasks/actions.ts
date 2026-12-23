@@ -6,7 +6,13 @@ import { addTaskComment, createTask, deleteTask, getTask, respondToAssigner, upd
 
 const PATHS = ["/cx/tasks", "/cx/inbox"];
 
-export const createTaskAction = async (brand: string, input: TaskInput) => runOps(brand, (u) => createTask(brand, u, input), { paths: PATHS });
+export const createTaskAction = async (brand: string, input: TaskInput) =>
+  runOps(brand, async (u) => {
+    // Tasks on tickets are a feature (Settings → Users); a task on a closed case waits until the ticket is reopened.
+    if (input.ticketId) await (await import("@/lib/cx/admin/roles")).requireAll(brand, u.id, [{ perm: "tasks", what: "add tasks to tickets" }]);
+    if (input.ticketId) await (await import("@/lib/cx/inbox/store")).requireReopened(brand, [input.ticketId], "add a task");
+    return createTask(brand, u, input);
+  }, { paths: PATHS });
 export const updateTaskAction = async (brand: string, id: string, patch: Partial<TaskInput>) => runOps(brand, async (u) => { await updateTask(brand, u, id, patch); return null; }, { paths: PATHS });
 export const commentTaskAction = async (brand: string, id: string, body: string) => runOps(brand, async (u) => { await addTaskComment(brand, u, id, body); return null; }, { paths: PATHS });
 export const deleteTaskAction = async (brand: string, id: string) =>

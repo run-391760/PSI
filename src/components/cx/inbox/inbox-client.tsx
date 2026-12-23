@@ -29,6 +29,7 @@ import { Conversation } from "./conversation";
 import { BreakIcon, CounterCard, CounterRow, PresenceDot, ProfileIcon, StreamPanel, type MoreConfig, type ViewKind } from "./filter-panel";
 import { StreamCard } from "./stream-card";
 import { StreamProvider, useNavPending, useStreamHref, type AgentState } from "./stream-ui";
+import { FeatureProvider, useFeatures } from "./features";
 import type { ScopeOptions } from "@/lib/cx/ops/scope-model";
 import { MEDIA_TYPES } from "@/lib/cx/ops/model";
 import { type CardItem, profilePatch, sameStatusList, selectedProfileKey, statusBuckets, ticketCard, ticketHref, TICKET_SORT_OPTIONS, toggleListValue } from "@/lib/cx/inbox/stream";
@@ -51,6 +52,8 @@ const SORTS: [string, string][] = [["", "Priority, then latest"], ["latest", "Da
 const MORE_KEYS = ["from", "to", "profile", "topic", "severity", "escalated", "email", "assignee"] as const;
 
 export type InboxProps = {
+  /** The person's features (Settings → Users): what they lack is hidden. */
+  perms?: string[];
   brand: { id: string; name: string };
   me: { id: string; name: string };
   role: string;
@@ -101,9 +104,11 @@ export type InboxProps = {
 
 export function InboxClient(props: InboxProps) {
   return (
-    <PrefsProvider brand={props.brand.id} initial={props.prefs.viewConfigured ? props.prefs : { ...props.prefs, mode: "split", align: "left" }}>
-      <InboxInner {...props} />
-    </PrefsProvider>
+    <FeatureProvider perms={props.perms}>
+      <PrefsProvider brand={props.brand.id} initial={props.prefs.viewConfigured ? props.prefs : { ...props.prefs, mode: "split", align: "left" }}>
+        <InboxInner {...props} />
+      </PrefsProvider>
+    </FeatureProvider>
   );
 }
 
@@ -160,7 +165,10 @@ function InboxInner(props: InboxProps) {
     if (cards && !selected && !displayPrefs.focus && window.matchMedia("(min-width: 1024px)").matches) setPrefs({ panel: !prefs.panel });
     else setDrawer(true);
   };
-  const streamCtx = { brand: brand.id, me: props.me, agents: props.agents, agentStates: props.agentStates, tree: props.tree, readOnly: props.role === "viewer", closeOnReply: props.settings.closeOnReply };
+  const streamCtx = { brand: brand.id, me: props.me, agents: props.agents, agentStates: props.agentStates, tree: props.tree, readOnly: props.role === "viewer", closeOnReply: props.settings.closeOnReply, perms: props.perms };
+  // Features this person has (Settings → Users): the ones they lack are hidden.
+  const has = useFeatures();
+  const canFilter = has("filters");
 
   const includeListening = props.type === "all" || props.type === "listening";
   const hasSelection = !!selected;
@@ -257,9 +265,29 @@ function InboxInner(props: InboxProps) {
     exportQs.set("view", "queued");
     exportQs.set("sort", filters.sort ?? "oldest");
   }
+  // "What did they do?": every reply, note and action of the people picked under Assignee (agents: their own) in the
+  // page's dates, one row each, with the ticket and the customer's message, in one sheet.
+  const pickedPeople = (search.get("assignee") ?? "").split(",").filter((x) => x && x !== "none");
+  const workIds = props.role === "agent" || !pickedPeople.length ? [props.me.id] : pickedPeople;
+  const workWho = workIds.length === 1 && workIds[0] === props.me.id ? "my" : workIds.length === 1 ? `${props.agents.find((a) => a.id === workIds[0])?.name ?? "this person"}'s` : `${workIds.length} people's`;
+  const workQs = new URLSearchParams(exportQs);
+  workQs.set("assignee", workIds.join(","));
+  const menuItem = "block rounded px-2 py-1.5 text-text hover:bg-surface-3";
+  const exportItems = (close: () => void) => (
+    <>
+      {has("export") && <>
+        <a onClick={close} href={`/api/cx/inbox/export?${exportQs.toString()}`} className={menuItem}>Export matching tickets (Excel)</a>
+        <a onClick={close} href={`/api/cx/inbox/export?${exportQs.toString()}&format=csv`} className={menuItem}>Export matching tickets (CSV)</a>
+        <div className="my-1 border-t border-border" />
+      </>}
+      <a onClick={close} href={`/api/cx/inbox/work-export?${workQs.toString()}`} className={menuItem} title="Every reply, note and ticket action in these dates, with the ticket and the customer's message">Export {workWho} work (Excel)</a>
+      <a onClick={close} href={`/api/cx/inbox/work-export?${workQs.toString()}&format=csv`} className={menuItem}>Export {workWho} work (CSV)</a>
+    </>
+  );
+
   const onCheck = (id: string) => (v: boolean) => setChecked((c) => { const n = new Set(c); if (v) n.add(id); else n.delete(id); return n; });
   const groupName = props.groups.find((g) => g.id === filters.group)?.name;
-  const staticPanel = cards && !selected && prefs.panel && !displayPrefs.focus;
+  const staticPanel = cards && !selected && prefs.panel && !displayPrefs.focus && canFilter;
   const pc = props.panel;
   const media = (filters.media ?? "").split(",").filter(Boolean);
   const pkey = selectedProfileKey(filters);
@@ -301,16 +329,16 @@ function InboxInner(props: InboxProps) {
   const panelEl = (modal: boolean) => (
     <StreamPanel scopeOptions={props.scopeOptions} mediaCounts={pc.media} sortOptions={TICKET_SORT_OPTIONS} defaultSort={queue ? "oldest" : "latest"} allTimeDefault={!!queue} more={props.more} view={viewKind} onView={setView} counters={counters} onClose={modal ? undefined : () => setPrefs({ panel: false })} className={modal ? "h-full" : undefined} modal={modal} />
   );
-  const searchBox = <SearchBox queued={!!queue} initial={filters.q ?? ""} fields={props.fieldDefs} onSearch={(q) => go({ q: q || null, t: null })} />;
+  const searchBox = !canFilter ? <div className="min-w-0 flex-1" /> : <SearchBox queued={!!queue} initial={filters.q ?? ""} fields={props.fieldDefs} onSearch={(q) => go({ q: q || null, t: null })} />;
 
   const header = (
     <div className="cx-inbox-toolbar space-y-3 border-b border-border p-4">
       <div className="flex items-center gap-1.5">
         {searchBox}
-        <Button size="sm" variant={queue ? "secondary" : "primary"} onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-3.5 w-3.5" /><span>New</span></Button>
-        <button onClick={toggleFilters} className={cn("inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[12.5px]", staticPanel ? "border-link text-link" : "border-border-strong text-text-2 hover:bg-surface-3")} aria-label="Filter panel" title="Filter panel: clusters, topics and profiles, dates, media types, counters">
+        {has("new_ticket") && <Button size="sm" variant={queue ? "secondary" : "primary"} onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-3.5 w-3.5" /><span>New</span></Button>}
+        {canFilter && <button onClick={toggleFilters} className={cn("inline-flex h-8 items-center gap-1 rounded-md border px-2 text-[12.5px]", staticPanel ? "border-link text-link" : "border-border-strong text-text-2 hover:bg-surface-3")} aria-label="Filter panel" title="Filter panel: clusters, topics and profiles, dates, media types, counters">
           <Filter className="h-3.5 w-3.5" /><span className="hidden xl:inline">Filters</span>
-        </button>
+        </button>}
         <button onClick={() => setSettingsOpen(true)} className="rounded-md border border-border-strong p-1.5 text-text-2 hover:bg-surface-3" aria-label="Inbox settings" title="Inbox settings (view, sounds, signature, ticket settings)"><Settings2 className="h-4 w-4" /></button>
       </div>
       {queue ? (
@@ -326,7 +354,7 @@ function InboxInner(props: InboxProps) {
         <Link href={`/cx/inbox/queued?brand=${brand.id}`} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-border-strong px-2.5 py-1 text-[12px] text-text-2 hover:bg-surface-3"><ListOrdered className="h-3 w-3" />Queued<span className="tabular-nums text-text-3">{counts.queued ?? 0}</span></Link>
       </nav>
       )}
-      <div className="flex flex-wrap gap-1.5">
+      {canFilter && <div className="flex flex-wrap gap-1.5">
         <FilterSelect label="Channel" value={filters.channel} onChange={(v) => go({ channel: v, t: null })} options={channelKinds.map((k) => [k, channelLabel(k)])} />
         <FilterSelect label="Status" value={filters.status} onChange={(v) => go({ status: v, t: null })} options={CRM_STATUSES.map((s) => [s.id, s.label])} />
         <FilterSelect label="Priority" value={filters.priority} onChange={(v) => go({ priority: v, t: null })} options={[["urgent", "Urgent"], ["high", "High"], ["normal", "Normal"], ["low", "Low"]]} />
@@ -341,8 +369,8 @@ function InboxInner(props: InboxProps) {
             <X className="h-3 w-3" />Clear
           </button>
         )}
-      </div>
-      {moreOpen && (
+      </div>}
+      {moreOpen && canFilter && (
         <div className={cn("grid grid-cols-2 gap-1.5 rounded-md bg-surface-2 p-2", cards && "sm:grid-cols-4")}>
           <label className="text-[11.5px] text-text-3">From<Input type="date" value={filters.from ?? ""} onChange={(e) => go({ from: e.target.value || null, t: null })} className="h-7 text-[12px]" /></label>
           <label className="text-[11.5px] text-text-3">To<Input type="date" value={filters.to ?? ""} onChange={(e) => go({ to: e.target.value || null, t: null })} className="h-7 text-[12px]" /></label>
@@ -373,14 +401,11 @@ function InboxInner(props: InboxProps) {
     <div className="cx-inbox-toolbar mb-4 flex min-w-0 flex-wrap items-center gap-3">
       {searchBox}
       {queue && <QueueControls {...queue.controls} />}
-      <Button variant={queue ? "secondary" : "primary"} onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-4 w-4" /><span>New conversation</span></Button>
-      <button onClick={toggleFilters} className={cn("inline-flex h-9 items-center gap-1.5 rounded-md border bg-surface px-3 text-[13px]", staticPanel ? "border-link text-link lg:hidden" : "border-border-strong text-text-2 hover:bg-surface-3")} aria-label="Filter panel"><Filter className="h-4 w-4" />Filter</button>
+      {has("new_ticket") && <Button variant={queue ? "secondary" : "primary"} onClick={() => setNewOpen(true)} aria-label="New ticket" disabled={props.role === "viewer"}><Plus className="h-4 w-4" /><span>New conversation</span></Button>}
+      {canFilter && <button onClick={toggleFilters} className={cn("inline-flex h-9 items-center gap-1.5 rounded-md border bg-surface px-3 text-[13px]", staticPanel ? "border-link text-link lg:hidden" : "border-border-strong text-text-2 hover:bg-surface-3")} aria-label="Filter panel"><Filter className="h-4 w-4" />Filter</button>}
       <Menu align="right" trigger={() => <span className="inline-flex h-9 items-center rounded-md border border-border-strong bg-surface px-2.5 text-text-2 hover:bg-surface-3" title="Export"><Download className="h-4 w-4" /></span>}>
         {(close) => (
-          <div className="w-56 p-1 text-[12.5px]">
-            <a onClick={close} href={`/api/cx/inbox/export?${exportQs.toString()}`} className="block rounded px-2 py-1.5 text-text hover:bg-surface-3">Export matching tickets (Excel)</a>
-            <a onClick={close} href={`/api/cx/inbox/export?${exportQs.toString()}&format=csv`} className="block rounded px-2 py-1.5 text-text hover:bg-surface-3">Export matching tickets (CSV)</a>
-          </div>
+          <div className="w-64 p-1 text-[12.5px]">{exportItems(close)}</div>
         )}
       </Menu>
       <button onClick={() => setSettingsOpen(true)} className="rounded-md border border-border-strong bg-surface p-2 text-text-2 hover:bg-surface-3" aria-label="Inbox settings" title="Inbox settings"><Settings2 className="h-4 w-4" /></button>
@@ -396,48 +421,45 @@ function InboxInner(props: InboxProps) {
 
   // Selecting every ticket at once, and closing / ignoring several at once, are for the Super Admin (owner) only.
   const superAdmin = props.role === "owner";
-  const bulkStatuses = SETTABLE_STATUSES.filter((s) => s.id !== "new" && (superAdmin || !["closed", "ignored"].includes(s.id)));
+  const bulkStatuses = SETTABLE_STATUSES.filter((s) => s.id !== "new" && (superAdmin || !["closed", "ignored"].includes(s.id)) && has(`status:${s.id}`));
   const bulkBar = checked.size > 0 && props.role !== "viewer" && (
     <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-surface-2 px-3 py-2 text-[12.5px]">
       <span className="font-medium text-text">{checked.size} selected</span>
-      <Button size="sm" variant="ghost" onClick={() => bulk({ assignee_id: props.me.id })}>Assign to me</Button>
-      <Button size="sm" variant="ghost" onClick={() => bulk({ status: "solved" })}>Resolve</Button>
-      <BulkSelect label="Status" onPick={(v) => bulk({ status: v as TicketListRow["crm_status"] })} options={bulkStatuses.map((s) => [s.id, statusAction(s.id)])} />
-      <BulkSelect label="Priority" onPick={(v) => bulk({ priority: v as TicketListRow["priority"] })} options={[["urgent", "Urgent"], ["high", "High"], ["normal", "Normal"], ["low", "Low"]]} />
-      {props.severities.length > 0 && <BulkSelect label="Severity" onPick={(v) => bulk({ severity: v === "-" ? null : v })} options={[["-", "Not set"], ...props.severities.map((s) => [s, s] as [string, string])]} />}
-      <BulkSelect label="Assign" onPick={(v) => bulk({ assignee_id: v === "-" ? null : v })} options={[["-", "Unassigned"], ...props.agents.map((a) => [a.id, a.name] as [string, string])]} />
-      {props.teams.length > 0 && <BulkSelect label="Team" onPick={(v) => bulk({ team: v === "-" ? null : v })} options={[["-", "No team"], ...props.teams.map((t) => [t, t] as [string, string])]} />}
-      <BulkTag onAdd={(tag) => bulk({ addTags: [tag] })} />
-      {props.quickActions.length > 0 && <BulkSelect label="Quick action" onPick={async (id) => {
+      {has("assign") && <Button size="sm" variant="ghost" onClick={() => bulk({ assignee_id: props.me.id })}>Assign to me</Button>}
+      {has("status:solved") && <Button size="sm" variant="ghost" onClick={() => bulk({ status: "solved" })}>Resolve</Button>}
+      {bulkStatuses.length > 0 && <BulkSelect label="Status" onPick={(v) => bulk({ status: v as TicketListRow["crm_status"] })} options={bulkStatuses.map((s) => [s.id, statusAction(s.id)])} />}
+      {has("triage") && <BulkSelect label="Priority" onPick={(v) => bulk({ priority: v as TicketListRow["priority"] })} options={[["urgent", "Urgent"], ["high", "High"], ["normal", "Normal"], ["low", "Low"]]} />}
+      {has("triage") && props.severities.length > 0 && <BulkSelect label="Severity" onPick={(v) => bulk({ severity: v === "-" ? null : v })} options={[["-", "Not set"], ...props.severities.map((s) => [s, s] as [string, string])]} />}
+      {has("assign") && <BulkSelect label="Assign" onPick={(v) => bulk({ assignee_id: v === "-" ? null : v })} options={[["-", "Unassigned"], ...props.agents.map((a) => [a.id, a.name] as [string, string])]} />}
+      {has("triage") && props.teams.length > 0 && <BulkSelect label="Team" onPick={(v) => bulk({ team: v === "-" ? null : v })} options={[["-", "No team"], ...props.teams.map((t) => [t, t] as [string, string])]} />}
+      {has("content_tags") && <BulkTag onAdd={(tag) => bulk({ addTags: [tag] })} />}
+      {has("quick_actions") && props.quickActions.length > 0 && <BulkSelect label="Quick action" onPick={async (id) => {
         setError(null);
         const r = await runQuickActionAction(brand.id, id, [...checked]);
         if (!r.ok) setError(r.error); else { if (r.data.failed) setError(`${r.data.failed} of ${r.data.tickets + r.data.failed} tickets could not be updated.`); else toast(`Quick action applied to ${r.data.tickets} ticket${r.data.tickets === 1 ? "" : "s"}`); setChecked(new Set()); }
         router.refresh();
       }} options={props.quickActions.map((q) => [q.id, q.name] as [string, string])} />}
-      {sel.length >= 2 && (
+      {sel.length >= 2 && has("link_merge") && (
         <Button size="sm" variant="ghost" onClick={async () => {
           const target = [...sel].sort((a, b) => a.number - b.number)[0];
           const r = await mergeAction(brand.id, target.id, sel.filter((t) => t.id !== target.id).map((t) => t.id));
           if (!r.ok) setError(r.error); else { setChecked(new Set()); go({ t: target.id }); }
         }}>Merge into #{Math.min(...sel.map((t) => t.number))}</Button>
       )}
-      <a className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3" href={`/api/cx/inbox/export?brand=${brand.id}&ids=${[...checked].join(",")}`}><Download className="h-3.5 w-3.5" />Excel</a>
+      {has("export") && <a className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12.5px] text-text-2 hover:bg-surface-3" href={`/api/cx/inbox/export?brand=${brand.id}&ids=${[...checked].join(",")}`}><Download className="h-3.5 w-3.5" />Excel</a>}
       <Button size="sm" variant="ghost" onClick={() => setChecked(new Set())}>Clear</Button>
     </div>
   );
 
   const listToolbar = (
     <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[12px] text-text-3">
-      {superAdmin && <Checkbox checked={tickets.length > 0 && checked.size === tickets.length} onChange={(e) => setChecked(e.target.checked ? new Set(tickets.map((t) => t.id)) : new Set())} aria-label="Select all" title="Select all (Super Admin)" />}
+      {superAdmin && has("bulk") && <Checkbox checked={tickets.length > 0 && checked.size === tickets.length} onChange={(e) => setChecked(e.target.checked ? new Set(tickets.map((t) => t.id)) : new Set())} aria-label="Select all" title="Select all (Super Admin)" />}
       <span className="flex-1">{tickets.length} ticket{tickets.length === 1 ? "" : "s"}{tickets.length >= 300 ? " (first 300)" : ""}{listening?.length ? ` + ${listening.length} listening` : ""}{updating && <span role="status" className="ml-2 inline-flex items-center gap-1 text-link"><Loader2 className="h-3.5 w-3.5 animate-spin" />Updating…</span>}</span>
       <Segmented value={prefs.layout} onChange={(v) => setPrefs({ layout: v })} options={[{ value: "ticket", label: "List" }, { value: "chat", label: "Chat" }]} />
       <button type="button" onClick={() => setView("cards")} className="inline-flex h-6 items-center rounded px-1.5 text-[12px] text-link hover:bg-surface-3" title="Ticket view (Konnect cards)">Cards</button>
       <Menu align="right" trigger={() => <span className="inline-flex h-6 items-center rounded px-1 hover:bg-surface-3" title="Export"><Download className="h-3.5 w-3.5" /></span>}>
         {(close) => (
-          <div className="w-56 p-1 text-[12.5px]">
-            <a onClick={close} href={`/api/cx/inbox/export?${exportQs.toString()}`} className="block rounded px-2 py-1.5 text-text hover:bg-surface-3">Export matching tickets (Excel)</a>
-            <a onClick={close} href={`/api/cx/inbox/export?${exportQs.toString()}&format=csv`} className="block rounded px-2 py-1.5 text-text hover:bg-surface-3">Export matching tickets (CSV)</a>
-          </div>
+          <div className="w-64 p-1 text-[12.5px]">{exportItems(close)}</div>
         )}
       </Menu>
     </div>
@@ -448,7 +470,7 @@ function InboxInner(props: InboxProps) {
 
   return (
     <div className="cx-inbox min-w-0 space-y-5">
-      <StatsStrip brand={brand.id} stats={stats} who={props.statsFor} agents={props.agents} me={props.me.id} />
+      {has("stats") && <StatsStrip brand={brand.id} stats={stats} who={props.statsFor} agents={props.agents} me={props.me.id} />}
 
       <div className="flex min-w-0 items-start gap-4">
         <div className="min-w-0 flex-1">
@@ -479,7 +501,7 @@ function InboxInner(props: InboxProps) {
                       {listToolbar}
                       <ul>
                         {tickets.map((t) => {
-                          const p = { t, active: selected?.ticket.id === t.id, checked: checked.has(t.id), onCheck: onCheck(t.id), href: href({ t: t.id, ticket: null }), full: ticketHref(brand.id, t.id) };
+                          const p = { t, active: selected?.ticket.id === t.id, checked: checked.has(t.id), onCheck: has("bulk") ? onCheck(t.id) : undefined, href: href({ t: t.id, ticket: null }), full: ticketHref(brand.id, t.id) };
                           return prefs.layout === "chat" ? <ChatItem key={t.id} {...p} /> : <TicketItem key={t.id} {...p} />;
                         })}
                       </ul>
@@ -575,7 +597,7 @@ function SearchBox({ queued, initial, fields, onSearch }: { queued: boolean; ini
 
 // ---------------------------------------------------------------- list items
 
-type ItemProps = { t: TicketListRow; active: boolean; checked: boolean; onCheck: (v: boolean) => void; href: string; full: string };
+type ItemProps = { t: TicketListRow; active: boolean; checked: boolean; /** Absent without the bulk actions feature: no checkbox. */ onCheck?: (v: boolean) => void; href: string; full: string };
 function Flags({ t }: { t: TicketListRow }) {
   return (
     <>
@@ -593,7 +615,7 @@ function TicketItem({ t, active, checked, onCheck, href, full }: ItemProps) {
   const unanswered = t.last_direction === "in" && !["solved", "closed", "ignored"].includes(t.crm_status);
   return (
     <li data-selected={active || undefined} className={cn("group flex gap-2.5 border-b border-border px-3 py-2.5", active ? "bg-brand-soft" : "hover:bg-surface-2")}>
-      <Checkbox checked={checked} onChange={(e) => onCheck(e.target.checked)} className="mt-0.5" aria-label={`Select ticket ${t.number}`} />
+      {onCheck && <Checkbox checked={checked} onChange={(e) => onCheck(e.target.checked)} className="mt-0.5" aria-label={`Select ticket ${t.number}`} />}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <ChannelIcon kind={t.channel_kind} className="text-text-3" />
@@ -626,7 +648,7 @@ function ChatItem({ t, active, checked, onCheck, href, full }: ItemProps) {
   const unanswered = t.last_direction === "in" && !["solved", "closed", "ignored"].includes(t.crm_status);
   return (
     <li data-selected={active || undefined} className={cn("group flex items-center gap-2 border-b border-border px-3 py-2", active ? "bg-brand-soft" : "hover:bg-surface-2")}>
-      <Checkbox checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Select ticket ${t.number}`} />
+      {onCheck && <Checkbox checked={checked} onChange={(e) => onCheck(e.target.checked)} aria-label={`Select ticket ${t.number}`} />}
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <Link href={href} scroll={false} className="relative">
           <Avatar name={t.contact_name || t.contact_email || "?"} className="h-9 w-9" />

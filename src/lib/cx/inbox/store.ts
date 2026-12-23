@@ -8,7 +8,7 @@ import { evaluateRules, type Rule } from "./rules";
 import { agentsOf, listTeams as insightsTeams } from "@/lib/cx/insights/team";
 import { slaDueDates, slaTargetMap } from "@/lib/cx/insights/sla";
 import { withDefaults } from "./sla";
-import { crmLabel, effectiveStatus, fillTemplate as fill, isCrmStatus, isTicketLocked, parseSearch, phoneKey, reopenOnInbound, toStored, type CrmStatus, type SearchTerm } from "./model";
+import { closedCaseMessage, closedPatchAllowed, crmLabel, DONE_STATUSES, effectiveStatus, fillTemplate as fill, isCrmStatus, isTicketLocked, parseSearch, phoneKey, reopenOnInbound, toStored, type CrmStatus, type SearchTerm } from "./model";
 import { getInboxSettings } from "./settings";
 import { groupScope, groupTicketSql } from "@/lib/cx/ops/groups";
 import { MEDIA_SQL } from "@/lib/cx/ops/media";
@@ -784,6 +784,20 @@ export async function getTicket(projectId: string, id: string) {
 }
 export type TicketDetail = NonNullable<Awaited<ReturnType<typeof getTicket>>>;
 
+/**
+ * Refuse any action on a closed case (Closed / Ignored ticket) until it is reopened. With a patch, Reopen itself
+ * (or keeping the same status) is allowed; without one, every action is refused.
+ */
+export async function requireReopened(projectId: string, ticketIds: string[], what: string, patch?: TicketPatch) {
+  if (!ticketIds.length) return;
+  const rows = await query<{ number: number; overlay: string | null }>(
+    "SELECT t.number, tm.crm_status AS overlay FROM cx_tickets t LEFT JOIN cx_inbox_ticket_meta tm ON tm.ticket_id=t.id WHERE t.project_id=$1 AND t.id = ANY($2) AND t.status='closed' ORDER BY t.number",
+    [projectId, ticketIds],
+  );
+  const blocked = rows.filter((r) => !patch || !closedPatchAllowed(patch as Record<string, unknown>, r.overlay === "ignored" ? "ignored" : "closed"));
+  if (blocked.length) throw new AppError(closedCaseMessage(blocked.map((r) => r.number), what), 409);
+}
+
 export type TicketPatch = {
   status?: Status | CrmStatus; priority?: Priority; assignee_id?: string | null; team?: string | null; tags?: string[]; addTags?: string[]; removeTags?: string[];
   subject?: string; csat?: number | null; severity?: string | null; sentiment?: "positive" | "neutral" | "negative" | "mixed";
@@ -843,7 +857,8 @@ async function updateTicketsInner(projectId: string, ids: string[], patch: Ticke
           if (["solved", "closed"].includes(target.status)) sets.push("resolved_at=COALESCE(resolved_at, now())");
           else sets.push("resolved_at=NULL");
           await setOverlay(q, t.id, target.overlay, ["solved", "closed"].includes(t.status) && !["solved", "closed"].includes(target.status));
-          changes.push(`status → ${crmLabel(wanted)}`);
+          // Reopening a finished ticket says what it was, so the history shows who reopened it and from what.
+          changes.push(DONE_STATUSES.has(current) && !["solved", "closed"].includes(target.status) ? `status → ${crmLabel(wanted)} (reopened from ${crmLabel(current)})` : `status → ${crmLabel(wanted)}`);
         }
       }
       if (patch.priority && patch.priority !== t.priority) { set("priority", patch.priority); changes.push(`priority → ${patch.priority}`); }

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Callout } from "@/components/ui/feedback";
 import { ASSIGNMENT_TYPES } from "@/lib/cx/admin/pure/queue";
 import { listStatuses, requeueFromNonAgents } from "@/lib/cx/admin/queue";
-import { can, replyRightsFor } from "@/lib/cx/admin/roles";
+import { can, permissionsFor, replyRightsFor } from "@/lib/cx/admin/roles";
 import { queuedTickets, unqueuedCount } from "@/lib/cx/ops/queued";
 import { waitLabel } from "@/lib/cx/ops/model";
 import { listeningCards } from "@/lib/cx/inbox/streams";
@@ -24,14 +24,14 @@ import { ticketSignals } from "@/lib/cx/insights/signals";
 import { getInboxSettings } from "@/lib/cx/inbox/settings";
 import { maintainInboxAfterRender } from "@/lib/cx/inbox/page-maintenance";
 import { inboxRevision } from "@/lib/cx/inbox/revision";
-import { SETTABLE_STATUSES } from "@/lib/cx/inbox/model";
-import { listCanned, listSeverities, listTeams, listTickets, getTicket, inboxStats, panelCounts, peopleStats, queueAgentIds, slaPolicyCount, viewCounts, VIEWS, type View } from "@/lib/cx/inbox/store";
+import { NO_REPLY_RIGHTS, SETTABLE_STATUSES } from "@/lib/cx/inbox/model";
+import { listCanned, listSeverities, listTeams, listTickets, getTicket, inboxStats, panelCounts, peopleStats, queueAgentIds, slaPolicyCount, viewCounts } from "@/lib/cx/inbox/store";
 import { emailChannel, emailSuggestions, getSignature } from "@/lib/cx/inbox/workspace";
 import { listChannels } from "@/lib/cx/inbox/channels";
 import { ticketBookmarks } from "@/lib/cx/ops/bookmarks";
 import { listGroups } from "@/lib/cx/ops/groups";
 import { streamPageData } from "@/lib/cx/inbox/page-data";
-import { streamDateRange } from "@/lib/cx/inbox/stream";
+import { inboxListParams, queueWho, scopedListFilters, withoutFilters } from "@/lib/cx/inbox/list-filters";
 import { listTasks } from "@/lib/cx/ops/tasks";
 
 /**
@@ -44,7 +44,11 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   const title = queue ? "Queued tickets" : "Conversations";
   const crumbs = queue ? [{ label: "CX" }, { label: "Conversations" }, { label: "Queued tickets" }] : [{ label: "CX" }, { label: "Conversations" }];
   if (!brand) return <NoBrand title={title} breadcrumbs={crumbs} redirect={queue ? "/cx/inbox/queued" : "/cx/inbox"} />;
-  const s = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
+  const access = await permissionsFor(brand.id, user.id).catch(() => ({ perms: [] as string[] }));
+  // Without the filters feature the list ignores filter and search parameters (they are hidden too).
+  const raw = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
+  const canFilter = access.perms.includes("filters");
+  const s = canFilter ? raw : (k: string) => (["t", "ticket", "act", "reset"].includes(k) ? raw(k) : withoutFilters(raw)(k));
   // Filters stay as they were set for this sign-in and day: a bare link (sidebar, back from a ticket, breadcrumb)
   // brings them back; "Clear all filters" (?reset=1) goes back to the defaults.
   const path = queue ? "/cx/inbox/queued" : "/cx/inbox";
@@ -56,41 +60,20 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
     redirect(`${path}?${keep}`);
   }
   const own = filterQueryOf(sp, page);
-  if (session && own) await rememberFilters(user.id, brand.id, page, session, own).catch((e) => console.error("[saved filters]", e));
-  else if (session) {
+  if (session && own && canFilter) await rememberFilters(user.id, brand.id, page, session, own).catch((e) => console.error("[saved filters]", e));
+  else if (session && canFilter) {
     const saved = await recallFilters(user.id, brand.id, page, session).catch((e) => { console.error("[saved filters]", e); return null; });
     if (saved) redirect(`${path}?${keep}&${saved}`);
   }
-  const view = (queue ? "queued" : VIEWS.some((v) => v.id === s("view")) ? s("view") : "open") as View;
-  const from = s("from");
-  const to = s("to");
-  const dates = streamDateRange(queue && !from && !to ? "all" : from, to);
-  const filters = {
-    view, q: s("q"), channel: s("channel"), priority: s("priority"), status: s("status"), tag: s("tag"), team: s("team"), sentiment: s("sentiment"), reviewed: s("reviewed") === "1" ? "1" : undefined,
-    ...dates, profile: s("profile"), topic: s("topic"), escalated: s("escalated"), email: s("email"), severity: s("severity"), assignee: s("assignee"),
-    // Konnect default: Date - Latest First.
-    sort: s("sort") ?? (queue ? "oldest" : "latest"),
-    // Legacy profile-group links (?group=<id>) still work; the Topic / Profile picker writes ?scope=.
-    group: s("group"), media: s("media"), post: s("post"), scope: s("scope"), lang: s("lang"), attach: s("attach"), cls: s("cls"),
-  };
-  // Type: everything (the All view's default: tickets, non-actionable tickets and listening mentions), actionable
-  // tickets only (other views' default), non-actionable (ignored / spam) tickets, or listening mentions only.
-  const TYPES = ["all", "actionable", "nonactionable", "listening"] as const;
-  // Type is multi-select (?type=actionable,listening); "all" = every type (older links).
-  const picked = (s("type") ?? "").split(",").filter((x) => (TYPES as readonly string[]).includes(x));
-  const types = new Set(picked.length ? picked : [view === "all" ? "all" : "actionable"]);
-  if (types.has("all")) ["actionable", "nonactionable", "listening"].forEach((x) => types.add(x));
-  const includeListening = types.has("listening");
-  const anyTickets = types.has("actionable") || types.has("nonactionable");
-  const ticketKind = types.has("actionable") && types.has("nonactionable") ? undefined : types.has("actionable") ? "actionable" as const : types.has("nonactionable") ? "nonactionable" as const : undefined;
-  const type = !anyTickets ? "listening" : includeListening ? "all" : ticketKind ?? "tickets";
+  const listParams = inboxListParams(s, queue);
+  const { filters, includeListening, anyTickets, type } = listParams;
   // Queued tickets show each person their own queue (handed to them, or still waiting); supervisors and admins can
   // switch to everyone's (?who=all), or pick an assignee in the filters.
   const canManageQueue = queue ? await can(brand.id, user.id, "manage_queue").catch(() => false) : false;
   // Only agents receive queued tickets. The Super Admin, Admins and Supervisors have none of their own (their "My
   // queue" is empty, with a link) and open the team's queue on request (?who=all).
   const isAgent = brand.role === "agent";
-  const who: "mine" | "all" = !queue ? "mine" : canManageQueue && (s("who") === "all" || !!s("assignee")) ? "all" : "mine";
+  const who = queueWho(s, queue, canManageQueue);
   if (queue) await requeueFromNonAgents(brand.id, {}).catch(() => 0);
   const [revision, defs] = await Promise.all([
     inboxRevision(brand.id, includeListening).catch(() => null),
@@ -104,7 +87,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   const statsScope = !queue ? "overall" as const : who === "mine" ? "mine" as const : pickedPeople.length ? "people" as const : "team" as const;
   const agentIds = queue && who === "all" ? await queueAgentIds(brand.id) : [];
   const statsPeople = statsScope === "mine" ? [user.id] : statsScope === "people" ? pickedPeople : agentIds;
-  const listFilters = { ...filters, group: filters.group === "all" ? undefined : filters.group, actionable: ticketKind, queueFor: queue && who === "mine" && isAgent ? user.id : undefined, ...(queue && who === "mine" && !isAgent ? { assignee: user.id } : {}) };
+  const listFilters = scopedListFilters(listParams, { queue, who, isAgent, userId: user.id });
   const ticketId = s("t") ?? s("ticket");
   const detail = ticketId ? getTicket(brand.id, ticketId).then(async (selected) => {
     if (!selected) return null;
@@ -139,7 +122,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
     queue ? queueData(brand.id, user.id, brand.role, who) : null,
     detail,
   ]);
-  const replyRights = await replyRightsFor(brand.id, user.id).catch(() => ({ own: false, any: false }));
+  const replyRights = await replyRightsFor(brand.id, user.id).catch(() => NO_REPLY_RIGHTS);
   maintainInboxAfterRender(brand, user.id, channels.some((c) => c.kind === "email" && c.status !== "paused"));
   // Severity options: the admin-defined "severity" field (Settings → Fields) when present, else a standard scale.
   const sevDef = defs.find((d) => d.key.toLowerCase() === "severity" && d.options.length);
@@ -200,6 +183,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
         signals={ticket?.signals ?? null}
         quickActions={quickActions}
         replyRights={replyRights}
+        perms={access.perms}
         groups={groups.map((g) => ({ id: g.id, name: g.name }))}
         panel={panel}
         ops={ticket?.ops ?? null}

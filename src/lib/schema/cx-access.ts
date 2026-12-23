@@ -7,6 +7,8 @@
  * - cx_contacts.avatar_at: when the contact's profile photo was last looked up;
  * - sessions.last_active_at: the session's last real activity, for the idle sign-out.
  */
+import { ADDED_FEATURES } from "../cx/admin/pure/permissions";
+
 export const cxAccessSchema = `
 CREATE TABLE IF NOT EXISTS auth_otps (
   id text PRIMARY KEY,
@@ -44,4 +46,13 @@ INSERT INTO cx_mention_topics(mention_id, topic_id, project_id)
    WHERE NOT EXISTS (SELECT 1 FROM cx_mention_topics LIMIT 1)
   ON CONFLICT DO NOTHING;
 ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_active_at timestamptz NOT NULL DEFAULT now();
+-- A member's own features (Settings → Users → Change role & access); null = their role's features.
+ALTER TABLE cx_members ADD COLUMN IF NOT EXISTS actions jsonb;
+ALTER TABLE cx_settings_invites ADD COLUMN IF NOT EXISTS actions jsonb;
+-- Custom roles made before per-feature access get its features once (version 1); roles made later start at 1.
+ALTER TABLE cx_admin_roles ADD COLUMN IF NOT EXISTS features_version integer NOT NULL DEFAULT 0;
+UPDATE cx_admin_roles SET features_version=1,
+  actions=(SELECT COALESCE(jsonb_agg(DISTINCT x), '[]'::jsonb) FROM jsonb_array_elements_text(actions || '${JSON.stringify(ADDED_FEATURES)}'::jsonb) x)
+ WHERE features_version < 1;
+ALTER TABLE cx_admin_roles ALTER COLUMN features_version SET DEFAULT 1;
 `;

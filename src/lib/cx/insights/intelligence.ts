@@ -87,7 +87,7 @@ Reply with the comment text only.`;
  * Draft the next reply. `instruction` steers it ("shorter", "more formal", "mention the scholarship"); with a
  * `draft`, the draft is rewritten following the instruction instead of starting over.
  */
-export async function groundedReply(projectId: string, ticketId: string, opts: { tone?: string; instruction?: string; draft?: string } = {}): Promise<{ text: string | null; sources: KbHit[]; ai: boolean }> {
+export async function groundedReply(projectId: string, ticketId: string, opts: { tone?: string; instruction?: string; draft?: string; sourcesOnly?: boolean } = {}): Promise<{ text: string | null; sources: KbHit[]; ai: boolean }> {
   const [t] = await query<{ subject: string; brand: string; channel_kind: string; thread: string | null; contact: string | null }>(
     "SELECT t.subject, p.name AS brand, t.channel_kind, t.external_thread_id AS thread, c.name AS contact FROM cx_tickets t JOIN projects p ON p.id=t.project_id LEFT JOIN cx_contacts c ON c.id=t.contact_id WHERE t.id=$1 AND t.project_id=$2",
     [ticketId, projectId],
@@ -100,7 +100,7 @@ export async function groundedReply(projectId: string, ticketId: string, opts: {
   const isPublic = PUBLIC_THREAD.test(t.thread ?? "");
   const lastIn = msgs.filter((m) => m.direction === "in").slice(-2).map((m) => m.body).join(" ");
   const sources = await searchKb(projectId, `${t.subject} ${lastIn}`.slice(0, 1000), 3);
-  if (!aiConfigured()) return { text: null, sources, ai: false };
+  if (!aiConfigured() || opts.sourcesOnly) return { text: null, sources, ai: aiConfigured() };
   const arts = await articleTexts(projectId, sources.map((s) => s.id));
   const kb = arts.map((a, i) => `[${i + 1}] ${a.title}\n${a.body}`).join("\n\n");
   const author = t.contact && !/^(LinkedIn member|LinkedIn page|Visitor|Unknown)$/i.test(t.contact) ? t.contact.replace(/^@/, "") : null;

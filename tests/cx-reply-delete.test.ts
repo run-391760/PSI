@@ -31,6 +31,13 @@ test("deleting a posted reply: an agent deletes their own, not a colleague's; a 
     assert.deepEqual([await moderation(m1), await moderation(m2), await moderation(m3)], ["deleted", "deleted", null]);
     await assert.rejects(manageSentReply(pid, tid, m1, "delete", null, { id: a1, name: "Agent 1" }), /can't be deleted/, "already deleted");
     await assert.rejects(manageSentReply(pid, tid, m3, "edit", "new", { id: a2, name: "Agent 2" }), /doesn't allow editing/);
+    // Customers' comments: viewers can't; agents can (here it stops at the missing Page token, before calling Meta).
+    const { moderateComment } = await import("../src/lib/cx/inbox/social");
+    const ct = randomUUID(), cm = randomUUID();
+    await query("INSERT INTO cx_tickets(id,project_id,number,subject,status,channel_kind,external_thread_id) VALUES($1,$2,2,'comment','open','instagram','igc:178')", [ct, pid]);
+    await query("INSERT INTO cx_messages(id,ticket_id,direction,author_name,body,delivery,external_id) VALUES($1,$2,'in','fan','rude','sent','178')", [cm, ct]);
+    await assert.rejects(moderateComment(pid, ct, cm, "delete", { id: viewer, name: "Viewer" }), /can't hide or delete customers' comments/);
+    await assert.rejects(moderateComment(pid, ct, cm, "delete", { id: a1, name: "Agent 1" }), /Page access token/);
     const events = await query<{ detail: string }>("SELECT detail FROM cx_inbox_events WHERE ticket_id=$1 ORDER BY created_at", [tid]);
     assert.equal(events.filter((e) => e.detail === "deleted a chat reply").length, 2);
   } finally {

@@ -16,7 +16,7 @@ import { Dialog, Menu } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/input";
 import { mentionHref, type LinkedInSpan, hasLittleMarkup, parseLittleText } from "@/lib/cx/inbox/linkedin-text";
-import { crmLabel, describeChange, linkSegments, replyPlace, sentReplyActions, SETTABLE_STATUSES, type CrmStatus } from "@/lib/cx/inbox/model";
+import { CLOSED_CASE, commentActions, crmLabel, describeChange, linkSegments, replyPlace, sentReplyActions, SETTABLE_STATUSES, type CrmStatus } from "@/lib/cx/inbox/model";
 import { toast } from "@/components/ui/toast";
 import type { Attachment, MessageRow, TicketDetail } from "@/lib/cx/inbox/store";
 import { publicLink } from "@/lib/cx/inbox/links";
@@ -30,6 +30,7 @@ import { TaskDialog } from "@/components/cx/ops/task-dialog";
 import { taskDueState, taskStatusLabel } from "@/lib/cx/ops/model";
 import type { Task } from "@/lib/cx/ops/tasks";
 import { Composer } from "./composer";
+import { useFeatures } from "./features";
 import { ticketHref } from "@/lib/cx/inbox/stream";
 import type { InboxProps } from "./inbox-client";
 import { playAlert, usePrefs } from "./prefs";
@@ -88,7 +89,7 @@ export function Conversation(props: Props) {
   // Public social threads (comments, mentions, reviews): agents can answer a specific comment; own-post comments can be moderated.
   const threadKey = (t as unknown as { external_thread_id?: string | null }).external_thread_id ?? "";
   const socialThread = /^(fbc|fbp|fbr|igc|igm|lic\||lip\|)/.test(threadKey);
-  const moderatable = /^(fbc|igc):/.test(threadKey) && !readOnlyRole;
+  const canModerate = !readOnlyRole && props.replyRights.comments;
   const { confirm, confirmDialog } = useConfirm();
   const moderate = async (m: MessageRow, action: "hide" | "unhide" | "delete") => {
     if (action === "delete" && !(await confirm({ title: "Delete this comment on the platform?", description: "It is removed from the network for everyone. This can't be undone." }))) return;
@@ -167,13 +168,19 @@ export function Conversation(props: Props) {
     router.refresh();
   };
   const done = ["solved", "closed", "ignored"].includes(t.crm_status);
+  // Closed / Ignored: a closed case. Nothing can be done on it until someone reopens it (Reopen is logged).
+  const closedCase = CLOSED_CASE.has(t.crm_status);
   // A listening mention (hashtag/tag post found by discovery) is read-only: you can't reply to a
   // stranger's post through the platform's API. Use the "View mention" link to respond on the platform.
   const isListening = (t.tags ?? []).includes("listening");
-  const disabled = readOnly ? "Viewers can't reply." : isListening ? "Listen-only — this is a listening mention. Open the original post to respond on the platform." : detail.locked ? `Locked: resolved more than ${settings.lockDays} days ago, so it can't be edited or reopened.` : live.lockedBy ? `${live.lockedBy.name} is working on this ticket. Press Continue to take over.` : null;
-  const editDisabled = readOnly || detail.locked || !!live.lockedBy;
+  const disabled = readOnly ? "Viewers can't reply." : isListening ? "Listen-only — this is a listening mention. Open the original post to respond on the platform." : detail.locked ? `Locked: resolved more than ${settings.lockDays} days ago, so it can't be edited or reopened.` : closedCase ? "This ticket is closed. Reopen it to reply, add a note or make changes." : live.lockedBy ? `${live.lockedBy.name} is working on this ticket. Press Continue to take over.` : null;
+  const reopenDisabled = readOnly || detail.locked || !!live.lockedBy;
+  const editDisabled = reopenDisabled || closedCase;
   // Admins/supervisors (and the owner) can leave a private coaching note for the handling agent.
   const isAdmin = props.role === "owner" || props.role === "admin" || props.role === "supervisor";
+  // Features this person has (Settings → Users); the others are hidden.
+  const has = useFeatures();
+  const canStatus = (id: string) => has(`status:${id}`);
 
   const items: Item[] = useMemo(() => {
     const all: Item[] = [...(detail.messages ?? []), ...(detail.familyNotes ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -214,7 +221,7 @@ export function Conversation(props: Props) {
             {bm.ticket ? <BookmarkCheck className="h-4 w-4 text-link" /> : <Bookmark className="h-4 w-4" />}
           </button>
           <StatusBadge status={t.crm_status} />
-          {!readOnly && !detail.locked && (!done ? <Button size="sm" disabled={editDisabled} onClick={() => patch({ status: "solved" })}><Check className="h-3.5 w-3.5" />Resolve</Button> : <Button size="sm" disabled={editDisabled} onClick={() => patch({ status: "reopened" })}>Reopen</Button>)}
+          {!readOnly && !detail.locked && (!done ? canStatus("solved") && <Button size="sm" disabled={editDisabled} onClick={() => patch({ status: "solved" })}><Check className="h-3.5 w-3.5" />Resolve</Button> : canStatus("reopened") && <Button size="sm" disabled={reopenDisabled} onClick={() => patch({ status: "reopened" })}>Reopen</Button>)}
           <Menu align="right" trigger={() => <span className="inline-flex h-8 items-center gap-1 rounded-md border border-border-strong px-2 text-[12.5px] text-text-2 hover:bg-surface-3" aria-label="More actions"><MoreHorizontal className="h-4 w-4" /></span>}>
             {(close) => {
               const go = (d: DialogState) => () => { close(); setDialog(d); };
@@ -223,26 +230,28 @@ export function Conversation(props: Props) {
                   : <button type="button" disabled={off} onClick={onClick} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[13px] text-text hover:bg-surface-3 disabled:opacity-40">{icon}{label}</button>;
               return (
                 <div className="w-60 p-1">
-                  {props.quickActions.length > 0 && <>
+                  {props.quickActions.length > 0 && has("quick_actions") && <>
                     <div className="px-2 pt-1 pb-0.5 text-[11px] font-medium text-text-3 uppercase">Quick actions</div>
                     {props.quickActions.map((q) => <MI key={q.id} icon={<Zap className="h-3.5 w-3.5" />} label={q.name} off={editDisabled} onClick={async () => { close(); setError(null); const r = await runQuickActionAction(brand.id, q.id, [t.id]); if (!r.ok) setError(r.error); else if (r.data.failed) setError("The quick action could not be applied to this ticket."); else toast(`Quick action applied: ${q.name}`); router.refresh(); }} />)}
                     <div className="my-1 border-t border-border" />
                   </>}
-                  <MI icon={<AlarmClock className="h-3.5 w-3.5" />} label="Set reminder" off={readOnly} onClick={go({ kind: "reminder" })} />
-                  <MI icon={<ClipboardList className="h-3.5 w-3.5" />} label="Create task" off={readOnly} onClick={go({ kind: "task" })} />
+                  {has("tasks") && <MI icon={<AlarmClock className="h-3.5 w-3.5" />} label="Set reminder" off={readOnly || closedCase} onClick={go({ kind: "reminder" })} />}
+                  {has("tasks") && <MI icon={<ClipboardList className="h-3.5 w-3.5" />} label="Create task" off={readOnly || closedCase} onClick={go({ kind: "task" })} />}
                   {listRow?.post_key && <MI icon={<MessagesSquare className="h-3.5 w-3.5" />} label={`View all comments on this post${listRow.post_tickets > 1 ? ` (${listRow.post_tickets})` : ""}`} href={`/cx/inbox?brand=${brand.id}&view=all&post=${encodeURIComponent(listRow.post_key)}`} />}
-                  <MI icon={<UserPlus className="h-3.5 w-3.5" />} label="Assign with note / media" off={editDisabled} onClick={go({ kind: "assign" })} />
+                  {has("assign") && <MI icon={<UserPlus className="h-3.5 w-3.5" />} label="Assign with note / media" off={editDisabled} onClick={go({ kind: "assign" })} />}
                   {isAdmin && <MI icon={<NotebookPen className="h-3.5 w-3.5" />} label="Leave a note for the agent" onClick={go({ kind: "coach" })} />}
                   <div className="my-1 border-t border-border" />
-                  <MI icon={<ArrowUpRight className="h-3.5 w-3.5" />} label="Escalate via email" off={readOnly} onClick={go({ kind: "escalate" })} />
-                  <MI icon={<Forward className="h-3.5 w-3.5" />} label="Forward" off={readOnly} onClick={go({ kind: "forward" })} />
-                  <MI icon={<Mail className="h-3.5 w-3.5" />} label="Compose mail" off={readOnly} onClick={go({ kind: "compose" })} />
+                  {has("send_email") && <>
+                    <MI icon={<ArrowUpRight className="h-3.5 w-3.5" />} label="Escalate via email" off={readOnly || closedCase} onClick={go({ kind: "escalate" })} />
+                    <MI icon={<Forward className="h-3.5 w-3.5" />} label="Forward" off={readOnly || closedCase} onClick={go({ kind: "forward" })} />
+                    <MI icon={<Mail className="h-3.5 w-3.5" />} label="Compose mail" off={readOnly || closedCase} onClick={go({ kind: "compose" })} />
+                  </>}
                   <div className="my-1 border-t border-border" />
-                  <MI icon={<Plus className="h-3.5 w-3.5" />} label="New child ticket" off={readOnly || !!detail.parent} onClick={go({ kind: "child" })} />
-                  {detail.parent
-                    ? <MI icon={<Unlink className="h-3.5 w-3.5" />} label={`Unlink from #${detail.parent.number}`} off={readOnly} onClick={async () => { close(); const r = await unlinkParentAction(brand.id, t.id); if (!r.ok) setError(r.error); else toast("Unlinked from the parent ticket"); router.refresh(); }} />
-                    : <MI icon={<GitBranch className="h-3.5 w-3.5" />} label="Link to parent ticket" off={readOnly || detail.children.length > 0} onClick={go({ kind: "parent" })} />}
-                  <MI icon={<GitMerge className="h-3.5 w-3.5" />} label="Merge tickets" off={editDisabled} onClick={go({ kind: "merge" })} />
+                  {has("link_merge") && <MI icon={<Plus className="h-3.5 w-3.5" />} label="New child ticket" off={readOnly || closedCase || !!detail.parent} onClick={go({ kind: "child" })} />}
+                  {!has("link_merge") ? null : detail.parent
+                    ? <MI icon={<Unlink className="h-3.5 w-3.5" />} label={`Unlink from #${detail.parent.number}`} off={readOnly || closedCase} onClick={async () => { close(); const r = await unlinkParentAction(brand.id, t.id); if (!r.ok) setError(r.error); else toast("Unlinked from the parent ticket"); router.refresh(); }} />
+                    : <MI icon={<GitBranch className="h-3.5 w-3.5" />} label="Link to parent ticket" off={readOnly || closedCase || detail.children.length > 0} onClick={go({ kind: "parent" })} />}
+                  {has("link_merge") && <MI icon={<GitMerge className="h-3.5 w-3.5" />} label="Merge tickets" off={editDisabled} onClick={go({ kind: "merge" })} />}
                   <div className="my-1 border-t border-border" />
                   <MI icon={<Download className="h-3.5 w-3.5" />} label="Download history (.txt)" href={`/api/cx/inbox/${t.id}/transcript?brand=${brand.id}`} />
                   <MI icon={<Download className="h-3.5 w-3.5" />} label="Download history (Excel)" href={`/api/cx/inbox/${t.id}/transcript?brand=${brand.id}&format=xlsx`} />
@@ -260,6 +269,13 @@ export function Conversation(props: Props) {
         {!live.lockedBy && live.viewers.length > 0 && (
           <div className="flex w-full items-center gap-1.5 rounded-md bg-surface-2 px-2.5 py-1.5 text-[12.5px] text-text-2">
             <Eye className="h-3.5 w-3.5" />{live.viewers.map((o) => `${o.name} is ${o.typing ? "typing a reply" : "viewing"}`).join(" · ")}
+          </div>
+        )}
+        {closedCase && !detail.locked && (
+          <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-surface-2 px-2.5 py-1.5 text-[12.5px] text-text-2" role="status">
+            <Lock className="h-3.5 w-3.5" />
+            <span className="flex-1">{t.crm_status === "ignored" ? "Ignored" : "Closed"}: this case is closed. Reopen it to reply, add a note or make changes. A new message from the customer starts a new ticket.</span>
+            {!reopenDisabled && canStatus("reopened") && <Button size="sm" variant="secondary" onClick={() => patch({ status: "reopened" })}>Reopen</Button>}
           </div>
         )}
         {detail.locked && <div className="flex w-full items-center gap-1.5 rounded-md bg-surface-2 px-2.5 py-1.5 text-[12.5px] text-text-2"><Lock className="h-3.5 w-3.5" />Locked: resolved more than {settings.lockDays} days ago. It can't be edited or reopened; a new customer message starts a new ticket.</div>}
@@ -289,8 +305,8 @@ export function Conversation(props: Props) {
                 replyTo={m.reply_to ? byId.get(m.reply_to) ?? null : null}
                 mentionNames={(m.mentions ?? []).map(agentName).filter(Boolean)}
                 onReply={m.direction === "in" && !disabled && (isEmail || (socialThread && !!m.external_id && !m.external_id.startsWith("tag:"))) ? () => setReplyTo(m) : undefined}
-                onModerate={moderatable && m.direction === "in" && !m.from_ticket && m.external_id && m.moderation !== "deleted" ? (a) => moderate(m, a) : undefined}
-                manage={!readOnlyRole && !m.from_ticket ? { ...sentReplyActions(m, t.channel_kind, threadKey, { rights: props.replyRights, me: me.id, latest: m.id === lastSentId }), net, run: (a, text) => manageReply(m, a, text) } : undefined}
+                onModerate={!m.from_ticket && !closedCase && commentActions(m, threadKey, canModerate).delete ? (a) => moderate(m, a) : undefined}
+                manage={!readOnlyRole && !closedCase && !m.from_ticket ? { ...sentReplyActions(m, t.channel_kind, threadKey, { rights: props.replyRights, me: me.id, latest: m.id === lastSentId }), net, run: (a, text) => manageReply(m, a, text) } : undefined}
                 bookmarked={bm.messages.includes(m.id)} onBookmark={m.from_ticket ? undefined : () => toggleBm(m.id)}
               />
             ))}
@@ -306,46 +322,46 @@ export function Conversation(props: Props) {
         <aside className="scroll-thin border-t border-border bg-surface px-4 py-3 xl:w-[300px] xl:shrink-0 xl:overflow-y-auto xl:border-t-0 xl:border-l" aria-label="Ticket properties">
           <div className="grid grid-cols-2 gap-2 xl:grid-cols-1">
             <Prop label="Status">
-              <Select value={t.crm_status} disabled={editDisabled} onChange={(e) => patch({ status: e.target.value as CrmStatus })} className="h-8 text-[12.5px]" aria-label="Status">
+              <Select value={t.crm_status} disabled={reopenDisabled} onChange={(e) => patch({ status: e.target.value as CrmStatus })} className="h-8 text-[12.5px]" aria-label="Status">
                 {["assigned", "responded"].includes(t.crm_status) && <option value={t.crm_status} disabled>{crmLabel(t.crm_status)}</option>}
-                {SETTABLE_STATUSES.map((s) => <option key={s.id} value={s.id} title={s.hint}>{s.label}</option>)}
+                {(closedCase ? SETTABLE_STATUSES.filter((s) => s.id === t.crm_status || s.id === "reopened") : SETTABLE_STATUSES).filter((s) => s.id === t.crm_status || canStatus(s.id)).map((s) => <option key={s.id} value={s.id} title={s.hint}>{s.id === "reopened" && closedCase ? "Reopen" : s.label}</option>)}
               </Select>
             </Prop>
             <Prop label="Priority">
-              <Select value={t.priority} disabled={editDisabled} onChange={(e) => patch({ priority: e.target.value as typeof t.priority })} className="h-8 text-[12.5px]" aria-label="Priority">
+              <Select value={t.priority} disabled={editDisabled || !has("triage")} onChange={(e) => patch({ priority: e.target.value as typeof t.priority })} className="h-8 text-[12.5px]" aria-label="Priority">
                 {["urgent", "high", "normal", "low"].map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
               </Select>
             </Prop>
             <Prop label="Severity">
-              <Select value={t.severity ?? ""} disabled={editDisabled} onChange={(e) => patch({ severity: e.target.value || null })} className="h-8 text-[12.5px]" aria-label="Severity">
+              <Select value={t.severity ?? ""} disabled={editDisabled || !has("triage")} onChange={(e) => patch({ severity: e.target.value || null })} className="h-8 text-[12.5px]" aria-label="Severity">
                 <option value="">Not set</option>
                 {[...new Set([...props.severities, ...(t.severity ? [t.severity] : [])])].map((s) => <option key={s} value={s}>{s}</option>)}
               </Select>
             </Prop>
             <Prop label={`Sentiment${(t as unknown as { sentiment_manual?: boolean }).sentiment_manual ? " (manual)" : ""}`}>
-              <Select value={t.sentiment ?? ""} disabled={editDisabled} onChange={(e) => e.target.value && patch({ sentiment: e.target.value as "positive" })} className="h-8 text-[12.5px]" aria-label="Sentiment">
+              <Select value={t.sentiment ?? ""} disabled={editDisabled || !has("triage")} onChange={(e) => e.target.value && patch({ sentiment: e.target.value as "positive" })} className="h-8 text-[12.5px]" aria-label="Sentiment">
                 {!t.sentiment && <option value="">n/a</option>}
                 {["positive", "neutral", "negative", "mixed"].map((s) => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
               </Select>
             </Prop>
             <Prop label="Assignee">
               <div className="flex gap-1">
-                <Select value={t.assignee_id ?? ""} disabled={editDisabled} onChange={(e) => patch({ assignee_id: e.target.value || null })} className="h-8 min-w-0 flex-1 text-[12.5px]" aria-label="Assignee">
+                <Select value={t.assignee_id ?? ""} disabled={editDisabled || !has("assign")} onChange={(e) => patch({ assignee_id: e.target.value || null })} className="h-8 min-w-0 flex-1 text-[12.5px]" aria-label="Assignee">
                   <option value="">Unassigned</option>
                   {agents.map((a) => <option key={a.id} value={a.id}>{a.id === me.id ? `${a.name} (me)` : a.name}{a.role ? ` · ${a.role}` : ""}</option>)}
                 </Select>
-                <button type="button" disabled={editDisabled} title="Assign with a note and media" onClick={() => setDialog({ kind: "assign" })} className="rounded-md border border-border-strong px-1.5 text-text-2 hover:bg-surface-3 disabled:opacity-40"><Paperclip className="h-3.5 w-3.5" /></button>
+                {has("assign") && <button type="button" disabled={editDisabled} title="Assign with a note and media" onClick={() => setDialog({ kind: "assign" })} className="rounded-md border border-border-strong px-1.5 text-text-2 hover:bg-surface-3 disabled:opacity-40"><Paperclip className="h-3.5 w-3.5" /></button>}
               </div>
             </Prop>
             <Prop label="Team">
-              <TeamInput value={t.team} teams={teams} disabled={editDisabled} onSave={(v) => patch({ team: v })} />
+              <TeamInput value={t.team} teams={teams} disabled={editDisabled || !has("triage")} onSave={(v) => patch({ team: v })} />
             </Prop>
           </div>
           <Prop label="Tags" className="mt-2">
-            <TagEditor tags={t.tags ?? []} disabled={editDisabled} onAdd={(v) => patch({ addTags: [v] })} onRemove={(v) => patch({ removeTags: [v] })} />
+            <TagEditor tags={t.tags ?? []} disabled={editDisabled || !has("content_tags")} onAdd={(v) => patch({ addTags: [v] })} onRemove={(v) => patch({ removeTags: [v] })} />
           </Prop>
 
-          <Section title={`Tasks${tasks.length ? ` (${tasks.filter((k) => !["done", "cancelled"].includes(k.status)).length} open)` : ""}`} action={!readOnly && <SmallBtn onClick={() => setDialog({ kind: "task" })}><Plus className="h-3 w-3" />Task</SmallBtn>}>
+          <Section title={`Tasks${tasks.length ? ` (${tasks.filter((k) => !["done", "cancelled"].includes(k.status)).length} open)` : ""}`} action={!readOnly && !closedCase && has("tasks") && <SmallBtn onClick={() => setDialog({ kind: "task" })}><Plus className="h-3 w-3" />Task</SmallBtn>}>
             {tasks.length === 0 ? <p className="text-[12px] text-text-3">No tasks. Create one to follow up on this ticket.</p> : (
               <ul className="space-y-1">
                 {tasks.map((k) => {
@@ -360,7 +376,7 @@ export function Conversation(props: Props) {
                           {taskStatusLabel(k.status)}{k.due_at ? ` · due ${dateTimeLabel(k.due_at)}` : ""}{k.assignee_name ? ` · ${k.assignee_name}` : ""}
                         </span>
                       </div>
-                      {!readOnly && <button className="rounded p-0.5 text-text-3 hover:bg-surface-3 hover:text-text" aria-label="Edit task" onClick={() => setDialog({ kind: "task", existing: k })}><Pencil className="h-3 w-3" /></button>}
+                      {!readOnly && has("tasks") && <button className="rounded p-0.5 text-text-3 hover:bg-surface-3 hover:text-text" aria-label="Edit task" onClick={() => setDialog({ kind: "task", existing: k })}><Pencil className="h-3 w-3" /></button>}
                     </li>
                   );
                 })}
@@ -368,7 +384,7 @@ export function Conversation(props: Props) {
             )}
           </Section>
 
-          <Section title="Reminders" action={!readOnly && <SmallBtn onClick={() => setDialog({ kind: "reminder" })}><Plus className="h-3 w-3" />Add</SmallBtn>}>
+          <Section title="Reminders" action={!readOnly && !closedCase && has("tasks") && <SmallBtn onClick={() => setDialog({ kind: "reminder" })}><Plus className="h-3 w-3" />Add</SmallBtn>}>
             {detail.reminders.length === 0 ? <p className="text-[12px] text-text-3">No reminders.</p> : (
               <ul className="space-y-1">
                 {detail.reminders.map((r) => (
@@ -379,7 +395,7 @@ export function Conversation(props: Props) {
                       {r.note && <span className="block truncate text-text-2">{r.note}</span>}
                       <span className="block text-text-3">{r.user_ids.map(agentName).filter(Boolean).join(", ")}</span>
                     </div>
-                    {!readOnly && <button className="rounded p-0.5 text-text-3 hover:bg-surface-3 hover:text-text" aria-label="Edit reminder" onClick={() => setDialog({ kind: "reminder", existing: r })}><Pencil className="h-3 w-3" /></button>}
+                    {!readOnly && has("tasks") && <button className="rounded p-0.5 text-text-3 hover:bg-surface-3 hover:text-text" aria-label="Edit reminder" onClick={() => setDialog({ kind: "reminder", existing: r })}><Pencil className="h-3 w-3" /></button>}
                   </li>
                 ))}
               </ul>
@@ -387,7 +403,7 @@ export function Conversation(props: Props) {
           </Section>
 
           {(detail.parent || detail.children.length > 0) && (
-            <Section title={detail.parent ? "Parent ticket" : `Child tickets (${detail.children.filter((c) => !["solved", "closed", "ignored"].includes(c.crm_status)).length} open)`} action={!detail.parent && !readOnly && <SmallBtn onClick={() => setDialog({ kind: "child" })}><Plus className="h-3 w-3" />Child</SmallBtn>}>
+            <Section title={detail.parent ? "Parent ticket" : `Child tickets (${detail.children.filter((c) => !["solved", "closed", "ignored"].includes(c.crm_status)).length} open)`} action={!detail.parent && !readOnly && !closedCase && has("link_merge") && <SmallBtn onClick={() => setDialog({ kind: "child" })}><Plus className="h-3 w-3" />Child</SmallBtn>}>
               <ul className="space-y-1">
                 {(detail.parent ? [detail.parent] : detail.children).map((c) => (
                   <li key={c.id} className="flex items-center gap-1.5 text-[12px]">
@@ -403,7 +419,7 @@ export function Conversation(props: Props) {
 
           <Section title="Classification & fields">
             {props.fieldDefs.length || props.tree.length ? (
-              <FieldsPanel brand={brand.id} ticketId={t.id} defs={props.fieldDefs} tree={props.tree} values={detail.fields.values} classificationIds={detail.fields.classificationIds} disabled={editDisabled} />
+              <FieldsPanel brand={brand.id} ticketId={t.id} defs={props.fieldDefs} tree={props.tree} values={detail.fields.values} classificationIds={detail.fields.classificationIds} disabled={editDisabled || !has("classify")} />
             ) : (
               <p className="text-[12px] text-text-3">No classification or custom fields defined yet. <Link href={`/cx/settings/fields?brand=${brand.id}`} className="text-link hover:underline">Set them up →</Link></p>
             )}
@@ -424,7 +440,7 @@ export function Conversation(props: Props) {
             {t.first_response_at && <KeyValue label="Responded">{dateTimeLabel(t.first_response_at)}</KeyValue>}
           </Section>
 
-          {ai && (
+          {ai && has("ai_summary") && (
             <Section title="AI summary" action={<SmallBtn onClick={async () => { setBusy("sum"); const r = await summarizeAction(brand.id, t.id); setBusy(null); if (r.ok) setSummary(r.data ?? "No summary returned."); else setError(r.error); }}><Sparkles className="h-3 w-3" />{busy === "sum" ? "Working…" : summary ? "Refresh" : "Summarise"}</SmallBtn>}>
               {summary ? <p className="text-[12.5px] whitespace-pre-wrap text-text">{summary}</p> : <p className="text-[12px] text-text-3">Summarise the thread: issue, actions so far, next step.</p>}
             </Section>
@@ -539,6 +555,7 @@ type ManageReply = { edit: boolean; delete: boolean; net: string; run: (action: 
 
 function Message({ chat, m, sourceUrl, align, brand, ai, lang, collapsible, defaultOpen, replyTo, mentionNames, onReply, bookmarked, onBookmark, onModerate, manage }: { chat?: boolean; m: Item; sourceUrl: string | null; align: "split" | "left"; brand: string; ai: boolean; lang: string; collapsible: boolean; defaultOpen: boolean; replyTo: MessageRow | null; mentionNames: string[]; onReply?: () => void; bookmarked?: boolean; onBookmark?: () => void; onModerate?: (action: "hide" | "unhide" | "delete") => void; manage?: ManageReply }) {
   const [open, setOpen] = useState(defaultOpen);
+  const canTranslate = useFeatures()("translate");
   const [editing, setEditing] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const saveEdit = async () => {
@@ -581,7 +598,7 @@ function Message({ chat, m, sourceUrl, align, brand, ai, lang, collapsible, defa
           {m.edited_at && m.moderation !== "deleted" && <span title={`Edited ${dateTimeLabel(m.edited_at)}`}>Edited</span>}
           {manage?.edit && editing === null && <button type="button" onClick={() => setEditing(m.body)} className="inline-flex items-center gap-0.5 text-link hover:underline" title={`Change this reply on ${manage.net}`}><Pencil className="h-3 w-3" />Edit</button>}
           {manage?.delete && editing === null && <button type="button" onClick={() => manage.run("delete")} className="text-critical-ink hover:underline" title={`Remove this reply from ${manage.net}`}>Delete</button>}
-          {ai && m.direction === "in" && (
+          {ai && m.direction === "in" && canTranslate && (
             <button type="button" disabled={trBusy} onClick={async () => { if (tr) return setTr(null); setTrBusy(true); const r = await translateMessageAction(brand, m.id, lang); setTrBusy(false); setTr(r.ok ? r.data ?? "No translation returned." : r.error); }} className="inline-flex items-center gap-0.5 text-link hover:underline">
               <Languages className="h-3 w-3" />{trBusy ? "Translating…" : tr ? "Hide translation" : `Translate`}
             </button>
@@ -616,6 +633,8 @@ function Message({ chat, m, sourceUrl, align, brand, ai, lang, collapsible, defa
 }
 
 function Attachments({ list }: { list: Attachment[] }) {
+  // Images preview for everyone; other files open (or save) only with "Download attachments".
+  const canSave = useFeatures()("download_attachments");
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5">
       {list.map((a, i) =>
@@ -627,7 +646,7 @@ function Attachments({ list }: { list: Attachment[] }) {
         ) : (
           <span key={i} className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 text-[11.5px] text-text-2">
             {a.url ? <FileText className="h-3 w-3" /> : <Paperclip className="h-3 w-3" />}
-            {a.url ? <a href={a.url} target="_blank" rel="noreferrer" className="text-link">{a.name ?? a.type}</a> : a.name ?? a.type}
+            {a.url && canSave ? <a href={a.url} target="_blank" rel="noreferrer" className="text-link">{a.name ?? a.type}</a> : a.name ?? a.type}
             {a.size ? ` · ${fmtSize(a.size)}` : ""}
           </span>
         ),

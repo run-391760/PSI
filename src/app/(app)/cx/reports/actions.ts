@@ -104,8 +104,10 @@ export async function drillItemsAction(projectId: string, spec: DrillSpec, page 
 export async function drillDeleteCommentAction(projectId: string, ticketId: string): Promise<ActionResult<null>> {
   try {
     const user = await brand(projectId);
+    const { requireReopened } = await import("@/lib/cx/inbox/store");
+    await requireReopened(projectId, [ticketId], "delete its comment");
     const { deleteTicketComment } = await import("@/lib/cx/inbox/social");
-    await deleteTicketComment(projectId, ticketId, user.name || user.email);
+    await deleteTicketComment(projectId, ticketId, { id: user.id, name: user.name || user.email });
     revalidatePath("/cx/inbox");
     return { ok: true, data: null };
   } catch (e) {
