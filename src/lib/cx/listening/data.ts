@@ -360,15 +360,60 @@ export async function updateMentionLabels(projectId: string, id: string, patch: 
 }
 
 /** Turn a mention into an inbox ticket: contact (by source handle) + ticket + first inbound message. */
+/**
+ * Turn a listening mention into an inbox ticket, bucketed so the same conversation is not opened twice
+ * (see src/lib/cx/inbox/bucket.ts). One person writing to one of the brand's pages is one ticket, whether they
+ * tagged it or used a hashtag; tagging two different pages opens one ticket per page, because different teams
+ * answer them. The same post arriving again by another route is recognised and skipped.
+ *
+ * Returns the ticket the mention is filed under. `existing` is true when nothing new was created; `threaded` is
+ * true when the mention joined a ticket that was already open; `alsoCreated` counts the extra tickets opened for
+ * the other pages a post tagged.
+ */
 export async function createTicketFromMention(projectId: string, mentionId: string) {
   return transaction(async (q) => {
     const [m] = await q<Mention>("SELECT * FROM cx_mentions WHERE id=$1 AND project_id=$2", [mentionId, projectId]);
     if (!m) throw new AppError("Mention not found.", 404);
     if (m.ticket_id) {
       const [t] = await q<{ id: string; number: number }>("SELECT id, number FROM cx_tickets WHERE id=$1", [m.ticket_id]);
-      if (t) return { ticketId: t.id, number: t.number, existing: true };
+      if (t) return { ticketId: t.id, number: t.number, existing: true, threaded: false, alsoCreated: 0 };
     }
     const handle = m.author_handle ?? m.author;
+    const { decideBucket, ownProfiles, rememberItem, setConversationKey } = await import("@/lib/cx/inbox/bucket-store");
+    const profiles = await ownProfiles(q, projectId);
+    const decision = await decideBucket(q, projectId, {
+      source: m.source, externalId: m.external_id, url: m.url, author: m.author, authorHandle: m.author_handle, title: m.title, body: m.body,
+    }, profiles);
+
+    // The same post, reaching us again by another route: link the mention to the ticket already holding it.
+    if (decision.action === "duplicate") {
+      const [t] = await q<{ id: string; number: number }>("SELECT id, number FROM cx_tickets WHERE id=$1", [decision.ticketId]);
+      if (t) {
+        await q("UPDATE cx_mentions SET ticket_id=$2, status='actioned' WHERE id=$1", [m.id, t.id]);
+        return { ticketId: t.id, number: t.number, existing: true, threaded: false, alsoCreated: 0 };
+      }
+    }
+
+    const body = [m.title, m.body, m.url].filter(Boolean).join("\n\n");
+
+    // The same person already has this conversation open: a new message on it, not a new ticket.
+    if (decision.action === "thread") {
+      const [t] = await q<{ id: string; number: number }>("SELECT id, number FROM cx_tickets WHERE id=$1", [decision.ticketId]);
+      if (t) {
+        const msgId = randomUUID();
+        await q("INSERT INTO cx_messages(id,ticket_id,direction,author_name,body,external_id,created_at) VALUES($1,$2,'in',$3,$4,$5,COALESCE($6::timestamptz,now()))", [
+          msgId, t.id, m.author, body, m.external_id, m.published_at,
+        ]);
+        await q("UPDATE cx_tickets SET updated_at=now() WHERE id=$1", [t.id]);
+        await q("UPDATE cx_mentions SET ticket_id=$2, status='actioned' WHERE id=$1", [m.id, t.id]);
+        await rememberItem(q, projectId, decision.bucket.itemKey, t.id, msgId);
+        await q("INSERT INTO cx_inbox_events(id,ticket_id,actor,kind,detail) VALUES($1,$2,'Listening','bucket',$3)", [
+          randomUUID(), t.id, `Added to this ticket: same person, same profile (${decision.bucket.reason.replace(/_/g, " ")})`,
+        ]);
+        return { ticketId: t.id, number: t.number, existing: true, threaded: true, alsoCreated: 0 };
+      }
+    }
+
     let [contact] = await q<{ id: string }>("SELECT id FROM cx_contacts WHERE project_id=$1 AND handles->>$2 = $3 LIMIT 1", [projectId, m.source, handle]);
     if (!contact) {
       contact = { id: randomUUID() };
@@ -381,20 +426,47 @@ export async function createTicketFromMention(projectId: string, mentionId: stri
         JSON.stringify(["listening"]),
       ]);
     } else await q("UPDATE cx_contacts SET last_seen=now() WHERE id=$1", [contact.id]);
-    const [{ n }] = await q<{ n: number }>("SELECT COALESCE(MAX(number),0)+1 n FROM cx_tickets WHERE project_id=$1", [projectId]);
-    const id = randomUUID();
     const subject = (m.title || m.body).replace(/\s+/g, " ").slice(0, 120) || `Mention by ${m.author}`;
     const priority = m.sentiment === "negative" && ["complaint", "cancellation"].includes(m.intent ?? "") ? "high" : "normal";
-    await q(
-      `INSERT INTO cx_tickets(id,project_id,number,subject,status,priority,channel_kind,contact_id,tags,sentiment,intent,language,external_thread_id)
-       VALUES($1,$2,$3,$4,'new',$5,$6,$7,$8::jsonb,$9,$10,$11,$12)`,
-      [id, projectId, n, subject, priority, m.source, contact.id, JSON.stringify(["listening", ...m.tags].slice(0, 10)), m.sentiment, m.intent, m.language, m.external_id],
-    );
-    const body = [m.title, m.body, m.url].filter(Boolean).join("\n\n");
-    await q("INSERT INTO cx_messages(id,ticket_id,direction,author_name,body,external_id,created_at) VALUES($1,$2,'in',$3,$4,$5,COALESCE($6::timestamptz,now()))", [
-      randomUUID(), id, m.author, body, m.external_id, m.published_at,
-    ]);
-    await q("UPDATE cx_mentions SET ticket_id=$2, status='actioned' WHERE id=$1", [m.id, id]);
-    return { ticketId: id, number: n, existing: false };
+    const bucket = decision.action === "create" ? decision.bucket : decision.action === "thread" ? decision.bucket : null;
+    const keys = bucket?.conversationKeys ?? [];
+    const audiences = bucket?.audiences ?? [];
+
+    /** One ticket for one of the pages the post addressed. */
+    const makeTicket = async (conversationKey: string | null, channelId: string | null) => {
+      const [{ n }] = await q<{ n: number }>("SELECT COALESCE(MAX(number),0)+1 n FROM cx_tickets WHERE project_id=$1", [projectId]);
+      const id = randomUUID();
+      await q(
+        `INSERT INTO cx_tickets(id,project_id,number,subject,status,priority,channel_kind,channel_id,contact_id,tags,sentiment,intent,language,external_thread_id)
+         VALUES($1,$2,$3,$4,'new',$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13)`,
+        [id, projectId, n, subject, priority, m.source, channelId, contact!.id, JSON.stringify(["listening", ...m.tags].slice(0, 10)), m.sentiment, m.intent, m.language, m.external_id],
+      );
+      const msgId = randomUUID();
+      await q("INSERT INTO cx_messages(id,ticket_id,direction,author_name,body,external_id,created_at) VALUES($1,$2,'in',$3,$4,$5,COALESCE($6::timestamptz,now()))", [
+        msgId, id, m.author, body, m.external_id, m.published_at,
+      ]);
+      if (conversationKey && bucket) await setConversationKey(q, id, conversationKey, bucket.reason);
+      return { id, number: n, msgId };
+    };
+
+    // The page the post addressed, when it names one of ours. "brand" is not a channel, so it stays null.
+    const channelOf = (audience: string) => (audience === "brand" ? null : audience);
+    const primary = await makeTicket(keys[0] ?? null, channelOf(audiences[0] ?? "brand"));
+    if (bucket) await rememberItem(q, projectId, bucket.itemKey, primary.id, primary.msgId);
+    await q("UPDATE cx_mentions SET ticket_id=$2, status='actioned' WHERE id=$1", [m.id, primary.id]);
+
+    // A post that tagged more than one of the brand's pages: one ticket each, cross-referenced so an agent on
+    // either can see the other.
+    let alsoCreated = 0;
+    for (let i = 1; i < keys.length; i++) {
+      const extra = await makeTicket(keys[i], channelOf(audiences[i]));
+      alsoCreated++;
+      for (const [a, b] of [[primary, extra], [extra, primary]] as const)
+        await q("INSERT INTO cx_inbox_events(id,ticket_id,actor,kind,detail) VALUES($1,$2,'Listening','bucket',$3)", [
+          randomUUID(), a.id, `The same post also tagged another profile: ticket #${b.number}`,
+        ]);
+    }
+    return { ticketId: primary.id, number: primary.number, existing: false, threaded: false, alsoCreated };
   });
 }
+

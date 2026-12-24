@@ -21,7 +21,7 @@ const SECTIONS: { label: string; items: AdminCard[] }[] = [
     label: "Tickets & data",
     items: [
       { href: "/cx/settings/fields", label: "Fields & classification", icon: Tags, description: "Classification tree, additional info and custom fields (CSV import).", perm: "page:settings.fields" },
-      { href: "/cx/settings/users", label: "Data import", icon: Upload, description: "CSV imports: users (Users → Upload users) and classifications (Fields).", perm: "page:settings.team" },
+      { href: "/cx/settings/users?dlg=upload", label: "Data import", icon: Upload, description: "Import users from a CSV. Classifications import under Fields & classification.", perm: "page:settings.team" },
       { href: "/cx/settings/api", label: "API & webhooks", icon: Code2, description: "REST API tokens, outbound webhooks and external lookups.", perm: "page:settings.api" },
     ],
   },
@@ -47,7 +47,7 @@ const SECTIONS: { label: string; items: AdminCard[] }[] = [
 export default async function AdminHubPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { el, ctx } = await settingsPage(await searchParams, { title: "Admin", path: "/cx/settings/admin", perm: null });
   if (!ctx) return el;
-  const link = (h: string) => (h.startsWith("/cx") ? `${h}?brand=${ctx.brand.id}` : h);
+  const link = (h: string) => (h.startsWith("/cx") ? `${h}${h.includes("?") ? "&" : "?"}brand=${ctx.brand.id}` : h);
   return (
     <Page>
       <SettingsHeader title="Admin" ctx={ctx} description="Every administration page for this brand, plus how the workspace looks for you." />

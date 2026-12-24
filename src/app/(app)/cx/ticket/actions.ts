@@ -16,12 +16,12 @@ const act = async (brand: string, u: { id: string }) => (await import("@/lib/cx/
  * already has a ticket returns that ticket (`existing: true`). Open it at `/cx/ticket/<id>?brand=<brand>`.
  * Used by All Messages mention cards and by the report drill-down drawer (WP-K4).
  */
-export async function createTicketFromMentionAction(brand: string, mentionId: string): Promise<ActionResult<{ id: string; number: number; existing: boolean }>> {
+export async function createTicketFromMentionAction(brand: string, mentionId: string): Promise<ActionResult<{ id: string; number: number; existing: boolean; threaded: boolean; alsoCreated: number }>> {
   return runOps(brand, async (u) => {
     await act(brand, u);
     if (!mentionId || mentionId.length > 64) throw new AppError("Mention not found.", 404);
     const r = await createTicketFromMention(brand, mentionId);
-    return { id: r.ticketId, number: r.number, existing: r.existing };
+    return { id: r.ticketId, number: r.number, existing: r.existing, threaded: r.threaded, alsoCreated: r.alsoCreated };
   }, { paths: PATHS });
 }
 

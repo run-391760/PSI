@@ -144,7 +144,7 @@ export function AutomationClient({ brand, rules, canned, agents, teams }: Props)
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-[1fr_140px]">
               <Field label="Title" htmlFor="cn-t"><Input id="cn-t" autoFocus value={cannedDraft.title} onChange={(e) => setCannedDraft({ ...cannedDraft, title: e.target.value })} placeholder="Refund policy" /></Field>
-              <Field label="Shortcut" htmlFor="cn-s"><Input id="cn-s" value={cannedDraft.shortcut} onChange={(e) => setCannedDraft({ ...cannedDraft, shortcut: e.target.value })} placeholder="refund" /></Field>
+              <Field label="Shortcut" htmlFor="cn-s"><Input id="cn-s" value={cannedDraft.shortcut} onChange={(e) => setCannedDraft({ ...cannedDraft, shortcut: e.target.value })} placeholder="e.g. thanks" /></Field>
             </div>
             <Field label="Text" htmlFor="cn-b" hint="{{first_name}}, {{name}}, {{ticket}}, {{brand}}, {{agent}} are filled in when inserted."><Textarea id="cn-b" rows={7} value={cannedDraft.body} onChange={(e) => setCannedDraft({ ...cannedDraft, body: e.target.value })} placeholder={"Hi {{first_name}},\n\nThanks for reaching out about ticket {{ticket}}…\n\n{{agent}}, {{brand}}"} /></Field>
           </div>
@@ -163,7 +163,7 @@ function RuleDialog({ draft, agents, teams, onClose, onSave, error, saving }: { 
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={saving} onClick={() => onSave(d)}>Save rule</Button></>}>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-          <Field label="Name" htmlFor="r-n"><Input id="r-n" autoFocus value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder={d.kind === "route" ? "Churn risk to Retention" : "Tag refunds"} /></Field>
+          <Field label="Name" htmlFor="r-n"><Input id="r-n" autoFocus value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder={d.kind === "route" ? "e.g. Complaints to the escalations team" : "e.g. Tag document queries"} /></Field>
           <label className="flex items-center gap-2 self-end pb-2 text-[13px] text-text"><Checkbox checked={d.active} onChange={(e) => setD({ ...d, active: e.target.checked })} />Active</label>
         </div>
         <div>
@@ -204,7 +204,7 @@ function RuleDialog({ draft, agents, teams, onClose, onSave, error, saving }: { 
               <Field label="Add tags" htmlFor="r-tg"><Input id="r-tg" value={d.tags} onChange={(e) => setD({ ...d, tags: e.target.value })} placeholder="vip, churn" /></Field>
             </div>
           ) : (
-            <Field label="Add tags" htmlFor="r-tg2"><Input id="r-tg2" value={d.tags} onChange={(e) => setD({ ...d, tags: e.target.value })} placeholder="refund, billing" /></Field>
+            <Field label="Add tags" htmlFor="r-tg2"><Input id="r-tg2" value={d.tags} onChange={(e) => setD({ ...d, tags: e.target.value })} placeholder="e.g. account, documents" /></Field>
           )}
         </div>
       </div>

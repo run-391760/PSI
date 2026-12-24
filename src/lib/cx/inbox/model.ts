@@ -5,6 +5,8 @@
  * rules, reminders, ticket locking, collision locks, @mentions, user journey windows and transcripts.
  */
 
+import { exportDateTime } from "@/lib/format";
+
 // ---------------------------------------------------------------- CRM statuses
 
 export type BaseStatus = "new" | "open" | "pending" | "on_hold" | "solved" | "closed";
@@ -508,16 +510,17 @@ export function hms(ms: number | null | undefined) {
 }
 /** Plain-text conversation history (public messages, private notes and activity). */
 export function transcriptText(t: { number: number; subject: string; channel: string; contact: string; status: string; link?: string }, messages: { direction: string; author_name: string; body: string; created_at: string; attachments?: { name?: string }[] }[], events: { actor: string; detail: string; created_at: string }[] = []) {
-  const lines = [`Ticket #${t.number}: ${t.subject}`, `Channel: ${t.channel} · Customer: ${t.contact} · Status: ${t.status}`, ...(t.link ? [`Link: ${t.link}`] : []), `Exported: ${new Date().toISOString()}`, "".padEnd(60, "=")];
+  // Times read as times, in one stated zone, not raw UTC ISO strings (TQ-012).
+  const lines = [`Ticket #${t.number}: ${t.subject}`, `Channel: ${t.channel} · Customer: ${t.contact} · Status: ${t.status}`, ...(t.link ? [`Link: ${t.link}`] : []), `Exported: ${exportDateTime(new Date())} IST`, "".padEnd(60, "=")];
   for (const m of messages) {
     const who = m.direction === "in" ? `${m.author_name || "Customer"} (customer)` : m.direction === "note" ? `${m.author_name} (private note)` : `${m.author_name} (agent)`;
-    lines.push("", `[${m.created_at}] ${who}`, toPlainText(m.body));
+    lines.push("", `[${exportDateTime(m.created_at)} IST] ${who}`, toPlainText(m.body));
     const a = (m.attachments ?? []).map((x) => x.name).filter(Boolean);
     if (a.length) lines.push(`Attachments: ${a.join(", ")}`);
   }
   if (events.length) {
     lines.push("", "".padEnd(60, "="), "Activity");
-    for (const e of events) lines.push(`[${e.created_at}] ${e.actor} ${e.detail}`);
+    for (const e of events) lines.push(`[${exportDateTime(e.created_at)} IST] ${e.actor} ${e.detail}`);
   }
   return lines.join("\n");
 }

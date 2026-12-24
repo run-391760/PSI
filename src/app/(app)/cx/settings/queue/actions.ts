@@ -49,3 +49,24 @@ export const previewBulkCloseAction = async (brand: string, date: string, time: 
   superAdmin(brand, async () => { const { previewBulkClose } = await import("@/lib/cx/inbox/bulk-close"); return previewBulkClose(brand, istMoment(date, time), filter); });
 export const bulkCloseAction = async (brand: string, date: string, time: string, label: string, filter: BulkCloseFilter = {}) =>
   superAdmin(brand, async (u) => { const { bulkCloseBefore } = await import("@/lib/cx/inbox/bulk-close"); return bulkCloseBefore(brand, istMoment(date, time), u, label.slice(0, 160), filter); });
+
+// ---------------------------------------------------------------- merge duplicate tickets
+
+/**
+ * Folding duplicate tickets together needs the same permission as merging two by hand ("Merge tickets, child and
+ * parent tickets"), because that is exactly what it does, in bulk.
+ */
+const merger = <T,>(brand: string, fn: (u: { id: string; name: string }) => Promise<T>) =>
+  act(brand, async (u) => { await requirePermission(brand, u.id, "link_merge", "merge duplicate tickets"); return fn(u); });
+
+export const previewDuplicatesAction = async (brand: string, opts: { days?: number; skipAnswered?: boolean } = {}) =>
+  merger(brand, async () => {
+    const { previewMerge } = await import("@/lib/cx/inbox/merge");
+    return previewMerge(brand, { days: opts.days, skipAnswered: opts.skipAnswered });
+  });
+
+export const mergeDuplicatesAction = async (brand: string, opts: { days?: number; skipAnswered?: boolean; keys?: string[] } = {}) =>
+  merger(brand, async (u) => {
+    const { mergeDuplicates } = await import("@/lib/cx/inbox/merge");
+    return mergeDuplicates(brand, u, { days: opts.days, skipAnswered: opts.skipAnswered, keys: opts.keys?.slice(0, 500) });
+  });

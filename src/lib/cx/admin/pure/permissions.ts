@@ -59,11 +59,15 @@ export const ACTION_PERMS = [
   { key: "triage", label: "Set priority, severity, sentiment and team", group: "Tickets", tab: "monitor" },
   { key: "tasks", label: "Tasks and reminders on tickets", group: "Tickets", tab: "monitor" },
   { key: "link_merge", label: "Merge tickets, child and parent tickets", group: "Tickets", tab: "monitor" },
+  { key: "act_others", label: "Reply to and change tickets assigned to someone else", group: "Tickets", tab: "monitor" },
   { key: "download_attachments", label: "Download attachments", group: "Tickets", tab: "monitor" },
   { key: "filters", label: "Filter and search ticket lists", group: "Lists & views", tab: "monitor" },
   { key: "stats", label: "See the statistics strip", group: "Lists & views", tab: "monitor" },
   { key: "listening_act", label: "Act on listening mentions (ticket, read, spam, sentiment)", group: "Listening", tab: "monitor" },
+  { key: "topics_manage", label: "Create, edit and delete listening topics", group: "Listening", tab: "monitor" },
+  { key: "clusters_manage", label: "Create, edit and delete clusters (profile groups)", group: "Listening", tab: "monitor" },
   { key: "export", label: "Export tickets and reports", group: "Data", tab: "monitor" },
+  { key: "export_all", label: "Export other people's tickets (not only own)", group: "Data", tab: "monitor" },
   { key: "delete", label: "Delete tickets and contacts", group: "Data", tab: "monitor" },
   { key: "view_pii", label: "See unmasked email / phone", group: "Privacy", tab: "monitor" },
   { key: "reveal_pii", label: "Reveal masked data (logged)", group: "Privacy", tab: "monitor" },
@@ -84,8 +88,8 @@ const AGENT_ACTIONS: ActionPerm[] = [
   "reply_public", "reply_private", "comment_from", "templates", "kb_insert", "attach", "linkedin_tag", "send_email", "manage_own_replies", "moderate_comments",
   "ai_suggest", "ai_rewrite", "ai_summary", "translate", "dictate",
   "status:open", "status:wip", "status:follow_up", "status:pending", "status:on_hold", "status:solved", "status:closed", "status:ignored", "status:reopened",
-  "new_ticket", "assign", "bulk", "quick_actions", "classify", "content_tags", "triage", "tasks", "link_merge", "download_attachments",
-  "filters", "stats", "listening_act", "export", "view_pii",
+  "new_ticket", "assign", "bulk", "quick_actions", "classify", "content_tags", "triage", "tasks", "link_merge", "act_others", "download_attachments",
+  "filters", "stats", "listening_act", "topics_manage", "clusters_manage", "export", "view_pii",
 ];
 /** Look-only features: viewers keep them. */
 const VIEW_ACTIONS: ActionPerm[] = ["filters", "stats", "translate", "ai_summary", "download_attachments"];
@@ -98,6 +102,9 @@ export const ADDED_FEATURES: ActionPerm[] = [
   "status:reopened", "new_ticket", "triage", "tasks", "link_merge", "filters", "stats", "listening_act", "moderate_comments",
   "reply_public", "reply_private", "status:open", "status:wip", "status:follow_up", "status:pending", "status:on_hold", "status:solved", "status:closed", "status:ignored",
   "assign", "bulk", "classify", "content_tags", "download_attachments", "export",
+  // Rights that existed in practice and have only now been given a name, so no role loses what it already did.
+  // "export_all" is deliberately absent: exporting other people's tickets is granted on purpose, never inherited.
+  "act_others", "topics_manage", "clusters_manage",
 ];
 
 /** Defaults of the built-in roles. */

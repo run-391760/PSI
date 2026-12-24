@@ -49,6 +49,7 @@ export function TicketView(props: Props & { prefs: Parameters<typeof PrefsProvid
               <div className="w-56 p-1 text-[13px]">
                 <a onClick={close} href={`/api/cx/inbox/${t.id}/transcript?brand=${brand.id}`} className="block rounded px-2 py-1.5 text-text hover:bg-surface-3">Download transcript (.txt)</a>
                 <a onClick={close} href={`/api/cx/inbox/${t.id}/transcript?brand=${brand.id}&format=xlsx`} className="block rounded px-2 py-1.5 text-text hover:bg-surface-3">Download history (Excel)</a>
+                <a onClick={close} href={`/api/cx/inbox/${t.id}/transcript?brand=${brand.id}&notes=0`} className="block rounded px-2 py-1.5 text-text hover:bg-surface-3">Download without private notes (.txt)</a>
               </div>
             )}
           </Menu>

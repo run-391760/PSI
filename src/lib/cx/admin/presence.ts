@@ -35,7 +35,7 @@ export async function heartbeat(userId: string, name: string, active: boolean) {
     const [a] = await query<{ status: string; presence: string }>("SELECT status, presence FROM cx_admin_agents WHERE project_id=$1 AND user_id=$2", [projectId, userId]);
     if (a?.presence !== "auto") continue;
     const target = autoTarget(a.status, active);
-    if (target) await setAgentStatus(projectId, userId, target, `${name} (automatic)`).catch((e) => console.error("[cx] presence", e));
+    if (target) await setAgentStatus(projectId, userId, target, `${name} (automatic)`, { automatic: true }).catch((e) => console.error("[cx] presence", e));
   }
 }
 
@@ -46,7 +46,7 @@ export async function sweepPresence(projectId: string) {
        AND (last_seen_at IS NULL OR last_seen_at < now() - ($2 * interval '1 minute'))`,
     [projectId, GONE_MIN],
   );
-  for (const g of gone) await setAgentStatus(projectId, g.user_id, "offline", "Automatic (left the app)").catch(() => {});
+  for (const g of gone) await setAgentStatus(projectId, g.user_id, "offline", "Automatic (left the app)", { automatic: true }).catch(() => {});
   return gone.length;
 }
 
@@ -72,7 +72,7 @@ export async function pickStatus(projectId: string, userId: string, name: string
       [projectId, userId],
     );
     const [a] = await query<{ status: string }>("SELECT status FROM cx_admin_agents WHERE project_id=$1 AND user_id=$2", [projectId, userId]);
-    if (a?.status !== "available") await setAgentStatus(projectId, userId, "available", `${name} (automatic)`);
+    if (a?.status !== "available") await setAgentStatus(projectId, userId, "available", `${name} (automatic)`, { automatic: true });
     return;
   }
   await setAgentStatus(projectId, userId, choice, name);

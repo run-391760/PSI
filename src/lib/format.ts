@@ -33,11 +33,36 @@ export function duration(seconds: number) {
   const s = Math.round(seconds % 60);
   return m ? `${m}m ${s.toString().padStart(2, "0")}s` : `${s}s`;
 }
+/**
+ * The zone every clock time is shown in. Without it `Intl` follows the machine's zone: the server renders UTC and
+ * the browser renders the viewer's, so a timestamp changed by 5 h 30 min after a page load and React's hydration
+ * found two different texts (BUG-001, BUG-010, AG-015). One fixed zone makes server and client agree and matches
+ * the audience. A brand may override it per page with the `tz` argument of the formatters below.
+ */
+export const DISPLAY_TZ = "Asia/Kolkata";
+/** The locale used for every date: day before month, as the audience reads it (BUG-028). */
+export const DISPLAY_LOCALE = "en-IN";
+
+const fmtCache = new Map<string, Intl.DateTimeFormat>();
+/** Intl formatters are expensive to build, so they are made once per (options, zone). */
+function fmt(opts: Intl.DateTimeFormatOptions, tz = DISPLAY_TZ, locale = "en-US") {
+  const key = `${locale}|${tz}|${JSON.stringify(opts)}`;
+  let f = fmtCache.get(key);
+  if (!f) {
+    try {
+      f = new Intl.DateTimeFormat(locale, { ...opts, timeZone: tz });
+    } catch {
+      f = new Intl.DateTimeFormat(locale, { ...opts, timeZone: "UTC" });
+    }
+    fmtCache.set(key, f);
+  }
+  return f;
+}
+
 const monthFmt = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 const monthShort = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
 const dayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 const fullFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-const dateTimeFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 /** "2026-09" -> "Sep 2026" */
 export const monthLabel = (ym: string) => monthFmt.format(new Date(`${ym.slice(0, 7)}-01T00:00:00Z`));
 /** "2026-09" -> "Sep" */
@@ -45,7 +70,38 @@ export const monthShortLabel = (ym: string) => monthShort.format(new Date(`${ym.
 /** "2026-09-14" -> "Sep 14" */
 export const dayLabel = (d: string) => dayFmt.format(new Date(`${d.slice(0, 10)}T00:00:00Z`));
 export const dateLabel = (d: string | Date) => fullFmt.format(typeof d === "string" ? new Date(d.length === 10 ? `${d}T00:00:00Z` : d) : d);
-export const dateTimeLabel = (d: string | Date) => dateTimeFmt.format(typeof d === "string" ? new Date(d) : d);
+const asDate = (d: string | Date) => (typeof d === "string" ? new Date(d) : d);
+/** "Dec 23, 12:35 PM" in the display zone. Identical on the server and in the browser. */
+export const dateTimeLabel = (d: string | Date, tz?: string) => fmt({ month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }, tz).format(asDate(d));
+/** "23/12/2026, 12:35 pm" — the long form for logs, activity and anything dated to the minute. */
+export const dateTimeFull = (d: string | Date, tz?: string) =>
+  fmt({ day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true }, tz, DISPLAY_LOCALE).format(asDate(d));
+/** "23/12/2026" — a date with no time. */
+export const dateOnlyLabel = (d: string | Date, tz?: string) =>
+  fmt({ day: "2-digit", month: "2-digit", year: "numeric" }, tz, DISPLAY_LOCALE).format(asDate(d));
+/**
+ * "2026-12-23 13:42:50" for downloads: the display zone, seconds included, no "T" or "Z" (TQ-012). Year first so
+ * the column sorts as text and no reader has to guess whether 03/12 is March or December; Excel still reads it as
+ * a date. Name the column "… (IST)" so the zone is clear without opening the file.
+ */
+export function exportDateTime(d: string | Date | null | undefined, tz = DISPLAY_TZ) {
+  if (d == null || d === "") return "";
+  const date = asDate(d as string | Date);
+  if (Number.isNaN(date.getTime())) return "";
+  const p = Object.fromEntries(
+    fmt({ day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }, tz).formatToParts(date).map((x) => [x.type, x.value]),
+  );
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+}
+/** "2026-12-23" for download filenames and day columns, in the display zone. */
+export function exportDate(d: string | Date = new Date(), tz = DISPLAY_TZ) {
+  const date = asDate(d);
+  if (Number.isNaN(date.getTime())) return "";
+  const p = Object.fromEntries(fmt({ day: "2-digit", month: "2-digit", year: "numeric" }, tz).formatToParts(date).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}`;
+}
+/** Short label of the display zone, for column headers and notes. */
+export const tzLabel = (tz = DISPLAY_TZ) => (tz === "Asia/Kolkata" ? "IST" : tz);
 export function timeAgo(d: string | Date) {
   const t = (typeof d === "string" ? new Date(d) : d).getTime();
   const s = Math.max(0, (Date.now() - t) / 1000);

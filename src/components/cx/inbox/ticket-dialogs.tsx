@@ -127,7 +127,7 @@ export function ReminderDialog({ brand, ticketId, agents, me, existing, onClose 
           ))}
         </div>
         <Field label="Remind at" htmlFor="rm-at" hint="Reminders are logged in the ticket activity."><Input id="rm-at" type="datetime-local" value={at} min={localInput(new Date(Date.now() + REMINDER_MIN_MINUTES * 60_000))} onChange={(e) => setAt(e.target.value)} /></Field>
-        <Field label="Note" htmlFor="rm-note"><Textarea id="rm-note" rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Call back about the refund" /></Field>
+        <Field label="Note" htmlFor="rm-note"><Textarea id="rm-note" rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Call back once the documents arrive" /></Field>
         <div>
           <div className="mb-1 text-[13px] font-medium text-text">Remind</div>
           <div className="grid gap-1 sm:grid-cols-2">

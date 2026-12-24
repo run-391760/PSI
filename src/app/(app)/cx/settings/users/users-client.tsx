@@ -18,7 +18,8 @@ import { addExistingUsersAction, changeUserRoleAction, deleteUserGroupAction, in
 type Role = "admin" | "supervisor" | "agent" | "viewer";
 type Opt = { id: string; name: string };
 type Candidate = { id: string; name: string; email: string; brands: string };
-type Props = { brand: string; me: string; users: UserRow[]; groups: UserGroup[]; roles: Opt[]; teams: Opt[]; candidates: Candidate[]; canEdit: boolean; canGrantSeo?: boolean; tabPages: TabPages; features: Features };
+type Props = { brand: string; me: string; users: UserRow[]; groups: UserGroup[]; roles: Opt[]; teams: Opt[]; candidates: Candidate[]; canEdit: boolean; canGrantSeo?: boolean; tabPages: TabPages; features: Features;
+  /** Settings → Admin links here with ?dlg=upload to open the user importer straight away. */ openUpload?: boolean };
 /** The feature catalogue by tab, and each role's default features (built-in roles by name, custom roles by id). */
 type Features = { groups: Record<string, { group: string; items: { key: string; label: string }[] }[]>; base: Record<string, readonly string[]>; custom: Record<string, string[]> };
 const roleFeatures = (f: Features, role: Role, custom: string) => [...((custom && f.custom[custom]) || f.base[role] || [])];
@@ -168,9 +169,11 @@ function RoleFields({ role, setRole, custom, setCustom, roles }: { role: Role; s
   );
 }
 
-export function UsersClient({ brand, me, users, groups, roles, teams, candidates, canEdit, canGrantSeo, tabPages, features }: Props) {
+export function UsersClient({ brand, me, users, groups, roles, teams, candidates, canEdit, canGrantSeo, tabPages, features, openUpload }: Props) {
   const { run, busy, error, setError, messages } = useRun();
-  const [dlg, setDlg] = useState<null | "new" | "existing" | "upload" | { t: "role"; u: UserRow } | { t: "remove"; u: UserRow } | { t: "group"; g: UserGroup | null } | { t: "delgroup"; g: UserGroup }>(null);
+  // Settings → Admin's "Data import" card links here with ?dlg=upload, so the card opens the importer it names
+  // instead of dropping the person on a user list with no import in sight (BUG-037).
+  const [dlg, setDlg] = useState<null | "new" | "existing" | "upload" | { t: "role"; u: UserRow } | { t: "remove"; u: UserRow } | { t: "group"; g: UserGroup | null } | { t: "delgroup"; g: UserGroup }>(openUpload && canEdit ? "upload" : null);
   const members = users.filter((u) => u.userId);
   const nameOf = (id: string) => members.find((m) => m.userId === id)?.name ?? "Removed user";
   return (
@@ -306,6 +309,7 @@ function NewUserDialog({ brand, roles, teams, canGrantSeo, tabPages, features, o
   const [mode, setMode] = useState<"password" | "invite">("password");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [created, setCreated] = useState<{ emailed: boolean; err: string | null } | null>(null);
   const invite = async () => {
     if (busy === "inv") return;
@@ -342,7 +346,15 @@ function NewUserDialog({ brand, roles, teams, canGrantSeo, tabPages, features, o
             <p className="text-[12.5px] text-text-2">{mode === "password" ? "Create the account with a password you share with them. They get a welcome email and can change the password with a code sent to their email." : "People who already have an account are added right away. Everyone else gets an invite link, valid for 14 days, to create an account with this email and join."}</p>
             {mode === "password" && <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" autoComplete="off" /></Field>}
             <Field label="Email"><Input type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" autoComplete="off" /></Field>
-            {mode === "password" && <Field label="Password" hint="At least 10 characters. Share it with them privately."><Input type="text" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={10} maxLength={128} /></Field>}
+            {mode === "password" && (
+              <Field label="Password" hint="At least 10 characters. Share it with them privately.">
+                <div className="flex items-center gap-2">
+                  {/* Hidden by default: it used to sit in plain sight on a shared or screen-shared admin screen (BUG-018). */}
+                  <Input type={showPassword ? "text" : "password"} className="flex-1" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" minLength={10} maxLength={128} />
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setShowPassword(!showPassword)} aria-pressed={showPassword}>{showPassword ? "Hide" : "Show"}</Button>
+                </div>
+              </Field>
+            )}
             <RoleFields role={role} setRole={setRole} custom={custom} setCustom={setCustom} roles={roles} />
             <Field label="Team (optional)"><Select value={team} onChange={(e) => setTeam(e.target.value)}><option value="">No team</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
             <TabAccessFields tabs={tabs} setTabs={setTabs} items={items} setItems={setItems} pages={tabPages} seo={seo} setSeo={setSeo} canGrantSeo={canGrantSeo} adminRole={role === "admin"} features={{ groups: features.groups, actions, setActions, defaults: roleFeatures(features, role, custom) }} />

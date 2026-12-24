@@ -40,7 +40,7 @@ export async function agentWorkRows(projectId: string, userIds: string[], range:
   const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
   const when = rangeSql("src.created_at", range, p).map((w) => `AND ${w}`).join(" ");
   const ticketCols = `t.id, t.number, t.subject, t.channel_kind, ch.name AS profile, COALESCE(NULLIF(c.name,''), c.email, c.phone) AS customer, t.status, tm.crm_status AS overlay,
-    t.assignee_id, (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction IN ('in','out') ORDER BY x.created_at DESC LIMIT 1) AS last_direction,
+    t.assignee_id, (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction IN ('in','out') AND COALESCE(x.delivery,'sent') <> 'failed' ORDER BY x.created_at DESC LIMIT 1) AS last_direction,
     COALESCE(NULLIF(a.name,''), a.email) AS assignee, t.external_thread_id, (SELECT tp.post_url FROM cx_ops_ticket_posts tp WHERE tp.ticket_id=t.id LIMIT 1) AS post_url,
     (SELECT mm2.url FROM cx_mentions mm2 WHERE mm2.ticket_id=t.id AND mm2.url IS NOT NULL LIMIT 1) AS mention_url,
     (SELECT i.body FROM cx_messages i WHERE i.ticket_id=t.id AND i.direction='in' AND i.created_at <= src.created_at ORDER BY i.created_at DESC LIMIT 1) AS customer_msg`;

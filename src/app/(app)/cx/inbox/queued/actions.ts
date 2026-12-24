@@ -2,7 +2,7 @@
 
 import { AppError } from "@/lib/domain";
 import { requirePermission } from "@/lib/cx/admin/roles";
-import { pauseAgent, queueAgents, runQueue, setQueuePaused } from "@/lib/cx/admin/queue";
+import { pauseAgent, pullNext, queueAgents, runQueue, setQueuePaused } from "@/lib/cx/admin/queue";
 import { updateTickets } from "@/lib/cx/inbox/store";
 import { runOps } from "@/lib/cx/ops/run";
 import { createHandOffTasks } from "@/lib/cx/ops/tasks";
@@ -16,9 +16,17 @@ export const pickQueuedAction = async (brand: string, ids: string[]) =>
     // Only agents take queued tickets (the Super Admin, Admins and Supervisors are never in the rotation).
     if (!(await queueAgents(brand)).some((a) => a.id === u.id)) throw new AppError("Only agents take tickets from the queue.", 403);
     const n = await updateTickets(brand, ids.slice(0, 200), { assignee_id: u.id }, u.name);
-    await markQueueAssigned(brand, ids.slice(0, 200), u.id);
+    await markQueueAssigned(brand, ids.slice(0, 200), u.id, { pulled: true });
     return n;
   }, { paths: PATHS });
+
+/**
+ * "Pick next": the agent takes the top ticket of the shared waiting pool. The server decides which one, so the
+ * ordering, the segment routing and the agent's own limit are all honoured and two agents pressing at once cannot
+ * land on the same ticket. Returns null when nothing is left for this agent to take.
+ */
+export const pullNextAction = async (brand: string) =>
+  runOps(brand, async (u) => pullNext(brand, u.id, u.name), { paths: PATHS });
 
 /** Assign queued tickets to another agent (or back to the waiting queue with null): needs "manage_queue". */
 export const assignQueuedAction = async (brand: string, ids: string[], agentId: string | null) =>

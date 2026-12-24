@@ -107,6 +107,25 @@ CREATE TABLE IF NOT EXISTS cx_inbox_ticket_meta (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS cx_inbox_ticket_meta_parent ON cx_inbox_ticket_meta(parent_id) WHERE parent_id IS NOT NULL;
+-- Ticket bucketing (src/lib/cx/inbox/bucket.ts): the conversation a ticket is, as "<network>:<author>|<page>", and
+-- how it was grouped. The next item from the same person to the same page joins this ticket instead of opening a
+-- second one, which is where 239 of 3,360 duplicate tickets came from.
+ALTER TABLE cx_inbox_ticket_meta ADD COLUMN IF NOT EXISTS conversation_key text;
+ALTER TABLE cx_inbox_ticket_meta ADD COLUMN IF NOT EXISTS bucket_reason text;
+CREATE INDEX IF NOT EXISTS cx_inbox_ticket_meta_conversation ON cx_inbox_ticket_meta(conversation_key) WHERE conversation_key IS NOT NULL;
+
+-- One row per public post or comment already in the inbox, keyed by its canonical URL (or the network's id when it
+-- has no URL). The same item reaching us again by another route — a second listening topic, the page's own comment
+-- feed — finds this row and is skipped instead of becoming a duplicate ticket.
+CREATE TABLE IF NOT EXISTS cx_inbox_item_keys (
+  project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  item_key text NOT NULL,
+  ticket_id text NOT NULL REFERENCES cx_tickets(id) ON DELETE CASCADE,
+  message_id text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, item_key)
+);
+CREATE INDEX IF NOT EXISTS cx_inbox_item_keys_ticket ON cx_inbox_item_keys(ticket_id);
 
 CREATE TABLE IF NOT EXISTS cx_inbox_reminders (
   id text PRIMARY KEY,

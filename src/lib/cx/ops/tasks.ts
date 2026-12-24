@@ -23,7 +23,7 @@ export type TaskInput = {
   title: string; description?: string; status?: TaskStatus; priority?: TaskPriority; dueAt?: string | null; remindMinutes?: number;
   assigneeId?: string | null; classificationId?: string | null; ticketId?: string | null;
 };
-export type TaskView = "mine" | "all" | "overdue" | "today" | "created" | "done";
+export type TaskView = "mine" | "all" | "overdue" | "today" | "created" | "done" | "cancelled";
 export const TASK_VIEWS: { id: TaskView; label: string }[] = [
   { id: "mine", label: "My tasks" },
   { id: "today", label: "Due today" },
@@ -31,6 +31,7 @@ export const TASK_VIEWS: { id: TaskView; label: string }[] = [
   { id: "created", label: "Created by me" },
   { id: "all", label: "All tasks" },
   { id: "done", label: "Completed" },
+  { id: "cancelled", label: "Cancelled" },
 ];
 
 const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
@@ -46,7 +47,9 @@ function viewSql(view: TaskView, user: string) {
     case "overdue": return `k.due_at < now() AND k.status NOT IN ('done','cancelled')`;
     case "today": return `k.due_at::date = now()::date AND k.status NOT IN ('done','cancelled')`;
     case "created": return `k.created_by=${user}`;
-    case "done": return `k.status IN ('done','cancelled')`;
+    // A cancelled task was called off, not completed: counting the two together reported work nobody did (BUG-034).
+    case "done": return `k.status='done'`;
+    case "cancelled": return `k.status='cancelled'`;
     default: return "true";
   }
 }

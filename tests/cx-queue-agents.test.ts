@@ -14,7 +14,7 @@ test("the queue hands tickets only to agents, in turn; tickets it gave an admin 
   try {
     for (const [u, role] of [[admin, "admin"], [a1, "agent"], [a2, "agent"]] as const) await query("INSERT INTO cx_members(id,project_id,user_id,role) VALUES($1,$2,$3,$4)", [randomUUID(), pid, u, role]);
     await query("INSERT INTO cx_members(id,project_id,user_id,role) VALUES($1,$2,$3,'agent')", [randomUUID(), pid, owner]); // the owner with an agent row is still Super Admin
-    await saveQueueSettings(pid, { enabled: true, assignmentType: "round_robin", maxPerAgent: 10, cleanupMinutes: null, resetOnStatus: false, resetAfterMinutes: 0, removeOn: ["solved", "closed"], segments: [], byTimezone: false }, { id: owner, name: "Owner" });
+    await saveQueueSettings(pid, { enabled: true, assignmentType: "round_robin", maxPerAgent: 10, cleanupMinutes: null, resetOnStatus: false, resetAfterMinutes: 0, removeOn: ["solved", "closed"], segments: [], byTimezone: false, pushBuffer: 0 }, { id: owner, name: "Owner" });
     for (const u of [owner, admin, a1, a2]) await setAgentStatus(pid, u, "available", "x");
     assert.deepEqual((await queueAgents(pid)).map((a) => a.id).sort(), [a1, a2].sort(), "only agents are in the rotation");
 
@@ -62,7 +62,7 @@ test("an agent can hand a queued ticket to a colleague, an Admin or the Super Ad
     "SELECT s.in_queue, s.queue_agent, t.assignee_id FROM cx_admin_ticket_state s JOIN cx_tickets t ON t.id=s.ticket_id WHERE s.ticket_id=$1", [id]))[0]!;
   try {
     for (const [u, role] of [[admin, "admin"], [a1, "agent"], [a2, "agent"]] as const) await query("INSERT INTO cx_members(id,project_id,user_id,role) VALUES($1,$2,$3,$4)", [randomUUID(), pid, u, role]);
-    await saveQueueSettings(pid, { enabled: true, assignmentType: "round_robin", maxPerAgent: 10, cleanupMinutes: null, resetOnStatus: false, resetAfterMinutes: 0, removeOn: ["solved", "closed"], segments: [], byTimezone: false }, { id: owner, name: "Owner" });
+    await saveQueueSettings(pid, { enabled: true, assignmentType: "round_robin", maxPerAgent: 10, cleanupMinutes: null, resetOnStatus: false, resetAfterMinutes: 0, removeOn: ["solved", "closed"], segments: [], byTimezone: false, pushBuffer: 0 }, { id: owner, name: "Owner" });
     await setAgentStatus(pid, a1, "available", "x"); // only agent1 is available, so the queue gives everything to them
 
     const roles = Object.fromEntries((await listAgents(pid)).map((a) => [a.id, a.role]));

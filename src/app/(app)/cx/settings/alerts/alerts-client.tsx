@@ -69,7 +69,7 @@ export function AlertsPanel({ brand, alerts, integrations, channels }: { brand: 
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name"><Input autoFocus value={edit.name} maxLength={80} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></Field>
               <Field label="Watch"><Segmented size="md" value={edit.source} onChange={(v) => setEdit({ ...edit, source: v })} options={[{ value: "tickets", label: "New tickets" }, { value: "mentions", label: "Listening mentions" }]} /></Field>
-              <Field label="Keywords" hint="Any of these. Empty matches everything."><ListInput value={edit.filters.keywords} onChange={(v) => setEdit({ ...edit, filters: { ...edit.filters, keywords: v } })} placeholder="refund, outage" /></Field>
+              <Field label="Keywords" hint="Any of these. Empty matches everything."><ListInput value={edit.filters.keywords} onChange={(v) => setEdit({ ...edit, filters: { ...edit.filters, keywords: v } })} placeholder="e.g. complaint, delay" /></Field>
               <Field label="Exclude keywords"><ListInput value={edit.filters.exclude} onChange={(v) => setEdit({ ...edit, filters: { ...edit.filters, exclude: v } })} /></Field>
               <Field label="Channels" hint="Empty = all channels.">
                 <ListInput value={edit.filters.channels} onChange={(v) => setEdit({ ...edit, filters: { ...edit.filters, channels: v } })} placeholder={channels.slice(0, 3).map((c) => c.value).join(", ")} />

@@ -100,7 +100,7 @@ export default async function KnowledgePage({ searchParams }: PageProps<"/cx/kno
                 {cat && <input type="hidden" name="cat" value={cat} />}
                 <div className="relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-text-3" />
-                  <Input name="q" defaultValue={q} placeholder="Search articles (e.g. refund policy)" className="pl-8" aria-label="Search articles" />
+                  <Input name="q" defaultValue={q} placeholder="Search articles" className="pl-8" aria-label="Search articles" />
                 </div>
               </form>
               <Card>

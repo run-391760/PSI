@@ -98,19 +98,29 @@ export async function replyMentionAction(brandId: string, mentionId: string, tex
 }
 
 /** One inbox ticket per selected mention, several at a time (already-ticketed mentions keep their ticket). */
-export async function createTicketsAction(brandId: string, mentionIds: string[]): Promise<ActionResult<{ created: number; existing: number; failed: number }>> {
+export async function createTicketsAction(brandId: string, mentionIds: string[]): Promise<ActionResult<{ created: number; existing: number; threaded: number; failed: number }>> {
   try {
     const { project } = await brand(brandId, [ACT]);
     if (project.role === "viewer") throw new Error("Viewers cannot create tickets.");
     const ids = [...new Set(mentionIds)].slice(0, 200);
-    let created = 0, existing = 0, failed = 0;
+    let created = 0, existing = 0, threaded = 0, failed = 0;
     for (let i = 0; i < ids.length; i += 5) {
-      const batch = await Promise.allSettled(ids.slice(i, i + 5).map((id) => createTicketFromMention(project.id, id)));
-      for (const r of batch) r.status === "fulfilled" ? (r.value.existing ? existing++ : created++) : failed++;
+      // Bucketing runs in a transaction per mention, so these go one at a time: two mentions of the same
+      // conversation in flight together would each decide that no ticket existed yet.
+      for (const id of ids.slice(i, i + 5)) {
+        try {
+          const r = await createTicketFromMention(project.id, id);
+          if (r.threaded) threaded++;
+          else if (r.existing) existing++;
+          else created += 1 + r.alsoCreated;
+        } catch {
+          failed++;
+        }
+      }
     }
     revalidatePath("/cx/listening");
     revalidatePath("/cx/inbox");
-    return { ok: true, data: { created, existing, failed } };
+    return { ok: true, data: { created, existing, threaded, failed } };
   } catch (e) {
     return actionError(e);
   }

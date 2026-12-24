@@ -104,11 +104,17 @@ export function StreamCard({ c, variant, align, detailUrl }: { c: CardItem; vari
       return r;
     }, undefined, was ? "Bookmark removed" : "Bookmarked");
   };
+  // The post may join a ticket this person already has open, rather than opening a second one: say which, so the
+  // agent is not left wondering why no new ticket appeared (BUG-003, TQ-007).
   const createTicket = () => act("create", async () => {
     const r = await createTicketFromMentionAction(brand, c.mentionId!);
-    if (r.ok) router.push(ticketHref(brand, r.data.id));
+    if (r.ok) {
+      const { number, threaded, existing, alsoCreated } = r.data;
+      toast(threaded ? `Added to ticket #${number}` : existing ? `Already in ticket #${number}` : alsoCreated ? `Ticket #${number} created, plus ${alsoCreated} more for the other profiles tagged` : `Ticket #${number} created`);
+      router.push(ticketHref(brand, r.data.id));
+    }
     return r;
-  }, undefined, "Ticket created");
+  });
 
   const bubbleRight = align === "split" && (c.direction === "out" || c.direction === "note");
   return (

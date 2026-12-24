@@ -179,6 +179,7 @@ export async function queueReportView(ctx: ReportCtx) {
       enabled: settings.enabled,
       assignment: ASSIGNMENT_TYPES.find((t) => t.value === settings.assignmentType)?.label ?? settings.assignmentType,
       maxPerAgent: settings.maxPerAgent,
+      pushBuffer: settings.pushBuffer,
       cleanupMinutes: settings.cleanupMinutes,
       resetOnStatus: settings.resetOnStatus,
       resetAfterMinutes: settings.resetAfterMinutes,

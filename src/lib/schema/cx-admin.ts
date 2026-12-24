@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS cx_admin_queue_settings (
   segments jsonb NOT NULL DEFAULT '[]',
   by_timezone boolean NOT NULL DEFAULT false,
   rr_cursor integer NOT NULL DEFAULT 0,
+  push_buffer integer NOT NULL DEFAULT 2,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -394,6 +395,10 @@ ALTER TABLE cx_admin_ticket_state ADD COLUMN IF NOT EXISTS prebreach_sent jsonb 
 ALTER TABLE cx_admin_ticket_state ADD COLUMN IF NOT EXISTS escalation_level integer NOT NULL DEFAULT 0;
 ALTER TABLE cx_admin_ticket_state ADD COLUMN IF NOT EXISTS last_status text;
 ALTER TABLE cx_admin_ticket_state ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+-- How often the queue has taken this ticket back off an agent. Past REQUEUE_LIMIT it stays where it is, so a
+-- ticket can never be passed round and round while nobody answers the customer (TQ-002).
+ALTER TABLE cx_admin_ticket_state ADD COLUMN IF NOT EXISTS requeues integer NOT NULL DEFAULT 0;
+ALTER TABLE cx_admin_ticket_state ADD COLUMN IF NOT EXISTS pulled boolean NOT NULL DEFAULT false;
 ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS enabled boolean NOT NULL DEFAULT false;
 ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS assignment_type text NOT NULL DEFAULT 'round_robin';
 ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS max_per_agent integer NOT NULL DEFAULT 10;
@@ -407,6 +412,7 @@ ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS rr_cursor integer N
 ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT false;
 ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS paused_by text;
 ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS paused_at timestamptz;
+ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS push_buffer integer NOT NULL DEFAULT 2;
 ALTER TABLE cx_admin_queue_settings ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE cx_admin_user_statuses ADD COLUMN IF NOT EXISTS project_id text REFERENCES projects(id) ON DELETE CASCADE;
 ALTER TABLE cx_admin_user_statuses ADD COLUMN IF NOT EXISTS name text;

@@ -3,7 +3,7 @@
 import { toast } from "@/components/ui/toast";
 import { QueueControls } from "./queue-controls";
 import { publicLink } from "@/lib/cx/inbox/links";
-import { activeInboxFilters, clearInboxFilters, markDefaults } from "@/lib/cx/inbox/filter-query";
+import { activeInboxFilters, clearInboxFilters, FILTER_KEYS, markDefaults } from "@/lib/cx/inbox/filter-query";
 import { cxLabel } from "@/components/shell/cx-labels";
 import { useUiPrefs } from "@/components/shell/ui-prefs";
 import { AlarmClock, ArrowUpRight, Download, Expand, Filter, GitBranch, Inbox, ListOrdered, Loader2, MessagesSquare, Paperclip, Plus, Search, Settings2, SlidersHorizontal, X } from "lucide-react";
@@ -22,7 +22,7 @@ import type { ClassificationNode, FieldDef } from "@/lib/cx/admin/fields";
 import { type ReplyRights, applySuggestion, CRM_STATUSES, crmLabel, describeChange, searchSuggestions, SETTABLE_STATUSES, statusAction, toPlainText, type InboxPrefs, type InboxSettings } from "@/lib/cx/inbox/model";
 import type { Agent, Canned, InboxStats, PanelCounts, TicketDetail, TicketFilters, TicketListRow, View } from "@/lib/cx/inbox/store";
 import type { Task } from "@/lib/cx/ops/tasks";
-import { dateTimeLabel } from "@/lib/format";
+import { dateTimeLabel, num } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 import { Conversation } from "./conversation";
@@ -59,6 +59,8 @@ export type InboxProps = {
   role: string;
   filters: TicketFilters;
   tickets: TicketListRow[];
+  /** Which page of the list this is, and how many tickets the filters match in all (BUG-004, TQ-011, TQ-018). */
+  paging?: { page: number; perPage: number; total: number; exact: boolean };
   counts: Record<View, number>;
   stats: InboxStats;
   /** Whose numbers the statistics are: the whole brand, the signed-in person, the agents together or picked people. */
@@ -147,6 +149,8 @@ function InboxInner(props: InboxProps) {
     const p = new URLSearchParams(search.toString());
     for (const [k, v] of Object.entries(patch)) if (v) p.set(k, v); else p.delete(k);
     if (!("act" in patch)) p.delete("act");
+    // Changing a filter starts again at page one: page 5 of the old list is nowhere in the new one.
+    if (!("p" in patch) && Object.keys(patch).some((k) => (FILTER_KEYS as readonly string[]).includes(k) || k === "who")) p.delete("p");
     return `${pathname}?${markDefaults(pathname, p.toString())}`;
   };
   // Tracked navigation: the toolbar and filter panel show "Updating…" until the filtered page arrives.
@@ -451,10 +455,32 @@ function InboxInner(props: InboxProps) {
     </div>
   );
 
+  // "Tickets 301-600 of 3,360", and the links to walk through them. A list that stops with no total and no way
+  // forward hid nine tickets in ten on a busy brand (BUG-004, TQ-011, TQ-018).
+  const paging = props.paging;
+  const first = paging ? (paging.page - 1) * paging.perPage + 1 : 1;
+  const last = paging ? first + tickets.length - 1 : tickets.length;
+  const totalLabel = paging ? `${paging.exact ? "" : "at least "}${num(paging.total)}` : "";
+  const more = !!paging && last < paging.total;
+  const countLabel = !paging || paging.total <= paging.perPage
+    ? `${tickets.length} ticket${tickets.length === 1 ? "" : "s"}`
+    : `Tickets ${num(first)}\u2013${num(last)} of ${totalLabel}`;
+  const pageLink = (to: number, label: string, disabled: boolean) => (
+    <button type="button" disabled={disabled} onClick={() => go({ p: to <= 1 ? null : String(to) })}
+      className="inline-flex h-7 items-center rounded-md border border-border px-2.5 text-[12.5px] text-text-2 hover:bg-surface-3 disabled:cursor-not-allowed disabled:opacity-40">{label}</button>
+  );
+  const pager = !paging || (paging.page === 1 && !more) ? null : (
+    <nav aria-label="Ticket pages" className="mt-3 flex items-center justify-center gap-2 text-[12.5px] text-text-3">
+      {pageLink(paging.page - 1, "\u2190 Previous", paging.page <= 1)}
+      <span>Page {num(paging.page)} of {num(Math.max(1, Math.ceil(paging.total / paging.perPage)))}</span>
+      {pageLink(paging.page + 1, "Next \u2192", !more)}
+    </nav>
+  );
+
   const listToolbar = (
     <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[12px] text-text-3">
       {superAdmin && has("bulk") && <Checkbox checked={tickets.length > 0 && checked.size === tickets.length} onChange={(e) => setChecked(e.target.checked ? new Set(tickets.map((t) => t.id)) : new Set())} aria-label="Select all" title="Select all (Super Admin)" />}
-      <span className="flex-1">{tickets.length} ticket{tickets.length === 1 ? "" : "s"}{tickets.length >= 300 ? " (first 300)" : ""}{listening?.length ? ` + ${listening.length} listening` : ""}{updating && <span role="status" className="ml-2 inline-flex items-center gap-1 text-link"><Loader2 className="h-3.5 w-3.5 animate-spin" />Updating…</span>}</span>
+      <span className="flex-1">{countLabel}{listening?.length ? ` + ${listening.length} listening` : ""}{updating && <span role="status" className="ml-2 inline-flex items-center gap-1 text-link"><Loader2 className="h-3.5 w-3.5 animate-spin" />Updating…</span>}</span>
       <Segmented value={prefs.layout} onChange={(v) => setPrefs({ layout: v })} options={[{ value: "ticket", label: "List" }, { value: "chat", label: "Chat" }]} />
       <button type="button" onClick={() => setView("cards")} className="inline-flex h-6 items-center rounded px-1.5 text-[12px] text-link hover:bg-surface-3" title="Ticket view (Konnect cards)">Cards</button>
       <Menu align="right" trigger={() => <span className="inline-flex h-6 items-center rounded px-1 hover:bg-surface-3" title="Export"><Download className="h-3.5 w-3.5" /></span>}>
@@ -484,7 +510,7 @@ function InboxInner(props: InboxProps) {
                   <ul className="space-y-3">
                     {mixedCards.map((c) => <StreamCard key={c.key} c={c} variant={c.kind === "mention" ? "message" : queue ? "queued" : "ticket"} detailUrl={queue && c.ticketId ? href({ t: c.ticketId, ticket: null }) : undefined} />)}
                   </ul>
-                  {tickets.length >= 300 && <p className="mt-3 text-center text-[12.5px] text-text-3">Showing the first 300 tickets. Narrow the date range or filters to see others.</p>}
+                  {pager}
                 </StreamProvider>
               )}
             </section>
@@ -524,6 +550,7 @@ function InboxInner(props: InboxProps) {
                           </ul>
                         </div>
                       )}
+                      {pager && <div className="border-t border-border px-3 pb-3">{pager}</div>}
                     </>
                   )}
                 </div>

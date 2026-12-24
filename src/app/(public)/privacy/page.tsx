@@ -14,6 +14,7 @@ const SECTIONS = [
   ["use", "How we use information"],
   ["ai", "AI processing"],
   ["share", "Sharing and service providers"],
+  ["google", "Google and YouTube data"],
   ["security", "Storage and security"],
   ["retention", "How long we keep data"],
   ["cookies", "Cookies and local storage"],
@@ -61,6 +62,9 @@ export default function PrivacyPage() {
         <ul>
           <li><strong>Facebook and Instagram</strong> (Meta): direct messages, comments, mentions and Page ratings for the university&apos;s Pages and Instagram business accounts, with the sender&apos;s public name, profile ID and any attachments.</li>
           <li><strong>LinkedIn</strong>: comments on the university&apos;s company page posts and posts that mention the page, with the author&apos;s public name and profile ID.</li>
+          <li><strong>YouTube</strong>: comments on the university&apos;s videos, with the commenter&apos;s public channel name and ID.</li>
+          <li><strong>Google Business Profile</strong>: reviews of the university&apos;s locations, with the reviewer&apos;s public name.</li>
+          <li><strong>X</strong>: posts that mention or reply to the university&apos;s account, with the author&apos;s public name and handle.</li>
           <li><strong>Email, live chat, web forms and other connected channels</strong>: the messages and the contact details people choose to send.</li>
         </ul>
         <h3>Public content (social listening)</h3>
@@ -107,7 +111,25 @@ export default function PrivacyPage() {
         </ul>
         <p>Some providers may process data outside India, under their contractual and security commitments.</p>
 
-        <h2 id="security">6. Storage and security</h2>
+        <h2 id="google">6. Google and YouTube data</h2>
+        <p>
+          When a university account is connected with <strong>Connect with Google</strong>, the platform asks only for the access it needs: replying to comments on the university&apos;s
+          YouTube channel and reading its analytics; uploading the university&apos;s videos; reading and replying to reviews and publishing posts for the university&apos;s Google Business
+          Profile locations; and read-only Search Console and Google Analytics reports for university websites.
+        </p>
+        <p>
+          {SITE.product}&apos;s use and transfer of information received from Google APIs adheres to the{" "}
+          <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. Google user data
+          is used only to provide these features, is not sold, is not used for advertising, is not used to train AI models, and is not read by people except to provide a feature,
+          for security, or where the law requires it.
+        </p>
+        <p>
+          The YouTube features use YouTube API Services: see the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> and the{" "}
+          <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. You can remove the platform&apos;s access to a Google account at any time at{" "}
+          <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>, or disconnect it in the platform&apos;s settings; stored tokens are then deleted.
+        </p>
+
+        <h2 id="security">7. Storage and security</h2>
         <ul>
           <li>All traffic uses HTTPS.</li>
           <li>Access tokens, mailbox passwords and other credentials are encrypted at rest with AES-256-GCM.</li>
@@ -116,7 +138,7 @@ export default function PrivacyPage() {
         </ul>
         <p>No system is perfectly secure. If we learn of a breach that affects your personal data, we will notify you and the authorities as the law requires.</p>
 
-        <h2 id="retention">7. How long we keep data</h2>
+        <h2 id="retention">8. How long we keep data</h2>
         <table>
           <thead><tr><th>Data</th><th>Kept</th></tr></thead>
           <tbody>
@@ -128,7 +150,7 @@ export default function PrivacyPage() {
           </tbody>
         </table>
 
-        <h2 id="cookies">8. Cookies and local storage</h2>
+        <h2 id="cookies">9. Cookies and local storage</h2>
         <table>
           <thead><tr><th>Name</th><th>Purpose</th><th>Duration</th></tr></thead>
           <tbody>
@@ -140,7 +162,7 @@ export default function PrivacyPage() {
         </table>
         <p>We do not use advertising, cross-site tracking or third-party analytics cookies.</p>
 
-        <h2 id="rights">9. Your rights</h2>
+        <h2 id="rights">10. Your rights</h2>
         <p>Under India&apos;s Digital Personal Data Protection Act, 2023 and other applicable laws, you can ask us to:</p>
         <ul>
           <li>Tell you what personal data we hold about you and how it is used.</li>
@@ -151,7 +173,7 @@ export default function PrivacyPage() {
         </ul>
         <p>Email <a href={mail("Privacy request")}>{SITE.email}</a>. We may ask you to confirm your identity before acting on a request.</p>
 
-        <h2 id="deletion">10. Data deletion requests</h2>
+        <h2 id="deletion">11. Data deletion requests</h2>
         <p>To delete data the platform holds about you, including data received through Facebook, Instagram or LinkedIn:</p>
         <ol>
           <li>Email <a href={mail("Data deletion request")}>{SITE.email}</a> with the subject <strong>&ldquo;Data deletion request&rdquo;</strong>.</li>
@@ -159,23 +181,24 @@ export default function PrivacyPage() {
           <li>We confirm receipt, delete the matching messages, comments, contact records and mentions from the platform, and tell you when it is done, normally within 30 days.</li>
         </ol>
         <p>
+          The <Link href="/data-deletion">User data deletion</Link> page has these steps and lets you check a request by its confirmation code.
           You can also remove the university&apos;s app from your own Facebook settings (Settings &amp; privacy → Settings → Apps and websites). Deleting data from the platform does not delete
           posts you published on a social network; delete those on that network.
         </p>
 
-        <h2 id="children">11. Children</h2>
+        <h2 id="children">12. Children</h2>
         <p>
           The platform is for authorised university staff and is not directed at children. If someone under 18 contacts a university account or mentions the university publicly,
           their message may be processed as described above. A parent or guardian can ask us to delete it.
         </p>
 
-        <h2 id="changes">12. Changes to this policy</h2>
+        <h2 id="changes">13. Changes to this policy</h2>
         <p>We may update this policy as the platform or the law changes. The date at the top shows the latest version; significant changes are announced to staff users.</p>
 
-        <h2 id="contact">13. Contact and grievances</h2>
+        <h2 id="contact">14. Contact and grievances</h2>
         <p>
           For privacy questions, requests or complaints, contact the {SITE.team}: <a href={mail("Privacy question")}>{SITE.email}</a>, {SITE.address.join(", ")}.
-          See also <Link href="/contact">Contact Us</Link>.
+          See also <Link href="/contact">Contact Us</Link> and the <Link href="/terms">Terms of Service</Link>.
         </p>
       </Prose>
     </>

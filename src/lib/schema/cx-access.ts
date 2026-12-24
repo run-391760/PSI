@@ -55,4 +55,14 @@ UPDATE cx_admin_roles SET features_version=1,
   actions=(SELECT COALESCE(jsonb_agg(DISTINCT x), '[]'::jsonb) FROM jsonb_array_elements_text(actions || '${JSON.stringify(ADDED_FEATURES)}'::jsonb) x)
  WHERE features_version < 1;
 ALTER TABLE cx_admin_roles ALTER COLUMN features_version SET DEFAULT 1;
+-- Data deletion requests from Meta's callback (/api/meta/data-deletion), looked up by code on /data-deletion.
+CREATE TABLE IF NOT EXISTS data_deletion_requests (
+  code text PRIMARY KEY,
+  source text NOT NULL DEFAULT 'meta',
+  external_user_id text NOT NULL,
+  status text NOT NULL DEFAULT 'received',
+  detail text NOT NULL DEFAULT '',
+  received_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz
+);
 `;

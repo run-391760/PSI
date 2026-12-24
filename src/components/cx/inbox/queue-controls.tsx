@@ -5,7 +5,7 @@ import { Hand, ListOrdered, Pause, Play, Send } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { pauseMyQueueAction, pauseQueueAction, pickQueuedAction, queueUnassignedAction, runQueueAction, setMyStatusAction } from "@/app/(app)/cx/inbox/queued/actions";
+import { pauseMyQueueAction, pauseQueueAction, pullNextAction, queueUnassignedAction, runQueueAction, setMyStatusAction } from "@/app/(app)/cx/inbox/queued/actions";
 import { queueRunMessage } from "@/lib/cx/admin/pure/queue";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
@@ -16,8 +16,9 @@ import { cn } from "@/lib/utils";
  * the next waiting ticket. Supervisors: pause / resume the whole queue, hand out waiting tickets now, queue the
  * unqueued ones.
  */
-export function QueueControls({ brand, me, statuses, nextId, canManage, readOnly, enabled, queuePaused = false, unqueued, who = "mine" }: {
-  brand: string; me: { status: string | null; inQueue: boolean; paused?: boolean; pausedByAdmin?: boolean }; statuses: { id: string; name: string }[]; nextId: string | null;
+export function QueueControls({ brand, me, statuses, waiting = 0, canManage, readOnly, enabled, queuePaused = false, unqueued, who = "mine" }: {
+  brand: string; me: { status: string | null; inQueue: boolean; paused?: boolean; pausedByAdmin?: boolean }; statuses: { id: string; name: string }[];
+  /** How many tickets are in the shared pool. The server picks which one "Pick next" takes; this only enables the button. */ waiting?: number;
   canManage: boolean; readOnly: boolean; enabled: boolean; queuePaused?: boolean; unqueued: number; who?: "mine" | "all";
 }) {
   const router = useRouter();
@@ -58,7 +59,16 @@ export function QueueControls({ brand, me, statuses, nextId, canManage, readOnly
           {me.paused ? <><Play className="h-4 w-4" />{me.pausedByAdmin ? "Paused by admin" : "Resume my queue"}</> : <><Pause className="h-4 w-4" />Pause my queue</>}
         </Button>
       )}
-      {!readOnly && me.inQueue && <Button size="sm" variant="primary" disabled={!nextId || !!busy} onClick={() => nextId && run("pick", () => pickQueuedAction(brand, [nextId]), () => "Picked the next ticket.")} title={nextId ? "Assign the next waiting ticket to me" : "Nobody is waiting"}><Hand className="h-4 w-4" />Pick next</Button>}
+      {!readOnly && me.inQueue && (
+        <Button size="sm" variant="primary" disabled={!waiting || !!busy}
+          title={waiting ? `Take the next ticket in the queue (${waiting} waiting)` : "Nobody is waiting"}
+          onClick={() => run("pick", () => pullNextAction(brand), (d) => {
+            const r = d as { number: number; waiting: number } | null;
+            return r ? `Ticket #${r.number} is yours.${r.waiting ? ` ${r.waiting} still waiting.` : ""}` : "Nothing left for you to pick up.";
+          })}>
+          <Hand className="h-4 w-4" />Pick next{waiting ? ` (${waiting})` : ""}
+        </Button>
+      )}
       {canManage && enabled && (
         <Button size="sm" variant={queuePaused ? "primary" : "secondary"} disabled={!!busy} title={queuePaused ? "Hand out tickets again" : "Stop handing out tickets to everyone. New tickets keep lining up."}
           onClick={() => run("pause", () => pauseQueueAction(brand, !queuePaused), (d) => { const r = d as { paused: boolean; assigned: number }; return r.paused ? "Queue paused for everyone." : `Queue resumed${r.assigned ? `: ${r.assigned} handed out` : ""}.`; })}>

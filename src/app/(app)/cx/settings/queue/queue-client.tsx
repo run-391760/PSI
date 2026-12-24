@@ -50,6 +50,9 @@ export function QueueSettingsPanel({ brand, settings, timer }: { brand: string; 
           </fieldset>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Max open queued tickets per agent" hint="Default; override per agent."><Input type="number" min={1} max={200} value={s.maxPerAgent} onChange={(e) => setS({ ...s, maxPerAgent: Number(e.target.value) })} /></Field>
+            <Field label="Push buffer (untouched tickets per agent)" hint="The rest wait in a shared pool for agents to take with Pick next. Urgent work and anything near its SLA is pushed anyway. 0 = push to the limit above.">
+              <Input type="number" min={0} max={50} value={s.pushBuffer} onChange={(e) => setS({ ...s, pushBuffer: Number(e.target.value) })} />
+            </Field>
             <Field label="Queue cleanup (minutes)" hint="Take a ticket back if the agent hasn't acted on it. Empty = off."><Input type="number" min={1} value={s.cleanupMinutes ?? ""} onChange={(e) => setS({ ...s, cleanupMinutes: numOrNull(e.target.value) })} /></Field>
             <Field label="Reset queue after status change (minutes)" hint="0 = immediately."><Input type="number" min={0} value={s.resetAfterMinutes} onChange={(e) => setS({ ...s, resetAfterMinutes: Number(e.target.value) })} /></Field>
           </div>
@@ -86,7 +89,7 @@ export function QueueSettingsPanel({ brand, settings, timer }: { brand: string; 
 
 const STATUS_TONE = { available: "good", break: "warning", offline: "neutral" } as const;
 
-export function QueueAgentsPanel({ brand, agents, statuses }: { brand: string; agents: QueueAgentRow[]; statuses: UserStatus[] }) {
+export function QueueAgentsPanel({ brand, agents, statuses, pushBuffer = 0 }: { brand: string; agents: QueueAgentRow[]; statuses: UserStatus[]; pushBuffer?: number }) {
   const { run, busy, error, setError, messages } = useRun();
   const { confirm, confirmDialog } = useConfirm();
   const [edit, setEdit] = useState<QueueAgentRow | null>(null);
@@ -116,7 +119,10 @@ export function QueueAgentsPanel({ brand, agents, statuses }: { brand: string; a
                 {a.paused && <Badge tone="warning">Paused</Badge>}
               </div>
             </div>,
-            <span key="l" className={cn(a.load >= a.capacity && "text-critical-ink")}>{a.load} / {a.capacity}</span>,
+            <span key="l" className="whitespace-nowrap">
+              <span className={cn(a.load >= a.capacity && "text-critical-ink")}>{a.load} / {a.capacity}</span>
+              {pushBuffer > 0 && <span className="block text-[11.5px] text-text-3" title="Pushed by the queue and not yet opened, replied to or picked by hand">{a.buffered} untouched / {pushBuffer}</span>}
+            </span>,
             <span key="h" className="text-[12px] text-text-2 whitespace-nowrap">{a.officeStart && a.officeEnd ? `${a.officeStart}–${a.officeEnd}` : "Any time"}{a.timezone ? ` ${a.timezone}` : ""}</span>,
             <div key="x" className="flex justify-end gap-0.5">
               <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={a.paused ? `Resume ${a.name}` : `Pause ${a.name}`} onClick={() => run("p", pauseAgentAction(brand, a.id, !a.paused))}>{a.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}</Button>

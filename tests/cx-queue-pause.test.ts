@@ -17,7 +17,7 @@ test("queue pause: nothing is handed out while paused; agents pause themselves b
   const holder = async (id: string) => (await query<{ assignee_id: string | null }>("SELECT assignee_id FROM cx_tickets WHERE id=$1", [id]))[0].assignee_id;
   try {
     for (const u of [a1, a2]) await query("INSERT INTO cx_members(id,project_id,user_id,role) VALUES($1,$2,$3,'agent')", [randomUUID(), pid, u]);
-    await q.saveQueueSettings(pid, { enabled: true, assignmentType: "round_robin", maxPerAgent: 2, cleanupMinutes: null, resetOnStatus: false, resetAfterMinutes: 0, removeOn: ["solved", "closed"], segments: [], byTimezone: false }, boss);
+    await q.saveQueueSettings(pid, { enabled: true, assignmentType: "round_robin", maxPerAgent: 2, cleanupMinutes: null, resetOnStatus: false, resetAfterMinutes: 0, removeOn: ["solved", "closed"], segments: [], byTimezone: false, pushBuffer: 0 }, boss);
     for (const u of [a1, a2]) await q.setAgentStatus(pid, u, "available", "x");
 
     // Whole queue paused: tickets line up, nobody gets one, and the run says why.
@@ -29,7 +29,7 @@ test("queue pause: nothing is handed out while paused; agents pause themselves b
     assert.equal(queueRunMessage(r), "The queue is paused: resume it to hand out tickets.");
     assert.equal(await holder(t1), null);
     // Saving settings doesn't undo a pause.
-    await q.saveQueueSettings(pid, { enabled: true, assignmentType: "round_robin", maxPerAgent: 2, cleanupMinutes: null, resetOnStatus: false, resetAfterMinutes: 0, removeOn: ["solved", "closed"], segments: [], byTimezone: false }, boss);
+    await q.saveQueueSettings(pid, { enabled: true, assignmentType: "round_robin", maxPerAgent: 2, cleanupMinutes: null, resetOnStatus: false, resetAfterMinutes: 0, removeOn: ["solved", "closed"], segments: [], byTimezone: false, pushBuffer: 0 }, boss);
     assert.equal((await q.getQueueSettings(pid)).paused, true);
     // Resumed: the waiting tickets go out at once.
     const resumed = await q.setQueuePaused(pid, false, boss);
@@ -125,7 +125,7 @@ test("review fixes: admin pause sticks, a supervisor's reply keeps the ticket, u
   const pid = randomUUID();
   await query("INSERT INTO projects(id,owner_id,name,domain) VALUES($1,$2,'Review fixes',$3)", [pid, owner, `rf-${tag}.test`]);
   const boss = { id: owner, name: "Owner" };
-  const settings = { enabled: true, assignmentType: "round_robin" as const, maxPerAgent: 1, cleanupMinutes: null, resetOnStatus: false, resetAfterMinutes: 0, removeOn: ["pending", "solved", "closed"], segments: [], byTimezone: false };
+  const settings = { enabled: true, assignmentType: "round_robin" as const, maxPerAgent: 1, cleanupMinutes: null, resetOnStatus: false, resetAfterMinutes: 0, removeOn: ["pending", "solved", "closed"], segments: [], byTimezone: false, pushBuffer: 0 };
   const ticket = async (kind = "email") => (await createTicket({ projectId: pid, channelKind: kind, contact: { name: "C" } as never, subject: "s", body: "b" }) as { id: string }).id;
   const state = async (id: string) => (await query<{ in_queue: boolean | null; assignee_id: string | null; status: string }>("SELECT s.in_queue, t.assignee_id, t.status FROM cx_tickets t LEFT JOIN cx_admin_ticket_state s ON s.ticket_id=t.id WHERE t.id=$1", [id]))[0];
   try {

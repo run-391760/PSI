@@ -255,6 +255,8 @@ export function Conversation(props: Props) {
                   <div className="my-1 border-t border-border" />
                   <MI icon={<Download className="h-3.5 w-3.5" />} label="Download history (.txt)" href={`/api/cx/inbox/${t.id}/transcript?brand=${brand.id}`} />
                   <MI icon={<Download className="h-3.5 w-3.5" />} label="Download history (Excel)" href={`/api/cx/inbox/${t.id}/transcript?brand=${brand.id}&format=xlsx`} />
+                  {/* A copy fit to send on: the messages only, with no private notes and no activity log (TQ-020). */}
+                  <MI icon={<Download className="h-3.5 w-3.5" />} label="Download without private notes (.txt)" href={`/api/cx/inbox/${t.id}/transcript?brand=${brand.id}&notes=0`} />
                 </div>
               );
             }}

@@ -38,6 +38,7 @@ export default async function QueuingReportPage({ searchParams }: { searchParams
     ["Queue", st.enabled ? "On" : "Off"],
     ["Assignment", st.assignment],
     ["Max tickets per agent", String(st.maxPerAgent)],
+    ["Push buffer per agent", st.pushBuffer ? `${st.pushBuffer} untouched; the rest wait in the shared pool` : "Off: pushed up to the limit"],
     ["Return unworked tickets", st.resetOnStatus ? (st.resetAfterMinutes ? `When an agent leaves "available", after ${st.resetAfterMinutes} min` : `When an agent leaves "available"`) : "Never"],
     ["Clean up waiting tickets", st.cleanupMinutes ? `After ${st.cleanupMinutes} min` : "Never"],
     ["Remove from queue on", st.removeOn.length ? st.removeOn.map(removeLabel).join(", ") : "n/a"],

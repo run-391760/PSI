@@ -33,21 +33,22 @@ const dateOf = (v: string | null) => (v && !Number.isNaN(Date.parse(v)) ? new Da
 /** Handle one API request. Returns [status, json]. */
 export async function handleApi(req: Request, segments: string[]): Promise<[number, unknown]> {
   const url = new URL(req.url);
-  if (segments.length === 0 || (segments.length === 1 && segments[0] === "")) {
-    const { API_ROUTES } = await import("./pure/webhooks");
-    return [200, { name: "CX API", version: "v1", auth: "Authorization: Bearer <account token> [+ X-User-Token: <user token> for writes]", endpoints: API_ROUTES.map((r) => ({ method: r.method, path: `/api/cx/v1/${r.path}`, description: r.description })) }];
-  }
-  const m = matchApiRoute(req.method, segments);
-  if (!m) return [404, { error: "Unknown endpoint. GET /api/cx/v1 lists them." }];
   const tokens = readTokens((n) => req.headers.get(n), url.searchParams);
+  // Everything behind this point needs a token, the endpoint list included. It used to answer anyone who asked,
+  // which handed a stranger the whole surface of the API to try (BUG-044). The same check keeps an unauthenticated
+  // caller from learning which paths exist by watching 404 against 401.
+  if (!tokens.account) return [401, { error: "Missing account token (Authorization: Bearer cxa_…). Create one under Settings → API & webhooks." }];
+  const index = segments.length === 0 || (segments.length === 1 && segments[0] === "");
+  const m = index ? null : matchApiRoute(req.method, segments);
+  if (!index && !m) return [404, { error: "Unknown endpoint. GET /api/cx/v1 lists them." }];
   const hashes = [tokens.account, tokens.user].filter((t): t is string => !!t).map(tokenHash);
   const rows = hashes.length ? await query<TokenRecord & { token_hash: string; revoked_at: string | null }>("SELECT id,project_id,user_id,kind,token_hash,revoked_at FROM cx_admin_api_tokens WHERE token_hash = ANY($1)", [hashes]) : [];
-  const auth = authorize(tokens, (h) => { const r = rows.find((x) => x.token_hash === h); return r ? { ...r, revoked: !!r.revoked_at } : undefined; }, m.route.write);
+  const auth = authorize(tokens, (h) => { const r = rows.find((x) => x.token_hash === h); return r ? { ...r, revoked: !!r.revoked_at } : undefined; }, m?.route.write ?? false);
   if (!auth.ok) return [auth.status, { error: auth.error }];
   if (auth.userId) {
     const brand = await findCxBrand(auth.userId, auth.projectId);
     if (!brand) return [401, { error: "The user token no longer has access to this account." }];
-    if (m.route.write && brand.role === "viewer") return [403, { error: "Viewers can't make changes in this brand." }];
+    if (m?.route.write && brand.role === "viewer") return [403, { error: "Viewers can't make changes in this brand." }];
   }
   // Brand IP allowlist (Settings → Users → IP whitelisting) applies to the API too.
   const { ipAllowedForRequest } = await import("./ip");
@@ -55,6 +56,10 @@ export async function handleApi(req: Request, segments: string[]): Promise<[numb
   if (!ipCheck.ok) return [403, { error: `This brand only accepts API requests from approved IP addresses (yours: ${ipCheck.ip || "unknown"}).` }];
   try { await rateLimit(`cxapi:${auth.tokenIds[0]}`, 120, 60); } catch { return [429, { error: "Rate limit: 120 requests per minute per account token." }]; }
   await query("UPDATE cx_admin_api_tokens SET last_used_at=now() WHERE id = ANY($1)", [auth.tokenIds]);
+  if (!m) {
+    const { API_ROUTES } = await import("./pure/webhooks");
+    return [200, { name: "CX API", version: "v1", auth: "Authorization: Bearer <account token> [+ X-User-Token: <user token> for writes]", endpoints: API_ROUTES.map((r) => ({ method: r.method, path: `/api/cx/v1/${r.path}`, description: r.description })) }];
+  }
   const body = req.method === "POST" ? ((await req.json().catch(() => null)) as Record<string, any> | null) ?? {} : {};
   try {
     return [m.route.write ? 201 : 200, await run(m.route.name, auth.projectId, auth.userId, m.params, url.searchParams, body)];

@@ -67,7 +67,7 @@ export function ArticleButton({ brand, cats, article, defaultCategory, variant =
         }
       >
         <div className="space-y-3">
-          <Field label="Title" htmlFor="kb-title"><Input id="kb-title" autoFocus value={a.title} onChange={(e) => setA({ ...a, title: e.target.value })} placeholder="e.g. How refunds work" /></Field>
+          <Field label="Title" htmlFor="kb-title"><Input id="kb-title" autoFocus value={a.title} onChange={(e) => setA({ ...a, title: e.target.value })} placeholder="e.g. How to change a registered mobile number" /></Field>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Category" htmlFor="kb-cat">
               <Select id="kb-cat" value={a.category_id ?? ""} onChange={(e) => setA({ ...a, category_id: e.target.value || null })}>
@@ -81,7 +81,7 @@ export function ArticleButton({ brand, cats, article, defaultCategory, variant =
                 <option value="draft">Draft (hidden from search and AI)</option>
               </Select>
             </Field>
-            <Field label="Tags" htmlFor="kb-tags" hint="Comma-separated"><Input id="kb-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="refund, billing" /></Field>
+            <Field label="Tags" htmlFor="kb-tags" hint="Comma-separated"><Input id="kb-tags" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="e.g. account, documents" /></Field>
           </div>
           <Field label="Article" htmlFor="kb-body" hint="Plain text. Blank lines separate paragraphs.">
             <Textarea id="kb-body" rows={14} value={a.body} onChange={(e) => setA({ ...a, body: e.target.value })} />

@@ -93,7 +93,7 @@ export async function loadTicketRows(ctx: ReportCtx, span: Range, opts: { basis?
   const rows = await query<TicketDb>(
     `SELECT t.id,t.number,t.subject,t.status,tm.crm_status AS overlay,t.channel_kind,t.channel_id,t.external_thread_id,t.sentiment,t.emotion,t.sarcasm,t.humor,${col} AS at,t.assignee_id,st.in_queue,
             c.name AS contact,c.avatar_url,(SELECT value FROM jsonb_each_text(COALESCE(c.handles,'{}'::jsonb)) LIMIT 1) AS handle,left(fm.body,1200) AS first_body,
-            (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note' ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS last_direction,
+            (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note' AND COALESCE(x.delivery,'sent') <> 'failed' ORDER BY x.created_at DESC, x.id DESC LIMIT 1) AS last_direction,
             mn.id AS mention_id, mn.topic_id AS mention_topic, mn.url AS mention_url
        FROM cx_tickets t
        LEFT JOIN cx_inbox_ticket_meta tm ON tm.ticket_id=t.id

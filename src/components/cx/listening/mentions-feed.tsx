@@ -109,7 +109,7 @@ export function MentionsFeed({ brandId, mentions }: { brandId: string; mentions:
     const r = await createTicketsAction(brandId, ids);
     setBusy(null);
     if (!r.ok) return setError(r.error);
-    setNotice(`${r.data.created} ${r.data.created === 1 ? "ticket" : "tickets"} created${r.data.existing ? `, ${r.data.existing} already had one` : ""}${r.data.failed ? `, ${r.data.failed} failed` : ""}.`);
+    setNotice(`${r.data.created} ${r.data.created === 1 ? "ticket" : "tickets"} created${r.data.threaded ? `, ${r.data.threaded} added to tickets those people already had open` : ""}${r.data.existing ? `, ${r.data.existing} already had one` : ""}${r.data.failed ? `, ${r.data.failed} failed` : ""}.`);
     setSelected(new Set());
     router.refresh();
   };

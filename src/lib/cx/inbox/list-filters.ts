@@ -6,6 +6,8 @@ import { VIEWS, type View } from "./store";
  * Excel / CSV export, so a download always holds exactly the tickets on screen (same dates, agent, type, queue).
  */
 type Get = (key: string) => string | undefined;
+/** Tickets per page of the list. The page number is `?p=` (1-based). */
+export const PAGE_SIZE = 300;
 const TYPES = ["all", "actionable", "nonactionable", "listening"] as const;
 
 /** Without the "Filter and search ticket lists" feature only the view, sort and queue scope come from the address. */

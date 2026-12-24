@@ -73,7 +73,9 @@ export async function ticketNewMentions(projectId: string, mentionIds: string[],
   for (const id of fresh.slice(0, cap)) {
     try {
       const t = await createTicketFromMention(projectId, id);
-      if (!t.existing) created++;
+      // A mention that joined an open ticket, or that was already in the inbox, created nothing. A post that tagged
+      // several of the brand's pages created one ticket per page.
+      if (!t.existing) created += 1 + t.alsoCreated;
     } catch {
       /* a single bad mention shouldn't stop the batch */
     }

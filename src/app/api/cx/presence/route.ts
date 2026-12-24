@@ -28,7 +28,9 @@ export async function POST(req: NextRequest) {
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: "Sign in." }, { status: 401 });
   try {
-    await rateLimit(`presence:${user.id}`, 6, 60);
+    // Each open tab beats once a minute. Six a minute turned ordinary use (a few tabs, a reload, a second brand)
+    // into HTTP 429; the beats were lost and the presence sweep then marked a working agent Offline (BUG-009).
+    await rateLimit(`presence:${user.id}`, 60, 60);
     const body = (await req.json().catch(() => ({}))) as { active?: unknown };
     await heartbeat(user.id, user.name || user.email, body.active === true);
     return NextResponse.json({ ok: true });

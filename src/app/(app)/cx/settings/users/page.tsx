@@ -33,6 +33,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       <SettingsHeader title="Users" ctx={ctx} description="Everyone who works on this brand, their role and who added them. People without an account get an invite link."
         meta={<><Badge tone="info">{users.filter((u) => u.userId).length} user{users.filter((u) => u.userId).length === 1 ? "" : "s"}</Badge>{users.some((u) => !u.userId) && <Badge tone="warning">{users.filter((u) => !u.userId).length} invite{users.filter((u) => !u.userId).length === 1 ? "" : "s"} pending</Badge>}<Badge>{groups.length} user group{groups.length === 1 ? "" : "s"}</Badge></>} />
       <UsersClient
+        openUpload={sp.dlg === "upload"}
         brand={id}
         me={ctx.user.id}
         users={users}

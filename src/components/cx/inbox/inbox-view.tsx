@@ -5,6 +5,7 @@ import { listStatuses, requeueFromNonAgents } from "@/lib/cx/admin/queue";
 import { can, permissionsFor, replyRightsFor } from "@/lib/cx/admin/roles";
 import { queuedTickets, unqueuedCount } from "@/lib/cx/ops/queued";
 import { waitLabel } from "@/lib/cx/ops/model";
+import { dateTimeLabel } from "@/lib/format";
 import { listeningCards } from "@/lib/cx/inbox/streams";
 import { BrandSwitcher } from "@/components/cx/brand-switcher";
 import { InboxClient } from "@/components/cx/inbox/inbox-client";
@@ -25,13 +26,13 @@ import { getInboxSettings } from "@/lib/cx/inbox/settings";
 import { maintainInboxAfterRender } from "@/lib/cx/inbox/page-maintenance";
 import { inboxRevision } from "@/lib/cx/inbox/revision";
 import { NO_REPLY_RIGHTS, SETTABLE_STATUSES } from "@/lib/cx/inbox/model";
-import { listCanned, listSeverities, listTeams, listTickets, getTicket, inboxStats, panelCounts, peopleStats, queueAgentIds, slaPolicyCount, viewCounts } from "@/lib/cx/inbox/store";
+import { countTickets, listCanned, listSeverities, listTeams, listTickets, getTicket, inboxStats, panelCounts, peopleStats, queueAgentIds, slaPolicyCount, viewCounts } from "@/lib/cx/inbox/store";
 import { emailChannel, emailSuggestions, getSignature } from "@/lib/cx/inbox/workspace";
 import { listChannels } from "@/lib/cx/inbox/channels";
 import { ticketBookmarks } from "@/lib/cx/ops/bookmarks";
 import { listGroups } from "@/lib/cx/ops/groups";
 import { streamPageData } from "@/lib/cx/inbox/page-data";
-import { inboxListParams, queueWho, scopedListFilters, withoutFilters } from "@/lib/cx/inbox/list-filters";
+import { inboxListParams, PAGE_SIZE, queueWho, scopedListFilters, withoutFilters } from "@/lib/cx/inbox/list-filters";
 import { listTasks } from "@/lib/cx/ops/tasks";
 
 /**
@@ -88,6 +89,10 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   const agentIds = queue && who === "all" ? await queueAgentIds(brand.id) : [];
   const statsPeople = statsScope === "mine" ? [user.id] : statsScope === "people" ? pickedPeople : agentIds;
   const listFilters = scopedListFilters(listParams, { queue, who, isAgent, userId: user.id });
+  // Pages of 300 (BUG-004, TQ-018). The list used to stop at 300 with no total and no way forward, so on a brand with
+  // 3,360 open tickets nine in ten were simply unreachable and every count read "300".
+  const perPage = PAGE_SIZE;
+  const pageNo = Math.max(1, Math.min(1000, Math.floor(Number(s("p")) || 1)));
   const ticketId = s("t") ?? s("ticket");
   const detail = ticketId ? getTicket(brand.id, ticketId).then(async (selected) => {
     if (!selected) return null;
@@ -99,9 +104,10 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
     ]);
     return { selected, signals, ops: { tasks, bookmarks } };
   }) : null;
-  const [tickets, counts, stats, teams, canned, policies, settings, signature, usedSeverities, suggestions, mailCh,
+  const [tickets, matching, counts, stats, teams, canned, policies, settings, signature, usedSeverities, suggestions, mailCh,
     topics, listening, channels, groups, panel, quickActionRows, sd, qd, ticket] = await Promise.all([
-    !anyTickets ? [] : listTickets(brand.id, user.id, listFilters, 300, { fieldKeys }),
+    !anyTickets ? [] : listTickets(brand.id, user.id, listFilters, perPage, { fieldKeys, offset: (pageNo - 1) * perPage }),
+    !anyTickets ? { total: 0, exact: true } : countTickets(brand.id, user.id, listFilters, { fieldKeys }).catch(() => ({ total: 0, exact: false })),
     viewCounts(brand.id, user.id, listFilters),
     queue ? peopleStats(brand.id, statsPeople) : inboxStats(brand.id),
     listTeams(brand.id),
@@ -154,11 +160,20 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
           Tickets only enter this queue while the queue is on. {qd.controls.canManage ? <Link href={`/cx/settings/queue?brand=${brand.id}`} className="text-link hover:underline">Turn it on in Settings → Queue &amp; assignment →</Link> : "Ask a brand admin to turn it on."}
         </Callout>
       )}
+      {/* A paused queue looks exactly like a working one until you read the badge, and 408 tickets waited behind it
+          for days with nobody told (TQ-003). Say it in full, with who paused it and since when. */}
+      {qd && qd.enabled && qd.paused && (
+        <Callout tone="warning" className="mb-4" title={`Assignment is paused — ${qd.waiting} ${qd.waiting === 1 ? "ticket is" : "tickets are"} waiting`}>
+          Nothing is being handed to agents{qd.pausedBy ? ` since ${qd.pausedBy} paused the queue` : ""}{qd.pausedAt ? ` on ${dateTimeLabel(qd.pausedAt)}` : ""}. Tickets keep lining up in order and agents can still pick them up by hand.{" "}
+          {qd.controls.canManage ? <Link href={`/cx/settings/queue?brand=${brand.id}`} className="text-link hover:underline">Resume it in Settings → Queue &amp; assignment →</Link> : "Ask a brand admin to resume it."}
+        </Callout>
+      )}
       <InboxClient
         brand={{ id: brand.id, name: brand.name }}
         me={{ id: user.id, name: user.name || user.email }}
         filters={filters}
         tickets={tickets}
+        paging={{ page: pageNo, perPage, total: Math.max(matching.total, tickets.length + (pageNo - 1) * perPage), exact: matching.exact }}
         counts={counts}
         stats={stats}
         statsFor={{ scope: statsScope, people: statsPeople, agents: agentIds }}
@@ -207,10 +222,14 @@ async function queueData(brandId: string, userId: string, role: string, who: "mi
   const now = Date.now();
   const oldest = waiting.length ? Math.max(0, ...waiting.map((r) => now - Date.parse(r.queued_at))) : null;
   const meAgent = q.agents.find((a) => a.id === userId);
-  const next = [...waiting].sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9))[0];
   const type = ASSIGNMENT_TYPES.find((t) => t.value === q.settings.assignmentType);
+  const pausedByName = q.settings.paused && q.settings.pausedBy ? q.agents.find((a) => a.id === q.settings.pausedBy)?.name ?? null : null;
   return {
     enabled: q.settings.enabled,
+    paused: q.settings.paused,
+    pausedBy: pausedByName,
+    pausedAt: q.settings.pausedAt,
+    waiting: waiting.length,
     positions: Object.fromEntries(q.rows.map((row) => [row.id, row.position])),
     meta: (
       <>
@@ -223,7 +242,7 @@ async function queueData(brandId: string, userId: string, role: string, who: "mi
     ),
     controls: {
       brand: brandId, me: { status: meAgent ? (meAgent.statusId ?? meAgent.status) : null, inQueue: !!meAgent, paused: !!meAgent?.paused, pausedByAdmin: !!meAgent?.paused && !!meAgent.pausedBy && meAgent.pausedBy !== userId }, statuses: statuses.map((x) => ({ id: x.id, name: x.name })),
-      nextId: next?.id ?? null, canManage: manage, readOnly: role === "viewer", enabled: q.settings.enabled, queuePaused: q.settings.paused, unqueued, who,
+      waiting: waiting.length, canManage: manage, readOnly: role === "viewer", enabled: q.settings.enabled, queuePaused: q.settings.paused, unqueued, who,
     },
   };
 }

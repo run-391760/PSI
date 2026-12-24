@@ -54,11 +54,16 @@ export type TicketListRow = {
 export type MessageRow = { id: string; direction: "in" | "out" | "note"; author_name: string; author_user_id: string | null; body: string; html: string | null; attachments: Attachment[]; delivery: string; delivery_error: string | null; created_at: string; reply_to?: string | null; mentions?: string[]; from_ticket?: number | null; external_id?: string | null; moderation?: string | null; edited_at?: string | null; rich?: import("./linkedin-text").LinkedInSpan[] | null };
 
 const DONE = "('solved','closed')";
+/**
+ * A reply that reached the customer. A send the network refused is still kept on the ticket (the agent needs to see
+ * it and try again) but it answered nobody, so it must not make the ticket "Responded" (BUG-007, BUG-008). Alias x.
+ */
+export const SENT_SQL = "COALESCE(x.delivery,'sent') <> 'failed'";
 /** Effective CRM status in SQL (mirrors model.effectiveStatus). Needs aliases t (ticket) and tm (meta). */
 export const CRM_SQL = `(CASE WHEN tm.crm_status IN ('wip','reopened') AND t.status IN ('new','open') THEN tm.crm_status
   WHEN tm.crm_status='follow_up' AND t.status='pending' THEN 'follow_up'
   WHEN tm.crm_status='ignored' AND t.status='closed' THEN 'ignored'
-  WHEN t.status IN ('new','open') AND (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note' ORDER BY x.created_at DESC, x.id DESC LIMIT 1)='out' THEN 'responded'
+  WHEN t.status IN ('new','open') AND (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note' AND ${SENT_SQL} ORDER BY x.created_at DESC, x.id DESC LIMIT 1)='out' THEN 'responded'
   WHEN t.status IN ('new','open') AND t.assignee_id IS NOT NULL THEN 'assigned'
   ELSE t.status END)`;
 export type View = "mine" | "unassigned" | "all" | "open" | "pending" | "solved" | "breached" | "queued";
@@ -233,26 +238,33 @@ const FROM_TICKETS = `FROM cx_tickets t
        LEFT JOIN cx_channels ch ON ch.id=t.channel_id
        LEFT JOIN users u ON u.id=t.assignee_id`;
 
-export async function listTickets(projectId: string, userId: string, f: TicketFilters, limit = 300, opts: { fieldKeys?: string[]; ids?: string[] } = {}) {
+export async function listTickets(projectId: string, userId: string, f: TicketFilters, limit = 300, opts: { fieldKeys?: string[]; ids?: string[]; offset?: number } = {}) {
   const { where, params, p, fieldTerms } = await ticketWhere(projectId, userId, f, opts);
+  // Every sort ends on the ticket id. Tickets that arrive together share a timestamp to the microsecond, and
+  // without a last tiebreaker the database may order them differently from one query to the next: page 2 then
+  // repeats a ticket from page 1 and drops another altogether (BUG-004).
   const order =
-    f.sort === "sla" ? `CASE WHEN t.status IN ${DONE} THEN 1 ELSE 0 END, LEAST(CASE WHEN t.first_response_at IS NULL THEN t.first_response_due END, t.resolution_due) ASC NULLS LAST, t.updated_at DESC`
+    (f.sort === "sla" ? `CASE WHEN t.status IN ${DONE} THEN 1 ELSE 0 END, LEAST(CASE WHEN t.first_response_at IS NULL THEN t.first_response_due END, t.resolution_due) ASC NULLS LAST, t.updated_at DESC`
     : f.sort === "newest" ? "t.created_at DESC"
     : f.sort === "oldest" ? "t.created_at ASC"
     : f.sort === "updated" ? "t.updated_at DESC"
     : f.sort === "latest" ? "COALESCE(lm.created_at, t.updated_at) DESC"
-    : "CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, t.updated_at DESC";
+    : "CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END, t.updated_at DESC") + ", t.id";
   // Two steps: find the page's ticket ids (filters + sort + limit, cheap), then load the card details for just
   // those. Computing the ~20 per-ticket details for every matching ticket before the limit made large inboxes slow.
   // (Custom-field search filters after loading, so it keeps the single query over a larger page.)
   let lim: string;
   let fullWhere = where;
   let fullParams = params;
+  // Page 2 and beyond of a long list (BUG-004). A custom-field search filters after loading, so it has no offset:
+  // those lists stay on one page.
+  const skip = Math.max(0, Math.floor(opts.offset ?? 0));
   if (fieldTerms.length) lim = p(Math.max(limit, 2000));
   else {
     lim = p(limit);
+    const off = skip ? ` OFFSET ${p(skip)}` : "";
     const latest = f.sort === "latest" ? "LEFT JOIN LATERAL (SELECT created_at FROM cx_messages m WHERE m.ticket_id=t.id AND m.direction<>'note' ORDER BY created_at DESC LIMIT 1) lm ON true" : "";
-    const ids = (await query<{ id: string }>(`SELECT t.id ${FROM_TICKETS} ${latest} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${lim}`, params)).map((r) => r.id);
+    const ids = (await query<{ id: string }>(`SELECT t.id ${FROM_TICKETS} ${latest} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ${lim}${off}`, params)).map((r) => r.id);
     if (!ids.length) return [];
     fullWhere = ["t.project_id=$1", "t.id = ANY($3::text[])"];
     fullParams = [projectId, userId, ids];
@@ -300,6 +312,18 @@ export async function listTickets(projectId: string, userId: string, f: TicketFi
     out = kept;
   }
   return out;
+}
+
+/**
+ * How many tickets the filters match, whatever the page or download shows. The list is capped so a big inbox stays
+ * fast; without this count neither the page nor an export could say that it is showing part of the work
+ * (BUG-004, TQ-008, TQ-011, TQ-018). `exact` is false when a custom-field search term is in play: those are filtered
+ * after loading, so SQL alone cannot count them.
+ */
+export async function countTickets(projectId: string, userId: string, f: TicketFilters, opts: { fieldKeys?: string[]; ids?: string[] } = {}) {
+  const { where, params, fieldTerms } = await ticketWhere(projectId, userId, f, opts);
+  const [r] = await query<{ n: number }>(`SELECT count(*)::int AS n ${FROM_TICKETS} WHERE ${where.join(" AND ")}`, params);
+  return { total: r?.n ?? 0, exact: !fieldTerms.length };
 }
 
 export type PanelCounts = {
@@ -724,7 +748,7 @@ export async function getTicket(projectId: string, id: string) {
       `SELECT t.*,ch.name AS channel_name,c.name AS contact_name,c.email AS contact_email,c.phone AS contact_phone,c.handles AS contact_handles,c.tags AS contact_tags,c.attributes AS contact_attributes,u.name AS assignee_name,
               ${CRM_SQL} AS crm_status, tm.crm_status AS overlay, tm.severity, tm.parent_id, tm.escalated_at, tm.escalated_to, tm.sentiment_manual, tm.reopen_count,
               (SELECT count(*)::int FROM cx_inbox_ticket_meta k WHERE k.parent_id=t.id) AS children,
-              (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note' ORDER BY x.created_at DESC LIMIT 1) AS last_direction
+              (SELECT x.direction FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction<>'note' AND ${SENT_SQL} ORDER BY x.created_at DESC LIMIT 1) AS last_direction
          FROM cx_tickets t LEFT JOIN cx_inbox_ticket_meta tm ON tm.ticket_id=t.id LEFT JOIN cx_contacts c ON c.id=t.contact_id LEFT JOIN cx_channels ch ON ch.id=t.channel_id LEFT JOIN users u ON u.id=t.assignee_id
         WHERE t.project_id=$1 AND t.id=$2`,
       [projectId, id],
@@ -891,8 +915,19 @@ async function updateTicketsInner(projectId: string, ids: string[], patch: Ticke
   });
 }
 
-/** Merge source tickets into the target: messages move, sources are closed and tagged "merged". */
-export async function mergeTickets(projectId: string, targetId: string, sourceIds: string[], actor: string) {
+/**
+ * Merge source tickets into the target: the conversation moves, the sources are closed and tagged "merged" with a
+ * note saying where they went, and the target reopens so nobody loses a live thread in a closed ticket.
+ *
+ * Everything that *is* the conversation follows it — messages, chat sessions, attachments, open reminders, emails,
+ * the listening mentions behind it, tasks, crisis links and the post key — so a later comment on the same post lands
+ * on the ticket that was kept instead of reviving a merged one. What stays behind is the source's own record of how
+ * it was handled: its activity trail, its surveys, CSAT and QA reviews, which are about that ticket, not the thread.
+ *
+ * `reopen: false` is for a bulk clean-up of old duplicates, where waking hundreds of closed tickets would hand the
+ * team work it has already done.
+ */
+export async function mergeTickets(projectId: string, targetId: string, sourceIds: string[], actor: string, opts: { reopen?: boolean } = {}) {
   const sources = sourceIds.filter((s) => s !== targetId);
   if (!sources.length) throw new AppError("Pick at least one other ticket to merge.");
   return transaction(async (q) => {
@@ -905,12 +940,32 @@ export async function mergeTickets(projectId: string, targetId: string, sourceId
       await q("UPDATE cx_inbox_chat_sessions SET ticket_id=$1 WHERE ticket_id=$2", [targetId, s.id]);
       await q("UPDATE cx_inbox_reminders SET ticket_id=$1 WHERE ticket_id=$2", [targetId, s.id]);
       await q("UPDATE cx_inbox_emails SET ticket_id=$1 WHERE ticket_id=$2", [targetId, s.id]);
+      await q("UPDATE cx_inbox_files SET ticket_id=$1 WHERE ticket_id=$2", [targetId, s.id]);
+      await q("UPDATE cx_ops_tasks SET ticket_id=$1 WHERE project_id=$2 AND ticket_id=$3", [targetId, projectId, s.id]);
+      // Whatever arrives for these items from now on belongs to the ticket that was kept (see ./bucket.ts).
+      await q("UPDATE cx_inbox_item_keys SET ticket_id=$1 WHERE project_id=$2 AND ticket_id=$3", [targetId, projectId, s.id]);
+      await q(`INSERT INTO cx_inbox_post_aliases(project_id,channel_id,alias,ticket_id) SELECT project_id,channel_id,alias,$1 FROM cx_inbox_post_aliases WHERE project_id=$2 AND ticket_id=$3
+               ON CONFLICT (project_id,channel_id,alias) DO NOTHING`, [targetId, projectId, s.id]);
+      await q("DELETE FROM cx_inbox_post_aliases WHERE project_id=$1 AND ticket_id=$2", [projectId, s.id]);
+      await q(`INSERT INTO cx_ops_ticket_posts(ticket_id,project_id,post_key,post_url) SELECT $1,project_id,post_key,post_url FROM cx_ops_ticket_posts WHERE ticket_id=$2
+               ON CONFLICT (ticket_id) DO NOTHING`, [targetId, s.id]);
+      await q("DELETE FROM cx_ops_ticket_posts WHERE ticket_id=$1", [s.id]);
+      await q(`INSERT INTO cx_crisis_tickets(event_id,ticket_id) SELECT event_id,$1 FROM cx_crisis_tickets WHERE ticket_id=$2 ON CONFLICT (event_id,ticket_id) DO NOTHING`, [targetId, s.id]);
+      await q("DELETE FROM cx_crisis_tickets WHERE ticket_id=$1", [s.id]);
       await q("UPDATE cx_inbox_ticket_meta SET parent_id=$1 WHERE parent_id=$2 AND ticket_id<>$1", [targetId, s.id]);
       await q(`UPDATE cx_tickets SET status='closed', resolved_at=COALESCE(resolved_at,now()), updated_at=now(), tags=CASE WHEN tags ? 'merged' THEN tags ELSE tags || '["merged"]'::jsonb END WHERE id=$1`, [s.id]);
+      await q("UPDATE cx_admin_ticket_state SET in_queue=false, queue_agent=NULL, updated_at=now() WHERE ticket_id=$1 AND in_queue", [s.id]);
+      await q("DELETE FROM cx_inbox_locks WHERE ticket_id=$1", [s.id]);
       await insertMessage(q, s.id, { direction: "note", authorName: actor, body: `Merged into ticket #${target.number}.` });
       await logEvent(q, targetId, actor, "merge", `Merged #${s.number} into this ticket`);
     }
-    await q("UPDATE cx_tickets SET updated_at=now(), status=CASE WHEN status IN ('solved','closed') THEN 'open' ELSE status END WHERE id=$1", [targetId]);
+    // The target now holds the whole thread. LEAST ignores nulls, so the first-response clock only ever moves earlier:
+    // a reply sent from a source counts from when it was sent, and a target that already answered never loses that.
+    await q(
+      `UPDATE cx_tickets SET updated_at=now(),
+              first_response_at = LEAST(first_response_at, (SELECT min(m.created_at) FROM cx_messages m WHERE m.ticket_id=$1 AND m.direction='out' AND m.delivery <> 'failed'))
+          ${opts.reopen === false ? "" : ", status=CASE WHEN status IN ('solved','closed') THEN 'open' ELSE status END"}
+        WHERE id=$1`, [targetId]);
     return src.length;
   });
 }

@@ -4,6 +4,7 @@ import { AppError } from "@/lib/domain";
 import { complete, languageOf } from "@/lib/cx/ai";
 import { isIndicLanguage, sarvamConfigured, sarvamDetectLanguage, sarvamTranslatePreserving, toSarvamCode } from "@/lib/providers/sarvam";
 import { getFieldDefs, getTicketFields } from "@/lib/cx/admin/fields";
+import { exportDateTime } from "@/lib/format";
 import type { EmailConfig } from "./channels";
 import { sendEmail } from "./email";
 import { asAttachment, claimFiles, getFiles, readFileBytes } from "./files";
@@ -425,44 +426,119 @@ export async function summarizeTicket(projectId: string, ticketId: string) {
 
 // ---------------------------------------------------------------- exports
 
-export async function exportTicketRows(projectId: string, userId: string, f: TicketFilters, ids?: string[]) {
+/** Rows a closure event can read as: who ended the ticket and how. */
+const CLOSE_EVENT = `e.kind='update' AND (e.detail LIKE '%status → Closed%' OR e.detail LIKE '%status → Resolved%' OR e.detail LIKE 'Closed: clean-up of tickets%')`;
+type Attribution = {
+  id: string; replies: number; notes: number; first_reply_by: string | null; first_reply_at: string | null; last_reply_by: string | null; last_reply_at: string | null;
+  assigned_at: string | null; closed_by: string | null; closed_at: string | null; close_detail: string | null;
+};
+/** "Manual", "Reply", "Clean-up"… read off the closure event's wording. */
+function closeKind(detail: string | null) {
+  if (!detail) return "";
+  if (detail.startsWith("Closed: clean-up of tickets")) return "Bulk clean-up";
+  if (/answered from this account/.test(detail)) return "Answered in another ticket";
+  if (/^replied with status → |\(replied\)$/.test(detail)) return "Reply";
+  return "Changed by hand";
+}
+/**
+ * Who did what on each exported ticket (TQ-009): reply counts and the names behind the first and last reply, when
+ * the queue handed it over, and who closed it and how. Kept out of `listTickets` so the ticket list, which is read
+ * far more often, carries none of this cost.
+ */
+async function attributionOf(projectId: string, ids: string[]) {
+  if (!ids.length) return new Map<string, Attribution>();
+  const rows = await query<Attribution>(
+    `SELECT t.id,
+            (SELECT count(*)::int FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction='out') AS replies,
+            (SELECT count(*)::int FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction='note') AS notes,
+            fo.author_name AS first_reply_by, fo.created_at AS first_reply_at,
+            lo.author_name AS last_reply_by, lo.created_at AS last_reply_at,
+            st.assigned_at, ce.actor AS closed_by, ce.created_at AS closed_at, ce.detail AS close_detail
+       FROM cx_tickets t
+       LEFT JOIN cx_admin_ticket_state st ON st.ticket_id=t.id
+       LEFT JOIN LATERAL (SELECT author_name, created_at FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction='out' ORDER BY x.created_at, x.id LIMIT 1) fo ON true
+       LEFT JOIN LATERAL (SELECT author_name, created_at FROM cx_messages x WHERE x.ticket_id=t.id AND x.direction='out' ORDER BY x.created_at DESC, x.id DESC LIMIT 1) lo ON true
+       LEFT JOIN LATERAL (SELECT e.actor, e.created_at, e.detail FROM cx_inbox_events e WHERE e.ticket_id=t.id AND ${CLOSE_EVENT} ORDER BY e.created_at DESC LIMIT 1) ce ON true
+      WHERE t.project_id=$1 AND t.id = ANY($2::text[])`,
+    [projectId, ids],
+  ).catch(() => [] as Attribution[]);
+  return new Map(rows.map((r) => [r.id, r]));
+}
+/**
+ * Header labels must be unique: a custom field called "Severity" or "Created" used to produce two columns with the
+ * same name, and a reader had no way to tell which was which (TQ-013).
+ */
+function uniqueHeader(labels: string[]) {
+  const seen = new Map<string, number>();
+  return labels.map((label) => {
+    const n = (seen.get(label) ?? 0) + 1;
+    seen.set(label, n);
+    return n === 1 ? label : `${label} (${n})`;
+  });
+}
+
+export async function exportTicketRows(projectId: string, userId: string, f: TicketFilters, ids?: string[], limit = 5000) {
   const defs = (await getFieldDefs(projectId).catch(() => [])).filter((d) => d.scope === "ticket" && !d.hidden && !d.encrypted);
-  const rows = await listTickets(projectId, userId, f, 5000, { ids, fieldKeys: defs.map((d) => d.key) });
-  const header = ["Ticket #", "Subject", "Link", "Status", "Priority", "Severity", "Channel", "Profile", "Customer", "Email", "Assignee", "Team", "Tags", "Sentiment", "Intent", "Language",
-    "Created", "First response", "FRT (HH:MM:SS)", "Resolved", "Resolution time (HH:MM:SS)", "SLA", "CSAT", "Messages", "Attachments", "Parent", "Child tickets", "Escalated", "Emails sent", ...defs.map((d) => d.label)];
+  const rows = await listTickets(projectId, userId, f, limit, { ids, fieldKeys: defs.map((d) => d.key) });
+  const header = uniqueHeader(["Ticket #", "Subject", "Link", "Status", "Priority", "Severity", "Channel", "Profile", "Customer", "Email", "Assignee", "Team", "Tags", "Sentiment", "Intent", "Language",
+    "Created (IST)", "Assigned at (IST)", "First response (IST)", "FRT (HH:MM:SS)", "First reply by", "Replies", "Private notes", "Last reply by", "Last reply (IST)",
+    "Resolved (IST)", "Resolution time (HH:MM:SS)", "Closed by", "Closed at (IST)", "How it was closed", "Responded",
+    "SLA", "CSAT", "Messages", "Attachments", "Parent", "Child tickets", "Escalated (IST)", "Emails sent", ...defs.map((d) => d.label)]);
   const out: (string | number | null)[][] = [header];
   const parents = new Map((await query<{ id: string; number: number }>("SELECT id,number FROM cx_tickets WHERE project_id=$1 AND id = ANY($2)", [projectId, rows.map((r) => r.parent_id).filter(Boolean)])).map((r) => [r.id, r.number]));
+  const attribution = await attributionOf(projectId, rows.map((r) => r.id));
   for (const r of rows) {
     const sla = slaStatus(r);
+    const a = attribution.get(r.id);
+    const replies = a?.replies ?? 0;
+    const done = r.status === "solved" || r.status === "closed";
+    // A ticket closed without ever answering the customer is not "OK", whatever the first-response clock says: with
+    // no reply there is nothing for that clock to measure, and reporting it as met hid 2,651 such tickets (TQ-014).
+    const slaCell = sla.breached.length ? `Breached (${sla.breached.join(", ").replace(/_/g, " ")})`
+      : done && !replies ? "Closed without a response"
+      : !done && !replies ? "Awaiting first response"
+      : "OK";
     const values = defs.length ? (await getTicketFields(r.id).catch(() => ({ values: {} as Record<string, unknown> }))).values : {};
     out.push([
       r.number, r.subject, exportLink({ threadKey: r.external_thread_id, mentionUrl: r.mention_url, postUrl: r.post_url, firstBody: r.first_body, ticketId: r.id, brand: projectId }), crmLabel(r.crm_status), r.priority, r.severity ?? "", r.channel_kind, r.channel_name ?? "", r.contact_name ?? "", r.contact_email ?? "", r.assignee_name ?? "", r.team ?? "", r.tags.join(", "),
-      r.sentiment ?? "", r.intent ?? "", r.language ?? "", r.created_at, r.first_response_at ?? "", hms(r.first_response_at ? new Date(r.first_response_at).getTime() - new Date(r.created_at).getTime() : null),
-      r.resolved_at ?? "", hms(r.resolved_at ? new Date(r.resolved_at).getTime() - new Date(r.created_at).getTime() : null),
-      sla.breached.length ? `Breached (${sla.breached.join(", ").replace(/_/g, " ")})` : "OK", r.csat ?? "", r.messages, r.has_attachment ? "Yes" : "No",
-      r.parent_id ? `#${parents.get(r.parent_id) ?? ""}` : "", r.children || "", r.escalated_at ?? "", r.emails_sent || "",
+      r.sentiment ?? "", r.intent ?? "", r.language ?? "",
+      exportDateTime(r.created_at), exportDateTime(a?.assigned_at), exportDateTime(r.first_response_at),
+      hms(r.first_response_at ? new Date(r.first_response_at).getTime() - new Date(r.created_at).getTime() : null),
+      a?.first_reply_by ?? "", replies, a?.notes ?? 0, a?.last_reply_by ?? "", exportDateTime(a?.last_reply_at),
+      exportDateTime(r.resolved_at), hms(r.resolved_at ? new Date(r.resolved_at).getTime() - new Date(r.created_at).getTime() : null),
+      a?.closed_by ?? "", exportDateTime(a?.closed_at), closeKind(a?.close_detail ?? null), replies ? "Yes" : "No",
+      slaCell, r.csat ?? "", r.messages, r.has_attachment ? "Yes" : "No",
+      r.parent_id ? `#${parents.get(r.parent_id) ?? ""}` : "", r.children || "", exportDateTime(r.escalated_at), r.emails_sent || "",
       ...defs.map((d) => { const v = values[d.key]; return v == null ? "" : Array.isArray(v) ? v.join(", ") : String(v); }),
     ]);
   }
   return out;
 }
-export async function ticketTranscript(projectId: string, ticketId: string) {
+/**
+ * The conversation as a download. `notes: false` leaves out private notes and the activity log, so a copy can be
+ * sent to the customer or an outside body without the team's internal remarks going with it (TQ-020).
+ */
+export async function ticketTranscript(projectId: string, ticketId: string, opts: { notes?: boolean } = {}) {
+  const withNotes = opts.notes !== false;
   const [t] = await query<{ id: string; number: number; subject: string; channel_kind: string; contact: string | null; crm: string; external_thread_id: string | null; mention_url: string | null }>(
     `SELECT t.id,t.number,t.subject,t.channel_kind,COALESCE(c.name,c.email) AS contact,${CRM_SQL} AS crm,t.external_thread_id,
             (SELECT mm.url FROM cx_mentions mm WHERE mm.ticket_id=t.id AND mm.url IS NOT NULL LIMIT 1) AS mention_url FROM cx_tickets t LEFT JOIN cx_inbox_ticket_meta tm ON tm.ticket_id=t.id LEFT JOIN cx_contacts c ON c.id=t.contact_id WHERE t.id=$1 AND t.project_id=$2`,
     [ticketId, projectId],
   );
   if (!t) throw new AppError("Ticket not found.", 404);
-  const messages = (await query<{ direction: string; author_name: string; body: string; created_at: string; attachments: { name?: string }[]; external_id: string | null }>("SELECT direction,author_name,body,created_at,attachments,external_id FROM cx_messages WHERE ticket_id=$1 ORDER BY created_at,id", [ticketId])).map((m) => ({ ...m, created_at: iso(m.created_at)! }));
-  const events = (await query<{ actor: string; detail: string; created_at: string }>("SELECT actor,detail,created_at FROM cx_inbox_events WHERE ticket_id=$1 ORDER BY created_at", [ticketId])).map((e) => ({ ...e, created_at: iso(e.created_at)! }));
+  const messages = (await query<{ direction: string; author_name: string; body: string; created_at: string; attachments: { name?: string }[]; external_id: string | null }>(
+    `SELECT direction,author_name,body,created_at,attachments,external_id FROM cx_messages WHERE ticket_id=$1 ${withNotes ? "" : "AND direction<>'note'"} ORDER BY created_at,id`, [ticketId])).map((m) => ({ ...m, created_at: iso(m.created_at)! }));
+  const events = withNotes
+    ? (await query<{ actor: string; detail: string; created_at: string }>("SELECT actor,detail,created_at FROM cx_inbox_events WHERE ticket_id=$1 ORDER BY created_at", [ticketId])).map((e) => ({ ...e, created_at: iso(e.created_at)! }))
+    : [];
   const firstBody = messages.find((m) => m.direction === "in")?.body ?? null;
   const link = exportLink({ threadKey: t.external_thread_id, mentionUrl: t.mention_url, firstBody, ticketId: t.id, brand: projectId });
   // Facebook comments and replies link to that exact comment; everything else to the thread or ticket.
   const linkOf = (m: { direction: string; external_id: string | null }) =>
     m.direction !== "note" && m.external_id && t.external_thread_id?.startsWith("fbc:") ? exportLink({ threadKey: t.external_thread_id, mentionUrl: t.mention_url, firstBody, commentId: m.external_id, ticketId: t.id, brand: projectId }) : link;
   const text = transcriptText({ number: t.number, subject: t.subject, channel: t.channel_kind, contact: t.contact ?? "Unknown", status: crmLabel(t.crm), link }, messages, events);
-  const rows: (string | number)[][] = [["Time", "Type", "Author", "Message", "Attachments", "Link"], ...messages.map((m) => [m.created_at, m.direction === "in" ? "Customer" : m.direction === "note" ? "Private note" : "Agent reply", m.author_name, toPlainText(m.body), (m.attachments ?? []).map((a) => a.name).join(", "), linkOf(m)])];
-  const activity: (string | number)[][] = [["Time", "Who", "Activity"], ...events.map((e) => [e.created_at, e.actor, e.detail])];
-  return { number: t.number, text, rows, activity };
+  const rows: (string | number)[][] = [["Time (IST)", "Type", "Author", "Message", "Attachments", "Link"], ...messages.map((m) => [exportDateTime(m.created_at), m.direction === "in" ? "Customer" : m.direction === "note" ? "Private note" : "Agent reply", m.author_name, toPlainText(m.body), (m.attachments ?? []).map((a) => a.name).join(", "), linkOf(m)])];
+  const activity: (string | number)[][] = [["Time (IST)", "Who", "Activity"], ...events.map((e) => [exportDateTime(e.created_at), e.actor, e.detail])];
+  return { number: t.number, text, rows, activity, notes: withNotes };
 }
 export { projectOwner };
