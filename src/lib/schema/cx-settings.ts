@@ -47,6 +47,9 @@ export const cxSettingsSchema = [
     // A group whose members work tickets but are never handed any: the grievance team, a war room, anyone who
     // picks their own cases. Off by default, so every existing group keeps taking queued work.
     ["no_queue", "boolean NOT NULL DEFAULT false"],
+    // The group's leads. A lead sees and can export what the group's members do, and nothing beyond that:
+    // a grievance admin over the grievance team, without making them an admin of the brand.
+    ["lead_ids", "jsonb NOT NULL DEFAULT '[]'"],
     ...CREATED,
     ["updated_at", "timestamptz NOT NULL DEFAULT now()"],
   ], ["CREATE INDEX IF NOT EXISTS cx_settings_user_groups_project ON cx_settings_user_groups(project_id, name);"]),

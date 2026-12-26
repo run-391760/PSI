@@ -3,7 +3,8 @@ import { audit } from "./audit";
 import { iso } from "./util";
 
 /**
- * Tool activity: everything people do in a brand, with who and when, for its Super Admin and Admins.
+ * Tool activity: everything people do in a brand, with who and when, for its Super Admin and Admins, and — narrowed
+ * to their own team — for anyone who leads a user group (a grievance admin over a grievance team).
  * One feed over what the platform already records plus what `track` adds:
  * - settings and admin changes (cx_admin_audit: users, roles, queue, automation, profiles and their access
  *   tokens, topics, Google connections, sign-ins, password changes…);
@@ -92,7 +93,16 @@ export function actionLabel(action: string, detail = ""): string {
 }
 
 export type ActivityRow = { id: string; at: string; userId: string | null; who: string; category: ActivityCategory; action: string; label: string; target: string; detail: string; ticketId: string | null; ticketNumber: number | null };
-export type ActivityFilter = { from: string; to: string; category?: string | null; user?: string | null; userName?: string | null; q?: string | null; limit?: number; offset?: number };
+export type ActivityFilter = {
+  from: string; to: string; category?: string | null; user?: string | null; userName?: string | null; q?: string | null; limit?: number; offset?: number;
+  /**
+   * Whose activity may be seen. `null`/undefined is the whole brand (the Super Admin and Admins); a list restricts
+   * the feed to those people, for a group lead who monitors their own team and nothing else in the brand.
+   */
+  people?: string[] | null;
+  /** Their names, for the rows the platform records by actor name without a user id (ticket events). */
+  peopleNames?: string[] | null;
+};
 
 /** The feed for a period (days inclusive, IST calendar days), newest first. */
 export async function listActivity(projectId: string, f: ActivityFilter): Promise<{ rows: ActivityRow[]; more: boolean }> {
@@ -120,9 +130,14 @@ export async function listActivity(projectId: string, f: ActivityFilter): Promis
      ) x
      WHERE ($4::text IS NULL OR x.user_id=$4 OR x.who=$8)
        AND ($5::text IS NULL OR (x.who||' '||x.action||' '||x.target||' '||x.detail) ILIKE '%'||$5||'%')
+       AND ($9::text[] IS NULL OR x.user_id = ANY($9) OR (x.user_id IS NULL AND x.who = ANY($10::text[])))
      ORDER BY x.at DESC
      LIMIT $6 OFFSET $7`,
-    [projectId, `${f.from}T00:00:00+05:30`, `${f.to}T23:59:59.999+05:30`, f.user || null, f.q?.trim() || null, f.category ? 5000 : limit + 1, f.category ? 0 : f.offset ?? 0, f.userName ?? null],
+    [
+      projectId, `${f.from}T00:00:00+05:30`, `${f.to}T23:59:59.999+05:30`, f.user || null, f.q?.trim() || null,
+      f.category ? 5000 : limit + 1, f.category ? 0 : f.offset ?? 0, f.userName ?? null,
+      f.people?.length ? f.people : null, f.peopleNames?.length ? f.peopleNames : [],
+    ],
   );
   let out: ActivityRow[] = rows.map((r) => ({
     id: r.id, at: iso(r.at)!, userId: r.user_id, who: r.who || "System", category: categoryOf(r.action), action: r.action, label: actionLabel(r.action, r.detail),
@@ -133,11 +148,16 @@ export async function listActivity(projectId: string, f: ActivityFilter): Promis
   return { rows: out.slice(0, limit), more: out.length > limit };
 }
 
-/** People who appear in the brand's activity (owner and members), for the user filter. */
-export async function activityUsers(projectId: string) {
+/**
+ * People who appear in the brand's activity (owner and members), for the user filter.
+ * `only` narrows the list to what the viewer may see, so a group lead's filter offers their team and no one else.
+ */
+export async function activityUsers(projectId: string, only?: string[] | null) {
   return query<{ id: string; name: string }>(
-    `SELECT u.id, COALESCE(NULLIF(u.name,''),u.email) AS name FROM projects p JOIN users u ON u.id=p.owner_id WHERE p.id=$1
-     UNION SELECT u.id, COALESCE(NULLIF(u.name,''),u.email) FROM cx_members m JOIN users u ON u.id=m.user_id WHERE m.project_id=$1 ORDER BY 2`,
-    [projectId],
+    `SELECT * FROM (
+       SELECT u.id, COALESCE(NULLIF(u.name,''),u.email) AS name FROM projects p JOIN users u ON u.id=p.owner_id WHERE p.id=$1
+       UNION SELECT u.id, COALESCE(NULLIF(u.name,''),u.email) FROM cx_members m JOIN users u ON u.id=m.user_id WHERE m.project_id=$1
+     ) x WHERE ($2::text[] IS NULL OR x.id = ANY($2)) ORDER BY 2`,
+    [projectId, only?.length ? only : null],
   );
 }

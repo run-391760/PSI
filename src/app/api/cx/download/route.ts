@@ -28,12 +28,18 @@ export async function GET(req: Request) {
     await requireAll(brand, user.id, [{ perm: "export", what: "download data" }]);
     const everyone = await can(brand, user.id, "export_all").catch(() => false);
     const t = templateById(spec.template);
+    // A group lead downloads their group's work without needing the brand-wide right (see admin/oversight).
+    const { oversightOf, peopleInScope } = await import("@/lib/cx/admin/oversight");
+    const o = await oversightOf(brand, user.id, project.role);
+    const scope = everyone || o.all ? null : peopleInScope(o);
 
     const result = await runDownload(brand, spec, {
       userId: user.id,
       userName: user.name || user.email,
       brandName: project.name ?? brand,
-      everyone,
+      everyone: everyone || o.all,
+      onlyIds: scope,
+      scopeLabel: scope && o.groups.length ? `You and ${o.groups.map((g) => g.name).join(", ")}` : null,
     });
     await recordRun(brand, user.id, {
       spec, filename: result.filename, rows: result.rows, total: result.total,

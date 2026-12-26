@@ -10,18 +10,19 @@ const cell = (v: unknown) => {
   return /[",\n\r]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"` : s;
 };
 
-/** Tool activity as CSV for the chosen period and filters (Super Admin and Admins). Up to 20,000 rows. */
+/** Tool activity as CSV for the chosen period and filters, scoped as the page is (brand-wide, or a lead's own groups). Up to 20,000 rows. */
 export async function GET(req: NextRequest) {
   const sp = Object.fromEntries(req.nextUrl.searchParams);
   try {
-    const { brand } = await activityApi(sp.brand ?? "");
+    const { brand, whole, people } = await activityApi(sp.brand ?? "");
     const r = activityRange(sp);
-    const users = await activityUsers(brand.id);
+    const users = await activityUsers(brand.id, people);
+    const names = whole ? null : users.map((u) => u.name);
     const user = users.find((u) => u.id === sp.user);
     const category = ACTIVITY_CATEGORIES.some((c) => c.id === sp.category) ? sp.category : null;
     const all = [];
     for (let offset = 0; offset < 20_000; offset += 500) {
-      const { rows, more } = await listActivity(brand.id, { from: r.from, to: r.to, category, user: user?.id ?? null, userName: user?.name ?? null, q: sp.q || null, limit: 500, offset });
+      const { rows, more } = await listActivity(brand.id, { from: r.from, to: r.to, category, user: user?.id ?? null, userName: user?.name ?? null, q: sp.q || null, limit: 500, offset, people, peopleNames: names });
       all.push(...rows);
       if (!more) break;
     }

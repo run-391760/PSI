@@ -172,13 +172,16 @@ test("profileSections, profileState and profileHandle for Omni-Channel Setup car
 });
 
 test("cleanUserGroup keeps only brand members", () => {
-  assert.deepEqual(s.cleanUserGroup({ name: " Night  shift ", memberIds: ["u1", "u1", "x"] }, ["u1", "u2"]), { ok: true, value: { name: "Night shift", description: "", memberIds: ["u1"], noQueue: false } });
+  assert.deepEqual(s.cleanUserGroup({ name: " Night  shift ", memberIds: ["u1", "u1", "x"] }, ["u1", "u2"]), { ok: true, value: { name: "Night shift", description: "", memberIds: ["u1"], noQueue: false, leadIds: [] } });
   assert.equal(s.cleanUserGroup({ name: "Empty", memberIds: ["x"] }, ["u1"]).ok, false);
   // A group that does not take queued or assigned tickets (a grievance team, a war room); off unless asked for.
   const g = s.cleanUserGroup({ name: "Grievance team", memberIds: ["u1"], noQueue: true }, ["u1"]);
   assert.equal(g.ok && g.value.noQueue, true);
   const junk = s.cleanUserGroup({ name: "Grievance team", memberIds: ["u1"], noQueue: "yes" as never }, ["u1"]);
   assert.equal(junk.ok && junk.value.noQueue, false, "only a real true turns it on");
+  // Leads monitor the group's work; a lead need not be a member, but must be in the brand.
+  const led = s.cleanUserGroup({ name: "Grievance team", memberIds: ["u1"], leadIds: ["u2", "x"] }, ["u1", "u2"]);
+  assert.deepEqual(led.ok && led.value.leadIds, ["u2"], "leads are filtered against the brand, not the member list");
 });
 
 test("distributeRouted sends routed tickets only to the user group's agents", () => {

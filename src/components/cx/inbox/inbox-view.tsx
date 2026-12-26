@@ -8,6 +8,7 @@ import { waitLabel } from "@/lib/cx/ops/model";
 import { dateTimeLabel } from "@/lib/format";
 import { listeningCards } from "@/lib/cx/inbox/streams";
 import { listeningAllowed } from "@/lib/cx/inbox/listening-filters";
+import { oversightOf, statsSelection } from "@/lib/cx/admin/oversight";
 import { BrandSwitcher } from "@/components/cx/brand-switcher";
 import { InboxClient } from "@/components/cx/inbox/inbox-client";
 import { NoBrand } from "@/components/cx/inbox/ui";
@@ -86,9 +87,18 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   // Statistics: All conversations shows the brand's overall numbers. Queued tickets shows the person's own; on the
   // team's queue, the agents' together or the ones picked under "assignee".
   const pickedPeople = who === "all" ? (filters.assignee ?? "").split(",").filter((x) => x && x !== "none") : [];
-  const statsScope = !queue ? "overall" as const : who === "mine" ? "mine" as const : pickedPeople.length ? "people" as const : "team" as const;
+  // Whose work this person may see (admin/oversight): the whole brand for managers, otherwise themselves plus the
+  // members of any user group they lead. On All conversations a lead can switch the statistics to their group, or
+  // to one of its members, with ?stats=.
+  const oversight = await oversightOf(brand.id, user.id, brand.role).catch(() => ({ all: false, ids: [user.id], groups: [] }));
+  const pick = queue ? { kind: "overall" as const } : statsSelection(oversight, s("stats"));
+  const statsScope = queue
+    ? (who === "mine" ? "mine" as const : pickedPeople.length ? "people" as const : "team" as const)
+    : pick.kind === "overall" ? "overall" as const : "people" as const;
   const agentIds = queue && who === "all" ? await queueAgentIds(brand.id) : [];
-  const statsPeople = statsScope === "mine" ? [user.id] : statsScope === "people" ? pickedPeople : agentIds;
+  const statsPeople = queue
+    ? (statsScope === "mine" ? [user.id] : statsScope === "people" ? pickedPeople : agentIds)
+    : pick.kind === "group" ? pick.group.memberIds : pick.kind === "person" ? [pick.id] : [];
   const listFilters = scopedListFilters(listParams, { queue, who, isAgent, userId: user.id });
   // Listening mentions share this list with the tickets, so a filter only a ticket can answer (status, assignee,
   // priority…) must keep them out rather than let them through unfiltered beside it.
@@ -114,7 +124,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
     !anyTickets ? [] : listTickets(brand.id, user.id, listFilters, perPage, { fieldKeys, offset: (pageNo - 1) * perPage }),
     !anyTickets ? { total: 0, exact: true } : countTickets(brand.id, user.id, listFilters, { fieldKeys }).catch(() => ({ total: 0, exact: false })),
     viewCounts(brand.id, user.id, listFilters),
-    queue ? peopleStats(brand.id, statsPeople) : inboxStats(brand.id),
+    queue || statsPeople.length ? peopleStats(brand.id, statsPeople) : inboxStats(brand.id),
     listTeams(brand.id),
     listCanned(brand.id),
     slaPolicyCount(brand.id),
@@ -185,7 +195,11 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
         paging={{ page: pageNo, perPage, total: Math.max(matching.total, tickets.length + (pageNo - 1) * perPage), exact: matching.exact }}
         counts={counts}
         stats={stats}
-        statsFor={{ scope: statsScope, people: statsPeople, agents: agentIds }}
+        oversightIds={oversight.all ? null : oversight.ids}
+        statsFor={{
+          scope: statsScope, people: statsPeople, agents: agentIds,
+          ...(queue ? {} : { groups: oversight.groups, selected: pick.kind === "overall" ? "" : pick.kind === "group" ? pick.group.id : pick.id }),
+        }}
         agents={sd.ctx.agents}
         teams={teams}
         tags={sd.options.tags}

@@ -6,7 +6,7 @@ import { NoBrand } from "@/components/cx/inbox/ui";
 import { Page, PageHeader } from "@/components/shell/page";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/feedback";
+import { Callout, EmptyState } from "@/components/ui/feedback";
 import { ACTIVITY_CATEGORIES, activityUsers, listActivity } from "@/lib/cx/admin/activity";
 import { activityPage, activityRange } from "@/lib/cx/admin/activity-access";
 import { cn } from "@/lib/utils";
@@ -18,26 +18,28 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { timeZone: 
 const TONE: Record<string, "info" | "good" | "warning" | "neutral" | "critical"> = { ticket: "info", access: "neutral", profile: "warning", listening: "good", team: "critical", status: "neutral", publishing: "info", settings: "neutral" };
 const PAGE = 200;
 
-/** Tool activity: who did what and when, across the whole brand (Super Admin and Admins). */
+/** Tool activity: who did what and when — the whole brand for the Super Admin and Admins, their own team for a group lead. */
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const { brand, switcher, allowed } = await activityPage(sp);
+  const { brand, switcher, allowed, whole, people, oversight } = await activityPage(sp);
   const crumbs = [{ label: "CX" }, { label: "Tool activity" }];
   if (!brand) return <NoBrand title="Tool activity" breadcrumbs={crumbs} redirect="/cx/activity" />;
   if (!allowed)
     return (
       <Page>
         <PageHeader title="Tool activity" breadcrumbs={crumbs} />
-        <Card><EmptyState icon={<ShieldAlert className="h-5 w-5" />} title="Tool activity is for administrators" description="Only the Super Admin and Admins can see what everyone did in the tool." /></Card>
+        <Card><EmptyState icon={<ShieldAlert className="h-5 w-5" />} title="Tool activity is for administrators" description="Only the Super Admin, an Admin, or the lead of a user group — who sees that group's own activity — can see what people did in the tool." /></Card>
       </Page>
     );
   const r = activityRange(sp);
   const category = ACTIVITY_CATEGORIES.some((c) => c.id === str(sp.category)) ? str(sp.category) : "";
   const offset = Math.max(0, Number(sp.offset) || 0);
-  const users = await activityUsers(brand.id);
+  const users = await activityUsers(brand.id, people);
+  const names = whole ? null : users.map((u) => u.name);
+  const led = oversight.groups.map((g) => g.name).join(", ");
   const userId = users.some((u) => u.id === str(sp.user)) ? str(sp.user) : "";
   const q = str(sp.q).slice(0, 100);
-  const { rows, more } = await listActivity(brand.id, { from: r.from, to: r.to, category: category || null, user: userId || null, userName: users.find((u) => u.id === userId)?.name ?? null, q: q || null, limit: PAGE, offset });
+  const { rows, more } = await listActivity(brand.id, { from: r.from, to: r.to, category: category || null, user: userId || null, userName: users.find((u) => u.id === userId)?.name ?? null, q: q || null, limit: PAGE, offset, people, peopleNames: names });
   const params = (patch: Record<string, string | number | null>) => {
     const p = new URLSearchParams({ brand: brand.id, ...(r.days ? { days: String(r.days) } : { from: r.from, to: r.to }), ...(category ? { category } : {}), ...(userId ? { user: userId } : {}), ...(q ? { q } : {}) });
     for (const [k, v] of Object.entries(patch)) { if (v == null || v === "") p.delete(k); else p.set(k, String(v)); }
@@ -48,8 +50,16 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   return (
     <Page wide>
       <PageHeader title="Tool activity" subject={brand.name} breadcrumbs={crumbs} className="mb-4"
-        description="Everything everyone did in the tool, with the time it happened (IST): sign-ins, tickets, replies and closes, statuses, profiles and access tokens, topics, users, settings and posts."
+        description={whole
+          ? "Everything everyone did in the tool, with the time it happened (IST): sign-ins, tickets, replies and closes, statuses, profiles and access tokens, topics, users, settings and posts."
+          : `What ${led || "your team"} did in the tool, with the time it happened (IST): sign-ins, tickets, replies and closes, statuses and posts. You lead ${oversight.groups.length === 1 ? "this group" : "these groups"}, so the rest of the brand is not shown.`}
         actions={<BrandSwitcher brands={switcher} current={brand.id} />} />
+
+      {!whole && (
+        <Callout tone="info" className="mb-3">
+          <span className="font-medium">{led}</span> — {users.length} {users.length === 1 ? "person" : "people"}, including you. An Admin can widen or change this in Settings → Users → User groups.
+        </Callout>
+      )}
 
       <form className="mb-3 flex flex-wrap items-center gap-2" action="/cx/activity">
         <input type="hidden" name="brand" value={brand.id} />
@@ -62,7 +72,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         <input type="date" name="from" defaultValue={r.from} aria-label="From" className="h-8 rounded-md border border-border-strong bg-surface px-1.5 text-[12.5px]" />
         <input type="date" name="to" defaultValue={r.to} aria-label="To" className="h-8 rounded-md border border-border-strong bg-surface px-1.5 text-[12.5px]" />
         <select name="user" defaultValue={userId} aria-label="User" className="h-8 rounded-md border border-border-strong bg-surface px-2 text-[12.5px]">
-          <option value="">Everyone</option>
+          <option value="">{whole ? "Everyone" : "Everyone in my groups"}</option>
           {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
         <input name="q" defaultValue={q} placeholder="Search actions, tickets, names…" className="h-8 w-60 rounded-md border border-border-strong bg-surface px-2 text-[12.5px]" />

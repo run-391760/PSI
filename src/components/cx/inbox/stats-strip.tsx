@@ -10,7 +10,16 @@ import { num } from "@/lib/format";
 import { useStreamHref } from "./stream-ui";
 
 /** Whose numbers: the whole brand (All conversations), the signed-in person, the agents together, or picked people. */
-export type StatsFor = { scope: "overall" | "mine" | "team" | "people"; people: string[]; agents: string[] };
+export type StatsFor = {
+  scope: "overall" | "mine" | "team" | "people"; people: string[]; agents: string[];
+  /**
+   * User groups this person leads (admin/oversight). On All conversations they may switch the numbers to a group
+   * or to one of its members — a grievance admin watching the grievance team — without seeing anything else.
+   */
+  groups?: { id: string; name: string; memberIds: string[] }[];
+  /** The group or person currently chosen, as `?stats=`. */
+  selected?: string;
+};
 
 /**
  * The statistics above the ticket list. Each card opens exactly the tickets it counted: every date, without the
@@ -21,7 +30,9 @@ export function StatsStrip({ brand, stats, who, agents, me }: { brand: string; s
   const overall = who.scope === "overall", mine = who.scope === "mine";
   const one = who.scope === "people" && who.people.length === 1 ? who.people[0] : null;
   const nameOf = (id: string) => agents.find((a) => a.id === id)?.name ?? "Agent";
-  const title = overall ? "Overall" : mine ? "Your numbers" : one ? nameOf(one) : who.scope === "people" ? `${who.people.length} people` : "All agents";
+  const ledGroup = who.groups?.find((g) => g.id === who.selected) ?? null;
+  const title = ledGroup ? ledGroup.name
+    : overall ? "Overall" : mine ? "Your numbers" : one ? nameOf(one) : who.scope === "people" ? `${who.people.length} people` : "All agents";
   const list = (patch: Record<string, string>) => `/cx/inbox?${new URLSearchParams({ brand, ...patch, from: "all" })}`;
   // The inbox's assignee filter takes up to 50 people; with nobody to show there is nothing to open.
   const theirs = (view: "open" | "breached") =>
@@ -35,7 +46,20 @@ export function StatsStrip({ brand, stats, who, agents, me }: { brand: string; s
       <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-md px-1 py-1 text-[12.5px] font-medium text-text-2 hover:text-text [&::-webkit-details-marker]:hidden">
         Statistics <span className="font-normal text-text-3">· {title}</span><ChevronDown className="h-4 w-4 transition-transform group-open/stats:rotate-180" aria-hidden="true" />
       </summary>
-      {!overall && !mine && (
+      {!!who.groups?.length && (
+        <Select aria-label="Show statistics for" className="mt-2 w-64"
+          value={who.selected ?? ""}
+          onChange={(e) => nav(`/cx/inbox?${new URLSearchParams({ brand, ...(e.target.value ? { stats: e.target.value } : {}) })}`)}>
+          <option value="">Overall (the whole brand)</option>
+          {who.groups.map((g) => (
+            <optgroup key={g.id} label={g.name}>
+              <option value={g.id}>{g.name} — everyone ({g.memberIds.length})</option>
+              {g.memberIds.map((id) => <option key={id} value={id}>{nameOf(id)}{id === me ? " (you)" : ""}</option>)}
+            </optgroup>
+          ))}
+        </Select>
+      )}
+      {!who.groups?.length && !overall && !mine && (
         <Select aria-label="Show statistics for" className="mt-2 w-56" value={one ?? ""} onChange={(e) => nav(queueHref(e.target.value || undefined))}>
           <option value="">{who.scope === "people" && !one ? `${who.people.length} people (show all agents)` : "All agents"}</option>
           {[...new Set([...who.agents, ...(one ? [one] : [])])].map((id) => <option key={id} value={id}>{nameOf(id)}{id === me ? " (you)" : ""}</option>)}

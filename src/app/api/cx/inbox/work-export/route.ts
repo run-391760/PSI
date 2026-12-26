@@ -19,7 +19,17 @@ export async function GET(req: Request) {
     const g = (k: string) => sp.get(k) ?? undefined;
     const ids = [...new Set((g("assignee") ?? "").split(",").filter((x) => x && x !== "none"))].slice(0, 50);
     if (!ids.length) throw new AppError("Pick one or more people under Assignee first.", 400);
-    if (["agent", "viewer"].includes(project.role) && ids.some((id) => id !== user.id)) throw new AppError("You can download only your own work.", 403);
+    // Whose work this person may see: the whole brand for managers, otherwise themselves plus the members of any
+    // user group they lead (a grievance admin over the grievance team). See admin/oversight.
+    const { canSeeWorkOf, oversightOf } = await import("@/lib/cx/admin/oversight");
+    const o = await oversightOf(brand, user.id, project.role);
+    if (!canSeeWorkOf(o, ids))
+      throw new AppError(
+        o.groups.length
+          ? `You can download your own work and that of ${o.groups.map((g) => g.name).join(", ")}.`
+          : "You can download only your own work.",
+        403,
+      );
     const { from, to, fromTime, toTime } = inboxListParams(g, g("view") === "queued").filters;
     const rows = await agentWorkRows(brand, ids, { from, to, fromTime, toTime });
     const name = `work-${from ?? "all"}${to && to !== from ? `_${to}` : ""}`;

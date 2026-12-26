@@ -17,6 +17,13 @@ export type Downloader = {
   brandName: string;
   /** export_all: without it a file holds only this person's own tickets (AG-010). */
   everyone: boolean;
+  /**
+   * When not `everyone`, the people the file may cover: themselves, plus the members of any user group they lead
+   * (a grievance admin over the grievance team). Null means themselves alone. See admin/oversight.
+   */
+  onlyIds?: string[] | null;
+  /** How to describe that scope on the About sheet, when it is more than one person. */
+  scopeLabel?: string | null;
   /** The agent's own-queue scope, when the queue restricts what they may see. */
   baseFilters?: TicketFilters;
 };
@@ -77,7 +84,7 @@ export function ticketFiltersOf(s: DownloadSpec, d: Downloader, scope: ResolvedS
     // incomplete" risk: a file that silently drops rows reads as a complete archive).
     ...(s.includeIrrelevant ? {} : { actionable: "actionable" as const }),
   };
-  if (!d.everyone) f.assignee = d.userId;
+  if (!d.everyone) f.assignee = (d.onlyIds?.length ? d.onlyIds : [d.userId]).join(",");
   return f;
 }
 
@@ -107,7 +114,7 @@ async function partRows(part: TemplateId, projectId: string, s: DownloadSpec, d:
     case "messages": return messageRows(projectId, s, limit, scope);
     case "activity": {
       // Ticket activity is per-person by design: without export_all it holds only this person's own work.
-      const ids = d.everyone ? await brandUserIds(projectId) : [d.userId];
+      const ids = d.everyone ? await brandUserIds(projectId) : d.onlyIds?.length ? d.onlyIds : [d.userId];
       const rows = await agentWorkRows(projectId, ids, { from: s.from ?? undefined, to: s.to ?? undefined, fromTime: s.fromTime ?? undefined, toTime: s.toTime ?? undefined }, limit)
         .catch(() => [WORK_HEADER] as Cell[][]);
       return filterActivity(rows, s.actionType);
@@ -199,7 +206,7 @@ export async function runDownload(projectId: string, s: DownloadSpec, d: Downloa
     ["Complete", truncated
       ? `No — cut at ${rows} rows. Narrow the dates or filters, or download in parts.`
       : "Yes, every row matching the filters is here."],
-    ["Who the rows cover", d.everyone ? "Everyone in the brand" : "Only the person who downloaded it"],
+    ["Who the rows cover", d.everyone ? "Everyone in the brand" : d.scopeLabel ?? "Only the person who downloaded it"],
     ...describeSpec(s, { scope: scopeName }),
   ];
 

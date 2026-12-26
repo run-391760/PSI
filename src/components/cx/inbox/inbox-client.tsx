@@ -68,6 +68,11 @@ export type InboxProps = {
   stats: InboxStats;
   /** Whose numbers the statistics are: the whole brand, the signed-in person, the agents together or picked people. */
   statsFor: StatsFor;
+  /**
+   * Whose work this person may see and export (admin/oversight): null means the whole brand, otherwise themselves
+   * plus the members of every user group they lead.
+   */
+  oversightIds?: string[] | null;
   agents: Agent[];
   teams: string[];
   tags: string[];
@@ -282,7 +287,11 @@ function InboxInner(props: InboxProps) {
   // "What did they do?": every reply, note and action of the people picked under Assignee (agents: their own) in the
   // page's dates, one row each, with the ticket and the customer's message, in one sheet.
   const pickedPeople = (search.get("assignee") ?? "").split(",").filter((x) => x && x !== "none");
-  const workIds = props.role === "agent" || !pickedPeople.length ? [props.me.id] : pickedPeople;
+  // Whose work this person may export: everyone for managers, otherwise themselves plus the members of any user
+  // group they lead — a grievance admin over the grievance team (admin/oversight). The route checks it again.
+  const maySee = (id: string) => props.oversightIds == null || props.oversightIds.includes(id);
+  const allowedPeople = pickedPeople.filter(maySee);
+  const workIds = allowedPeople.length ? allowedPeople : [props.me.id];
   const workWho = workIds.length === 1 && workIds[0] === props.me.id ? "my" : workIds.length === 1 ? `${props.agents.find((a) => a.id === workIds[0])?.name ?? "this person"}'s` : `${workIds.length} people's`;
   const workQs = new URLSearchParams(exportQs);
   workQs.set("assignee", workIds.join(","));

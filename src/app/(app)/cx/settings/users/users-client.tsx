@@ -186,6 +186,18 @@ export function UsersClient({ brand, me, users, groups, roles, teams, candidates
       ? <Badge tone="info" title={`In ${names.join(", ")} — the queue skips them and nobody can assign them a ticket. They pick up their own cases.`}>No assigned tickets</Badge>
       : null;
   };
+  // Who leads which groups: a lead sees that group's tickets, numbers and activity, and nothing else.
+  const leadsOf = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const g of groups) for (const id of g.leadIds) m.set(id, [...(m.get(id) ?? []), g.name]);
+    return m;
+  }, [groups]);
+  const leadBadge = (userId: string | null | undefined) => {
+    const names = userId ? leadsOf.get(userId) : null;
+    return names?.length
+      ? <Badge tone="brand" title={`Sees the tickets, numbers and activity of ${names.join(", ")} — and nothing else in the brand.`}>Leads {names.join(", ")}</Badge>
+      : null;
+  };
   const [dlg, setDlg] = useState<null | "new" | "existing" | "upload" | { t: "role"; u: UserRow } | { t: "remove"; u: UserRow } | { t: "group"; g: UserGroup | null } | { t: "delgroup"; g: UserGroup }>(openUpload && canEdit ? "upload" : null);
   const members = users.filter((u) => u.userId);
   const nameOf = (id: string) => members.find((m) => m.userId === id)?.name ?? "Removed user";
@@ -212,7 +224,7 @@ export function UsersClient({ brand, me, users, groups, roles, teams, candidates
           <tbody>
             {users.map((u) => (
               <tr key={u.id} className="border-b border-border last:border-0">
-                <td className="py-2.5 pr-3"><div className="flex min-w-0 items-center gap-2.5"><KAvatar name={u.name} className="h-8 w-8" /><span className="truncate font-semibold text-text" title={u.name}>{u.name}{u.userId === me && <span className="ml-1 font-normal text-text-3">(you)</span>}</span>{noQueueBadge(u.userId)}</div></td>
+                <td className="py-2.5 pr-3"><div className="flex min-w-0 items-center gap-2.5"><KAvatar name={u.name} className="h-8 w-8" /><span className="truncate font-semibold text-text" title={u.name}>{u.name}{u.userId === me && <span className="ml-1 font-normal text-text-3">(you)</span>}</span>{noQueueBadge(u.userId)}{leadBadge(u.userId)}</div></td>
                 <td className="py-2.5 pr-3 text-text-2"><div>{roleLabel(u.role)}</div>{u.customRole && <div className="text-[11.5px] text-text-3">{u.customRole}</div>}{u.actions && <div className="text-[11.5px] text-text-3">Own feature access</div>}</td>
                 <td className="py-2.5 pr-3"><span className="inline-flex max-w-full items-center gap-1.5 text-text-2"><span className="truncate" title={u.email}>{u.email}</span>{u.verified ? <CheckCircle2 className="h-4 w-4 shrink-0 text-good-ink" aria-label="Account verified" /> : <Badge tone="warning"><Clock className="h-3 w-3" />Invite pending</Badge>}</span></td>
                 <td className="py-2.5 pr-3 text-text-2"><div className="truncate">{u.createdBy ?? (u.owner ? "Brand owner" : "n/a")}</div><KDate iso={u.createdAt} /></td>
@@ -226,7 +238,7 @@ export function UsersClient({ brand, me, users, groups, roles, teams, candidates
             <li key={u.id} className="flex items-start gap-2.5 py-2.5 text-[13px]">
               <KAvatar name={u.name} className="h-8 w-8" />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5"><span className="truncate font-semibold text-text">{u.name}</span>{noQueueBadge(u.userId)}</div>
+                <div className="flex items-center gap-1.5"><span className="truncate font-semibold text-text">{u.name}</span>{noQueueBadge(u.userId)}{leadBadge(u.userId)}</div>
                 <div className="flex items-center gap-1 truncate text-text-2">{u.email}{u.verified ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-good-ink" aria-label="Account verified" /> : <Badge tone="warning">Pending</Badge>}</div>
                 <div className="text-[12px] text-text-3">{roleLabel(u.role)}{u.customRole ? ` · ${u.customRole}` : ""} · <KDate iso={u.createdAt} time={false} /></div>
               </div>
@@ -246,6 +258,7 @@ export function UsersClient({ brand, me, users, groups, roles, teams, candidates
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold text-text">{g.name} <span className="text-[12px] font-normal text-text-3">{g.memberIds.length} member{g.memberIds.length === 1 ? "" : "s"}</span>
                     {g.noQueue && <Badge tone="info" title="The queue skips these members and nobody can assign a ticket to them. They pick up their own cases.">Takes no assigned tickets</Badge>}
+                    {g.leadIds.length > 0 && <Badge tone="brand" title={`${g.leadIds.map(nameOf).join(", ")} see this group's tickets, numbers and activity.`}>Led by {g.leadIds.map(nameOf).join(", ")}</Badge>}
                   </div>
                   {g.description && <p className="text-[12.5px] text-text-2">{g.description}</p>}
                   <div className="mt-1.5 flex flex-wrap gap-1.5">{g.memberIds.map((id) => <span key={id} className="rounded bg-surface-3 px-1.5 py-0.5 text-[11.5px] font-semibold text-text-2">{nameOf(id)}</span>)}</div>
@@ -479,9 +492,10 @@ function GroupDialog({ brand, g, members, onClose }: { brand: string; g: UserGro
   const [description, setDescription] = useState(g?.description ?? "");
   const [ids, setIds] = useState<string[]>(g?.memberIds ?? []);
   const [noQueue, setNoQueue] = useState(g?.noQueue ?? false);
+  const [leads, setLeads] = useState<string[]>(g?.leadIds ?? []);
   return (
     <Dialog open onClose={onClose} title={g ? "Edit user group" : "Add user group"} error={error}
-      onSubmit={async () => { if (busy !== "grp" && (await runOk(run, "grp", saveUserGroupAction(brand, { id: g?.id, name, description, memberIds: ids, noQueue }), () => (g ? "Group updated." : "Group created.")))) onClose(); }}
+      onSubmit={async () => { if (busy !== "grp" && (await runOk(run, "grp", saveUserGroupAction(brand, { id: g?.id, name, description, memberIds: ids, noQueue, leadIds: leads }), () => (g ? "Group updated." : "Group created.")))) onClose(); }}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" loading={busy === "grp"}>Save</Button></>}>
       <div className="space-y-3">
         <Field label="Name"><Input autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="e.g. Admissions desk" /></Field>
@@ -504,6 +518,24 @@ function GroupDialog({ brand, g, members, onClose }: { brand: string; g: UserGro
               <li key={m.userId}>
                 <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[13px]">
                   <Checkbox checked={ids.includes(m.userId!)} onChange={(e) => setIds((x) => (e.target.checked ? [...x, m.userId!] : x.filter((y) => y !== m.userId)))} />
+                  <span className="min-w-0 flex-1 truncate"><span className="font-semibold text-text">{m.name}</span> <span className="text-text-3">{m.email}</span></span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <div className="text-[12.5px] font-medium text-text">Leads</div>
+          <p className="mb-1 text-[12.5px] text-text-3">
+            A lead watches over this group: they see the members&rsquo; tickets, numbers and activity, and can
+            export their work — for this group only, and for nothing else in the brand. Leads are usually not
+            members. What a lead may <i>do</i> is unchanged: that stays with their role.
+          </p>
+          <ul className="divide-y divide-border rounded-md border border-border">
+            {members.map((m) => (
+              <li key={m.userId}>
+                <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[13px]">
+                  <Checkbox checked={leads.includes(m.userId!)} onChange={(e) => setLeads((x) => (e.target.checked ? [...x, m.userId!] : x.filter((y) => y !== m.userId)))} />
                   <span className="min-w-0 flex-1 truncate"><span className="font-semibold text-text">{m.name}</span> <span className="text-text-3">{m.email}</span></span>
                 </label>
               </li>
