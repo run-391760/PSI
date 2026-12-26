@@ -15,7 +15,7 @@ export const pickQueuedAction = async (brand: string, ids: string[]) =>
   runOps(brand, async (u) => {
     // Only agents take queued tickets (the Super Admin, Admins and Supervisors are never in the rotation).
     if (!(await queueAgents(brand)).some((a) => a.id === u.id)) throw new AppError("Only agents take tickets from the queue.", 403);
-    const n = await updateTickets(brand, ids.slice(0, 200), { assignee_id: u.id }, u.name);
+    const n = await updateTickets(brand, ids.slice(0, 200), { assignee_id: u.id }, u.name, { actorId: u.id });
     await markQueueAssigned(brand, ids.slice(0, 200), u.id, { pulled: true });
     return n;
   }, { paths: PATHS });
@@ -32,7 +32,7 @@ export const pullNextAction = async (brand: string) =>
 export const assignQueuedAction = async (brand: string, ids: string[], agentId: string | null) =>
   runOps(brand, async (u) => {
     await requirePermission(brand, u.id, "manage_queue", "assign queued tickets");
-    const n = await updateTickets(brand, ids.slice(0, 200), { assignee_id: agentId }, u.name);
+    const n = await updateTickets(brand, ids.slice(0, 200), { assignee_id: agentId }, u.name, { actorId: u.id });
     await markQueueAssigned(brand, ids.slice(0, 200), agentId);
     await createHandOffTasks(brand, ids.slice(0, 200), u, agentId);
     return n;

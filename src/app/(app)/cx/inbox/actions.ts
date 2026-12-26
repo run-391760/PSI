@@ -40,7 +40,7 @@ export async function updateTicketsAction(brand: string, ids: string[], patch: T
     await need(brand, user, ...patchNeeds(patch, new Set(ids).size));
     // Closed / Ignored tickets: only Reopen until they are reopened.
     await requireReopened(brand, ids.slice(0, 500), "change it", patch);
-    const n = await updateTickets(brand, ids.slice(0, 500), patch, user.name);
+    const n = await updateTickets(brand, ids.slice(0, 500), patch, user.name, { actorId: user.id });
     if ("assignee_id" in patch) await createHandOffTasks(brand, ids.slice(0, 500), user, patch.assignee_id ?? null);
     if (patch.status === "solved") await sendSurveysOnSolve(brand, ids.slice(0, 500), user.name);
     return n;

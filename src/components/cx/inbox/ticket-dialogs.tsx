@@ -13,7 +13,7 @@ import { Callout } from "@/components/ui/feedback";
 import { Checkbox, Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Segmented, Tabs } from "@/components/ui/tabs";
 import type { ClassificationNode, FieldDef } from "@/lib/cx/admin/fields";
-import { blockedRecipients, composeSubject, parseAddresses, REMINDER_MIN_MINUTES, type InboxSettings } from "@/lib/cx/inbox/model";
+import { assignableAgents, blockedRecipients, composeSubject, parseAddresses, REMINDER_MIN_MINUTES, type InboxSettings } from "@/lib/cx/inbox/model";
 import type { Agent, Attachment, TicketDetail } from "@/lib/cx/inbox/store";
 import { cn } from "@/lib/utils";
 import { usePrefs } from "./prefs";
@@ -256,7 +256,7 @@ export function AssignDialog({ brand, detail, agents, me, onClose }: { brand: st
         <Field label="Assign to" htmlFor="as-a">
           <Select id="as-a" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
             <option value="">Unassigned</option>
-            {agents.map((a) => <option key={a.id} value={a.id}>{a.id === me.id ? `${a.name} (me)` : a.name}{a.role ? ` · ${a.role}` : ""}</option>)}
+            {assignableAgents(agents, me.id).map((a) => <option key={a.id} value={a.id}>{a.id === me.id ? `${a.name} (me)` : a.name}{a.role ? ` · ${a.role}` : ""}</option>)}
           </Select>
         </Field>
         <Field label="Note (optional)" htmlFor="as-n"><Textarea id="as-n" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should they know?" /></Field>
@@ -290,7 +290,7 @@ export function ChildDialog({ brand, detail, agents, onClose, onCreated }: { bra
         <Field label="Assignee" htmlFor="ch-a">
           <Select id="ch-a" value={f.assigneeId} onChange={(e) => setF({ ...f, assigneeId: e.target.value })}>
             <option value="">Unassigned</option>
-            {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            {assignableAgents(agents).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </Select>
         </Field>
       </div>

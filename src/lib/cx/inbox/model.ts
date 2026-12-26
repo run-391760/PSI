@@ -529,3 +529,22 @@ export function transcriptText(t: { number: number; subject: string; channel: st
 export function withTemplate(current: string, filled: string) {
   return current.trim() ? `${current.replace(/\s+$/, "")}\n\n${filled}` : filled;
 }
+
+// ---------------------------------------------------------------- who a ticket may be handed to
+
+/**
+ * The people an assignee picker may offer (pure).
+ *
+ * Someone in a user group that does not take assigned tickets — a grievance team, a crisis war room — works
+ * tickets without being given them, so they are left out of every picker except their own "assign to me". They
+ * stay everywhere a holder is listed (filters, reports, the people panel), because they do hold tickets.
+ */
+export function assignableAgents<T extends { id: string; noQueue?: string[] }>(agents: T[], meId?: string | null): T[] {
+  return agents.filter((a) => !a.noQueue?.length || a.id === meId);
+}
+
+/** Why this person is not in the pickers, for a tooltip or a badge; null when they are. */
+export function noQueueReason(a: { name?: string; noQueue?: string[] }): string | null {
+  if (!a.noQueue?.length) return null;
+  return `In ${a.noQueue.join(", ")} — takes no queued or assigned tickets, and picks up their own cases.`;
+}

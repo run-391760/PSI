@@ -490,12 +490,28 @@ export async function slaPolicyCount(projectId: string) {
 }
 
 /** `role`: Super Admin (brand owner), Admin, Supervisor or Agent, shown in assignee pickers. */
-export type Agent = { id: string; name: string; email: string; role?: string };
+export type Agent = {
+  id: string; name: string; email: string; role?: string;
+  /**
+   * User groups that stop this person being handed tickets (a grievance team, a war room), by name. Empty for
+   * almost everyone. They stay in this list because they hold and work tickets — what changes is that nobody but
+   * they themselves may assign one to them.
+   */
+  noQueue?: string[];
+};
 /** Assignable agents: brand owner + Team & SLAs members except viewers. */
 export async function listAgents(projectId: string): Promise<Agent[]> {
   try {
     const a = await agentsOf(projectId);
-    if (a.length) return a.map((x) => ({ id: x.id, name: x.name || x.email, email: x.email, role: x.owner ? "Super Admin" : x.role.charAt(0).toUpperCase() + x.role.slice(1) }));
+    if (a.length) {
+      const { exemptByUser } = await import("@/lib/cx/admin/rotation");
+      const exempt = await exemptByUser(projectId).catch(() => new Map<string, string[]>());
+      return a.map((x) => ({
+        id: x.id, name: x.name || x.email, email: x.email,
+        role: x.owner ? "Super Admin" : x.role.charAt(0).toUpperCase() + x.role.slice(1),
+        ...(exempt.get(x.id)?.length ? { noQueue: exempt.get(x.id)! } : {}),
+      }));
+    }
   } catch {}
   const owner = await query<Agent>("SELECT u.id,u.name,u.email FROM projects p JOIN users u ON u.id=p.owner_id WHERE p.id=$1", [projectId]);
   return owner.map((a) => ({ ...a, name: a.name || a.email, role: "Super Admin" }));
@@ -833,14 +849,23 @@ export type TicketPatch = {
   subject?: string; csat?: number | null; severity?: string | null; sentiment?: "positive" | "neutral" | "negative" | "mixed";
 };
 
-export async function updateTickets(projectId: string, ids: string[], patch: TicketPatch, actor: string) {
+/**
+ * `actorId` is who is making the change, when it is a person. It is used for one thing: somebody in a user group
+ * that does not take assigned tickets may still take a case themselves, so self-assignment is allowed where being
+ * handed one is not. Automations and the queue pass none, and so may never push work at such a group.
+ */
+export async function updateTickets(projectId: string, ids: string[], patch: TicketPatch, actor: string, opts: { actorId?: string | null } = {}) {
   if (!ids.length) return 0;
   if (patch.status && (!isCrmStatus(patch.status) || ["assigned", "responded"].includes(patch.status))) throw new AppError("Invalid status.");
   if (patch.priority && !PRIORITIES.includes(patch.priority)) throw new AppError("Invalid priority.");
   if (patch.sentiment && !["positive", "neutral", "negative", "mixed"].includes(patch.sentiment)) throw new AppError("Invalid sentiment.");
   if (patch.assignee_id) {
     const agents = await listAgents(projectId);
-    if (!agents.some((a) => a.id === patch.assignee_id)) throw new AppError("That agent is not on this brand.");
+    const who = agents.find((a) => a.id === patch.assignee_id);
+    if (!who) throw new AppError("That agent is not on this brand.");
+    const { cannotAssign, exemptGroupsOf } = await import("@/lib/cx/admin/rotation");
+    const refusal = cannotAssign(who.name, await exemptGroupsOf(projectId, patch.assignee_id), opts.actorId === patch.assignee_id);
+    if (refusal) throw new AppError(refusal, 409);
   }
   const n = await updateTicketsInner(projectId, ids, patch, actor);
   if ("assignee_id" in patch) {

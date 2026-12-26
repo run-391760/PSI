@@ -130,11 +130,13 @@ export type PersonPresence = {
  */
 export async function peoplePresence(projectId: string): Promise<PersonPresence[]> {
   const { agentsOf } = await import("@/lib/cx/insights/team");
-  const [people, rows, statuses] = await Promise.all([
+  const { queueExemptIds } = await import("./rotation");
+  const [people, rows, statuses, exempt] = await Promise.all([
     agentsOf(projectId),
     query<{ user_id: string; status: string | null; status_id: string | null; paused: boolean | null; presence: string | null; last_seen_at: string | null }>(
       "SELECT user_id,status,status_id,paused,presence,last_seen_at FROM cx_admin_agents WHERE project_id=$1", [projectId]),
     listStatuses(projectId).catch(() => [] as { id: string; name: string }[]),
+    queueExemptIds(projectId).catch(() => new Set<string>()),
   ]);
   const now = Date.now();
   return people.map((p) => {
@@ -147,7 +149,9 @@ export async function peoplePresence(projectId: string): Promise<PersonPresence[
       status: kind,
       statusName: kind === "unknown" ? "Never seen here" : kind === "break" ? custom?.name ?? "Away" : kind === "available" ? custom?.name ?? "Available" : stale ? "Offline (not reporting)" : "Offline",
       paused: !!r?.paused, lastSeenAt: seen, stale,
-      inQueue: p.role === "agent" && !p.owner,
+      // A grievance team or war room works tickets without being handed any, so they are present but not in the
+      // rotation (see admin/rotation).
+      inQueue: p.role === "agent" && !p.owner && !exempt.has(p.id),
     };
   });
 }

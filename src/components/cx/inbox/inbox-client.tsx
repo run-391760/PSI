@@ -20,7 +20,7 @@ import { mergeAction, newTicketAction, updateTicketsAction } from "@/app/(app)/c
 import { runQuickActionAction } from "@/app/(app)/cx/settings/automation/admin-actions";
 import type { Signals } from "@/lib/cx/insights/signals";
 import type { ClassificationNode, FieldDef } from "@/lib/cx/admin/fields";
-import { type ReplyRights, applySuggestion, CRM_STATUSES, crmLabel, describeChange, searchSuggestions, SETTABLE_STATUSES, statusAction, toPlainText, type InboxPrefs, type InboxSettings } from "@/lib/cx/inbox/model";
+import { type ReplyRights, applySuggestion, assignableAgents, CRM_STATUSES, crmLabel, describeChange, searchSuggestions, SETTABLE_STATUSES, statusAction, toPlainText, type InboxPrefs, type InboxSettings } from "@/lib/cx/inbox/model";
 import type { Agent, Canned, InboxStats, PanelCounts, TicketDetail, TicketFilters, TicketListRow, View } from "@/lib/cx/inbox/store";
 import type { Task } from "@/lib/cx/ops/tasks";
 import { dateTimeLabel, num } from "@/lib/format";
@@ -100,6 +100,11 @@ export type InboxProps = {
   more: MoreConfig;
   /** Listening mentions that never became tickets (All view / Type → Listening), newest first. */
   listening?: CardItem[];
+  /**
+   * Filters that kept listening mentions out of this list entirely, in the words the filter panel uses. Set when
+   * the list is filtered by something only a ticket can answer, so the absence is explained rather than silent.
+   */
+  listeningHidden?: string[];
   /** Inbox Type in effect: all, actionable, nonactionable, listening. */
   type?: string;
   revision?: string | null;
@@ -463,7 +468,7 @@ function InboxInner(props: InboxProps) {
       {bulkStatuses.length > 0 && <BulkSelect label="Status" onPick={(v) => bulk({ status: v as TicketListRow["crm_status"] })} options={bulkStatuses.map((s) => [s.id, statusAction(s.id)])} />}
       {has("triage") && <BulkSelect label="Priority" onPick={(v) => bulk({ priority: v as TicketListRow["priority"] })} options={[["urgent", "Urgent"], ["high", "High"], ["normal", "Normal"], ["low", "Low"]]} />}
       {has("triage") && props.severities.length > 0 && <BulkSelect label="Severity" onPick={(v) => bulk({ severity: v === "-" ? null : v })} options={[["-", "Not set"], ...props.severities.map((s) => [s, s] as [string, string])]} />}
-      {has("assign") && <BulkSelect label="Assign" onPick={(v) => bulk({ assignee_id: v === "-" ? null : v })} options={[["-", "Unassigned"], ...props.agents.map((a) => [a.id, a.name] as [string, string])]} />}
+      {has("assign") && <BulkSelect label="Assign" onPick={(v) => bulk({ assignee_id: v === "-" ? null : v })} options={[["-", "Unassigned"], ...assignableAgents(props.agents, props.me.id).map((a) => [a.id, a.name] as [string, string])]} />}
       {has("triage") && props.teams.length > 0 && <BulkSelect label="Team" onPick={(v) => bulk({ team: v === "-" ? null : v })} options={[["-", "No team"], ...props.teams.map((t) => [t, t] as [string, string])]} />}
       {has("content_tags") && <BulkTag onAdd={(tag) => bulk({ addTags: [tag] })} />}
       {has("quick_actions") && props.quickActions.length > 0 && <BulkSelect label="Quick action" onPick={async (id) => {
@@ -506,10 +511,16 @@ function InboxInner(props: InboxProps) {
     </nav>
   );
 
+  // Mentions that never became a ticket cannot have a status, an assignee or a priority, so such a filter leaves them
+  // out altogether. Saying so beats a list that silently changes what it is made of.
+  const hiddenNote = props.listeningHidden?.length
+    ? <span className="ml-1 text-text-3" title="A mention that never became a ticket has no status, assignee or priority to match.">· listening hidden by {props.listeningHidden.join(", ").toLowerCase()}</span>
+    : null;
+
   const listToolbar = (
     <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[12px] text-text-3">
       {superAdmin && has("bulk") && <Checkbox checked={tickets.length > 0 && checked.size === tickets.length} onChange={(e) => setChecked(e.target.checked ? new Set(tickets.map((t) => t.id)) : new Set())} aria-label="Select all" title="Select all (Super Admin)" />}
-      <span className="flex-1">{countLabel}{listening?.length ? ` + ${listening.length} listening` : ""}{updating && <span role="status" className="ml-2 inline-flex items-center gap-1 text-link"><Loader2 className="h-3.5 w-3.5 animate-spin" />Updating…</span>}</span>
+      <span className="flex-1">{countLabel}{listening?.length ? ` + ${listening.length} listening` : ""}{hiddenNote}{updating && <span role="status" className="ml-2 inline-flex items-center gap-1 text-link"><Loader2 className="h-3.5 w-3.5 animate-spin" />Updating…</span>}</span>
       <Segmented value={prefs.layout} onChange={(v) => setPrefs({ layout: v })} options={[{ value: "ticket", label: "List" }, { value: "chat", label: "Chat" }]} />
       <button type="button" onClick={() => setView("cards")} className="inline-flex h-6 items-center rounded px-1.5 text-[12px] text-link hover:bg-surface-3" title="Ticket view (Konnect cards)">Cards</button>
       <Menu align="right" trigger={() => <span className="inline-flex h-6 items-center rounded px-1 hover:bg-surface-3" title="Export"><Download className="h-3.5 w-3.5" /></span>}>

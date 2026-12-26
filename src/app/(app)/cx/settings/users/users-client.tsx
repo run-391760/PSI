@@ -3,7 +3,7 @@
 import { CX_TAB_OPTIONS } from "@/lib/cx/admin/tab-access";
 import { cn } from "@/lib/utils";
 import { CheckCircle2, Clock, Copy, Pencil, Plus, RefreshCw, ShieldCheck, Trash2, Upload, UserMinus, Users } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm";
@@ -173,6 +173,19 @@ export function UsersClient({ brand, me, users, groups, roles, teams, candidates
   const { run, busy, error, setError, messages } = useRun();
   // Settings → Admin's "Data import" card links here with ?dlg=upload, so the card opens the importer it names
   // instead of dropping the person on a user list with no import in sight (BUG-037).
+  // Who works tickets without ever being handed one, from the user groups already on this page: one source of
+  // truth, so the badge can never disagree with what the queue actually does.
+  const noQueueOf = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const g of groups) if (g.noQueue) for (const id of g.memberIds) m.set(id, [...(m.get(id) ?? []), g.name]);
+    return m;
+  }, [groups]);
+  const noQueueBadge = (userId: string | null | undefined) => {
+    const names = userId ? noQueueOf.get(userId) : null;
+    return names?.length
+      ? <Badge tone="info" title={`In ${names.join(", ")} — the queue skips them and nobody can assign them a ticket. They pick up their own cases.`}>No assigned tickets</Badge>
+      : null;
+  };
   const [dlg, setDlg] = useState<null | "new" | "existing" | "upload" | { t: "role"; u: UserRow } | { t: "remove"; u: UserRow } | { t: "group"; g: UserGroup | null } | { t: "delgroup"; g: UserGroup }>(openUpload && canEdit ? "upload" : null);
   const members = users.filter((u) => u.userId);
   const nameOf = (id: string) => members.find((m) => m.userId === id)?.name ?? "Removed user";
@@ -199,7 +212,7 @@ export function UsersClient({ brand, me, users, groups, roles, teams, candidates
           <tbody>
             {users.map((u) => (
               <tr key={u.id} className="border-b border-border last:border-0">
-                <td className="py-2.5 pr-3"><div className="flex min-w-0 items-center gap-2.5"><KAvatar name={u.name} className="h-8 w-8" /><span className="truncate font-semibold text-text" title={u.name}>{u.name}{u.userId === me && <span className="ml-1 font-normal text-text-3">(you)</span>}</span></div></td>
+                <td className="py-2.5 pr-3"><div className="flex min-w-0 items-center gap-2.5"><KAvatar name={u.name} className="h-8 w-8" /><span className="truncate font-semibold text-text" title={u.name}>{u.name}{u.userId === me && <span className="ml-1 font-normal text-text-3">(you)</span>}</span>{noQueueBadge(u.userId)}</div></td>
                 <td className="py-2.5 pr-3 text-text-2"><div>{roleLabel(u.role)}</div>{u.customRole && <div className="text-[11.5px] text-text-3">{u.customRole}</div>}{u.actions && <div className="text-[11.5px] text-text-3">Own feature access</div>}</td>
                 <td className="py-2.5 pr-3"><span className="inline-flex max-w-full items-center gap-1.5 text-text-2"><span className="truncate" title={u.email}>{u.email}</span>{u.verified ? <CheckCircle2 className="h-4 w-4 shrink-0 text-good-ink" aria-label="Account verified" /> : <Badge tone="warning"><Clock className="h-3 w-3" />Invite pending</Badge>}</span></td>
                 <td className="py-2.5 pr-3 text-text-2"><div className="truncate">{u.createdBy ?? (u.owner ? "Brand owner" : "n/a")}</div><KDate iso={u.createdAt} /></td>
@@ -213,7 +226,7 @@ export function UsersClient({ brand, me, users, groups, roles, teams, candidates
             <li key={u.id} className="flex items-start gap-2.5 py-2.5 text-[13px]">
               <KAvatar name={u.name} className="h-8 w-8" />
               <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold text-text">{u.name}</div>
+                <div className="flex items-center gap-1.5"><span className="truncate font-semibold text-text">{u.name}</span>{noQueueBadge(u.userId)}</div>
                 <div className="flex items-center gap-1 truncate text-text-2">{u.email}{u.verified ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-good-ink" aria-label="Account verified" /> : <Badge tone="warning">Pending</Badge>}</div>
                 <div className="text-[12px] text-text-3">{roleLabel(u.role)}{u.customRole ? ` · ${u.customRole}` : ""} · <KDate iso={u.createdAt} time={false} /></div>
               </div>
@@ -225,13 +238,15 @@ export function UsersClient({ brand, me, users, groups, roles, teams, candidates
 
       <KSection title="Users Group" action={canEdit && <KButton variant="secondary" className="text-link" onClick={() => setDlg({ t: "group", g: null })}><Plus className="h-3.5 w-3.5" />Add user group</KButton>}>
         {groups.length === 0 ? (
-          <EmptyState icon={<Users className="h-5 w-5" />} title="Users Group" description="Named groups of users, for example “Admissions desk” or “Night shift”. Route a queue segment to a group under Admin → Queue & assignment → Segments." />
+          <EmptyState icon={<Users className="h-5 w-5" />} title="Users Group" description="Named groups of users, for example “Admissions desk”, “Night shift” or a grievance team. Route a queue segment to a group under Admin → Queue & assignment → Segments, or mark a group as one that works tickets without being handed any." />
         ) : (
           <ul className="divide-y divide-border">
             {groups.map((g) => (
               <li key={g.id} className="flex flex-wrap items-start gap-3 py-3">
                 <div className="min-w-0 flex-1">
-                  <div className="text-[14px] font-semibold text-text">{g.name} <span className="text-[12px] font-normal text-text-3">{g.memberIds.length} member{g.memberIds.length === 1 ? "" : "s"}</span></div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[14px] font-semibold text-text">{g.name} <span className="text-[12px] font-normal text-text-3">{g.memberIds.length} member{g.memberIds.length === 1 ? "" : "s"}</span>
+                    {g.noQueue && <Badge tone="info" title="The queue skips these members and nobody can assign a ticket to them. They pick up their own cases.">Takes no assigned tickets</Badge>}
+                  </div>
                   {g.description && <p className="text-[12.5px] text-text-2">{g.description}</p>}
                   <div className="mt-1.5 flex flex-wrap gap-1.5">{g.memberIds.map((id) => <span key={id} className="rounded bg-surface-3 px-1.5 py-0.5 text-[11.5px] font-semibold text-text-2">{nameOf(id)}</span>)}</div>
                 </div>
@@ -463,13 +478,25 @@ function GroupDialog({ brand, g, members, onClose }: { brand: string; g: UserGro
   const [name, setName] = useState(g?.name ?? "");
   const [description, setDescription] = useState(g?.description ?? "");
   const [ids, setIds] = useState<string[]>(g?.memberIds ?? []);
+  const [noQueue, setNoQueue] = useState(g?.noQueue ?? false);
   return (
     <Dialog open onClose={onClose} title={g ? "Edit user group" : "Add user group"} error={error}
-      onSubmit={async () => { if (busy !== "grp" && (await runOk(run, "grp", saveUserGroupAction(brand, { id: g?.id, name, description, memberIds: ids }), () => (g ? "Group updated." : "Group created.")))) onClose(); }}
+      onSubmit={async () => { if (busy !== "grp" && (await runOk(run, "grp", saveUserGroupAction(brand, { id: g?.id, name, description, memberIds: ids, noQueue }), () => (g ? "Group updated." : "Group created.")))) onClose(); }}
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" loading={busy === "grp"}>Save</Button></>}>
       <div className="space-y-3">
         <Field label="Name"><Input autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="e.g. Admissions desk" /></Field>
         <Field label="Description (optional)"><Input value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} /></Field>
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border p-2.5 text-[13px]">
+          <Checkbox checked={noQueue} onChange={(e) => setNoQueue(e.target.checked)} />
+          <span>
+            <span className="font-semibold text-text">Does not take queued or assigned tickets</span>
+            <span className="mt-0.5 block text-[12.5px] text-text-3">
+              For a grievance team or a war room: members work tickets but are never handed one. The queue skips
+              them, nobody else can assign to them, and they do not appear in the assignee pickers — they pick up
+              the cases they handle. Everything they are allowed to do stays exactly as their role says.
+            </span>
+          </span>
+        </label>
         <div>
           <div className="mb-1 text-[12.5px] font-medium text-text">Members</div>
           <ul className="divide-y divide-border rounded-md border border-border">

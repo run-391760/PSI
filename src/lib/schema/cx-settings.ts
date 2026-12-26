@@ -44,6 +44,9 @@ export const cxSettingsSchema = [
     ["name", "text NOT NULL DEFAULT ''"],
     ["description", "text NOT NULL DEFAULT ''"],
     ["member_ids", "jsonb NOT NULL DEFAULT '[]'"],
+    // A group whose members work tickets but are never handed any: the grievance team, a war room, anyone who
+    // picks their own cases. Off by default, so every existing group keeps taking queued work.
+    ["no_queue", "boolean NOT NULL DEFAULT false"],
     ...CREATED,
     ["updated_at", "timestamptz NOT NULL DEFAULT now()"],
   ], ["CREATE INDEX IF NOT EXISTS cx_settings_user_groups_project ON cx_settings_user_groups(project_id, name);"]),

@@ -5,6 +5,8 @@ import { TabsNav } from "@/components/ui/tabs";
 import { getQueueSettings, listStatuses, queueAgents, statusLog, teamZones, waitingTickets } from "@/lib/cx/admin/queue";
 import { adminSettings } from "@/lib/cx/admin/settings";
 import { listUserGroups } from "@/lib/cx/admin/users";
+import { exemptByUser } from "@/lib/cx/admin/rotation";
+import { agentsOf } from "@/lib/cx/insights/team";
 import { AdminHeader, adminPage, tabHref } from "../_admin/shell";
 import { CloseOldTicketsPanel } from "./close-old-client";
 import { DuplicatesPanel } from "./duplicates-client";
@@ -19,7 +21,16 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   if (!ctx) return el;
   const { brand } = ctx;
   const tab = ctx.tab ?? "settings";
-  const [settings, agents, statuses, admin, waiting] = await Promise.all([getQueueSettings(brand.id), queueAgents(brand.id), listStatuses(brand.id), adminSettings(brand.id), waitingTickets(brand.id)]);
+  const [settings, agents, statuses, admin, waiting, outside] = await Promise.all([
+    getQueueSettings(brand.id), queueAgents(brand.id), listStatuses(brand.id), adminSettings(brand.id), waitingTickets(brand.id),
+    // People a user group keeps out of the rotation (a grievance team, a war room). Named here so their absence
+    // from the Agents table reads as a setting and not as somebody missing.
+    exemptByUser(brand.id).catch(() => new Map<string, string[]>()),
+  ]);
+  const roster = outside.size ? await agentsOf(brand.id).catch(() => []) : [];
+  const outsideRotation = [...outside.entries()]
+    .map(([id, groups]) => ({ name: roster.find((m) => m.id === id)?.name ?? "Someone", groups }))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const { rrCursor: _c, ...s } = settings;
   void _c;
   const timer = { showQueueTimer: admin.showQueueTimer, queueTimerMinutes: admin.queueTimerMinutes };
@@ -40,7 +51,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
         { href: tabHref(PATH, brand.id, "duplicates"), label: "Duplicates" },
         ...(brand.role === "owner" ? [{ href: tabHref(PATH, brand.id, "close"), label: "Close old tickets" }] : []),
       ]} />
-      {tab === "agents" ? <QueueAgentsPanel brand={brand.id} agents={agents} statuses={statuses} pushBuffer={settings.pushBuffer} />
+      {tab === "agents" ? <QueueAgentsPanel brand={brand.id} agents={agents} statuses={statuses} pushBuffer={settings.pushBuffer} outside={outsideRotation} />
         : tab === "statuses" ? <StatusesPanel brand={brand.id} statuses={statuses} zones={await teamZones(brand.id)} />
         : tab === "segments" ? <SegmentsPanel brand={brand.id} settings={s} timer={timer} userGroups={(await listUserGroups(brand.id)).map((g) => ({ id: g.id, name: g.name, members: g.memberIds.length }))} />
         : tab === "close" && brand.role === "owner" ? <CloseOldTicketsPanel brand={brand.id} brandName={brand.name} options={await bulkCloseOptions(brand.id)} />

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { query } from "@/lib/db";
 import { AppError } from "@/lib/domain";
 import { agentsOf } from "@/lib/cx/insights/team";
+import { queueExemptIds } from "./rotation";
 import { displayPresence } from "./presence";
 import { audit } from "./audit";
 import { sendAdminEmail } from "./mailer";
@@ -89,9 +90,11 @@ export type QueueAgentRow = { id: string; name: string; email: string; role: str
    */ stale: boolean };
 
 export async function queueAgents(projectId: string): Promise<QueueAgentRow[]> {
-  const [members, settings, statuses] = await Promise.all([agentsOf(projectId), getQueueSettings(projectId), listStatuses(projectId)]);
+  const [members, settings, statuses, exempt] = await Promise.all([agentsOf(projectId), getQueueSettings(projectId), listStatuses(projectId), queueExemptIds(projectId)]);
   // Only agents take queued tickets: the Super Admin (brand owner), Admins and Supervisors are never in the rotation.
-  const agents = members.filter((m) => m.role === "agent" && !m.owner);
+  // Nor is anyone in a user group marked "does not take queued or assigned tickets" — a grievance team or war room
+  // works tickets without being handed them (see admin/rotation).
+  const agents = members.filter((m) => m.role === "agent" && !m.owner && !exempt.has(m.id));
   const rows = await query<{ user_id: string; status: string; status_id: string | null; since: string; paused: boolean; paused_by: string | null; capacity: number | null; office_start: string | null; office_end: string | null; timezone: string | null; last_assigned_at: string | null; presence: string | null; last_seen_at: string | null }>(
     "SELECT user_id,status,status_id,since,paused,paused_by,capacity,office_start,office_end,timezone,last_assigned_at,presence,last_seen_at FROM cx_admin_agents WHERE project_id=$1", [projectId]);
   // `buffered` is the push-buffer count: pushed by the queue (not picked by hand) and untouched since — the agent has
@@ -206,7 +209,8 @@ export async function handOff(projectId: string, ticketIds: string[], assigneeId
     );
     return;
   }
-  const inRotation = (await agentsOf(projectId)).some((m) => m.id === assigneeId && m.role === "agent" && !m.owner);
+  const [roster, exempt] = await Promise.all([agentsOf(projectId), queueExemptIds(projectId)]);
+  const inRotation = roster.some((m) => m.id === assigneeId && m.role === "agent" && !m.owner) && !exempt.has(assigneeId);
   if (inRotation)
     // Assigned to an agent: the ticket is in that agent's queue (Queued tickets, their limit), whether or not it was
     // queued before (e.g. assigned from All conversations, or created while the queue was off).
@@ -233,6 +237,9 @@ export async function requeueFromNonAgents(projectId: string, opts: { agentIds?:
   if (!s.enabled || s.paused) return 0;
   const ids = opts.agentIds ?? (await agentsOf(projectId)).filter((m) => m.role === "agent" && !m.owner).map((m) => m.id);
   if (!ids.length) return 0;
+  // Exempt people hold the cases they took on purpose; the sweep must leave those alone, or a grievance ticket
+  // would be pulled back into the queue the moment they picked it up.
+  const keep = [...new Set([...ids, ...(await queueExemptIds(projectId))])];
   const rows = await query<{ id: string; holder: string }>(
     `SELECT t.id, t.assignee_id AS holder FROM cx_tickets t LEFT JOIN cx_admin_ticket_state s ON s.ticket_id=t.id
       WHERE t.project_id=$1 AND t.status NOT IN ('solved','closed') AND NOT (t.status = ANY($3::text[])) AND t.assignee_id IS NOT NULL AND NOT (t.assignee_id = ANY($2::text[]))
@@ -240,7 +247,7 @@ export async function requeueFromNonAgents(projectId: string, opts: { agentIds?:
           SELECT e.actor FROM cx_inbox_events e WHERE e.ticket_id=t.id
              AND ((e.kind='queue' AND e.detail LIKE 'Assigned to %') OR (e.kind='update' AND e.detail ~ '(^|; )(assigned|unassigned)($|;)'))
            ORDER BY e.created_at DESC LIMIT 1) = 'Queue')`,
-    [projectId, ids, s.removeOn],
+    [projectId, keep, s.removeOn],
   );
   for (const r of rows) {
     await query("UPDATE cx_tickets SET assignee_id=NULL, updated_at=now() WHERE id=$1 AND assignee_id=$2", [r.id, r.holder]);

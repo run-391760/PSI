@@ -172,8 +172,13 @@ test("profileSections, profileState and profileHandle for Omni-Channel Setup car
 });
 
 test("cleanUserGroup keeps only brand members", () => {
-  assert.deepEqual(s.cleanUserGroup({ name: " Night  shift ", memberIds: ["u1", "u1", "x"] }, ["u1", "u2"]), { ok: true, value: { name: "Night shift", description: "", memberIds: ["u1"] } });
+  assert.deepEqual(s.cleanUserGroup({ name: " Night  shift ", memberIds: ["u1", "u1", "x"] }, ["u1", "u2"]), { ok: true, value: { name: "Night shift", description: "", memberIds: ["u1"], noQueue: false } });
   assert.equal(s.cleanUserGroup({ name: "Empty", memberIds: ["x"] }, ["u1"]).ok, false);
+  // A group that does not take queued or assigned tickets (a grievance team, a war room); off unless asked for.
+  const g = s.cleanUserGroup({ name: "Grievance team", memberIds: ["u1"], noQueue: true }, ["u1"]);
+  assert.equal(g.ok && g.value.noQueue, true);
+  const junk = s.cleanUserGroup({ name: "Grievance team", memberIds: ["u1"], noQueue: "yes" as never }, ["u1"]);
+  assert.equal(junk.ok && junk.value.noQueue, false, "only a real true turns it on");
 });
 
 test("distributeRouted sends routed tickets only to the user group's agents", () => {

@@ -257,13 +257,17 @@ export function clientIpFrom(get: (name: string) => string | null): string {
 
 // ---------------------------------------------------------------- user groups
 
-export type UserGroupInput = { name: string; description?: string; memberIds: string[] };
+/**
+ * `noQueue`: the group's members work on tickets but are never handed any — not by the queue, and not by another
+ * person. For a grievance team or a war room, who choose the cases they take rather than receiving them.
+ */
+export type UserGroupInput = { name: string; description?: string; memberIds: string[]; noQueue?: boolean };
 export function cleanUserGroup(input: UserGroupInput, knownUserIds: string[]): { ok: true; value: Required<UserGroupInput> } | { ok: false; error: string } {
   const name = String(input.name ?? "").trim().replace(/\s+/g, " ").slice(0, 60);
   if (!name) return { ok: false, error: "Name the user group." };
   const memberIds = [...new Set(input.memberIds ?? [])].filter((id) => knownUserIds.includes(id));
   if (!memberIds.length) return { ok: false, error: "Add at least one member of this brand." };
-  return { ok: true, value: { name, description: String(input.description ?? "").trim().slice(0, 300), memberIds } };
+  return { ok: true, value: { name, description: String(input.description ?? "").trim().slice(0, 300), memberIds, noQueue: input.noQueue === true } };
 }
 
 // ---------------------------------------------------------------- public social profiles (no login)

@@ -271,14 +271,18 @@ export async function uploadUsers(projectId: string, actor: { id: string; name: 
 
 // ---------------------------------------------------------------- user groups
 
-export type UserGroup = { id: string; name: string; description: string; memberIds: string[]; creator: string | null; createdAt: string };
+export type UserGroup = {
+  id: string; name: string; description: string; memberIds: string[]; creator: string | null; createdAt: string;
+  /** Members work tickets but are never handed any: not by the queue, not by another person. */
+  noQueue: boolean;
+};
 
 export async function listUserGroups(projectId: string): Promise<UserGroup[]> {
-  const rows = await query<{ id: string; name: string; description: string; member_ids: string[]; creator: string | null; created_at: string }>(
-    "SELECT g.id,g.name,g.description,g.member_ids,COALESCE(NULLIF(u.name,''),u.email) AS creator,g.created_at FROM cx_settings_user_groups g LEFT JOIN users u ON u.id=g.created_by WHERE g.project_id=$1 ORDER BY lower(g.name)",
+  const rows = await query<{ id: string; name: string; description: string; member_ids: string[]; no_queue: boolean; creator: string | null; created_at: string }>(
+    "SELECT g.id,g.name,g.description,g.member_ids,g.no_queue,COALESCE(NULLIF(u.name,''),u.email) AS creator,g.created_at FROM cx_settings_user_groups g LEFT JOIN users u ON u.id=g.created_by WHERE g.project_id=$1 ORDER BY lower(g.name)",
     [projectId],
   );
-  return rows.map((r) => ({ id: r.id, name: r.name, description: r.description, memberIds: r.member_ids ?? [], creator: r.creator, createdAt: iso(r.created_at)! }));
+  return rows.map((r) => ({ id: r.id, name: r.name, description: r.description, memberIds: r.member_ids ?? [], noQueue: r.no_queue === true, creator: r.creator, createdAt: iso(r.created_at)! }));
 }
 
 async function brandUserIds(projectId: string) {
@@ -293,13 +297,13 @@ export async function saveUserGroup(projectId: string, actor: { id: string; name
   const [dupe] = await query("SELECT 1 FROM cx_settings_user_groups WHERE project_id=$1 AND lower(name)=lower($2) AND id<>$3", [projectId, v.name, input.id ?? ""]);
   if (dupe) throw new AppError("A user group with that name already exists.");
   if (input.id) {
-    const r = await query("UPDATE cx_settings_user_groups SET name=$3,description=$4,member_ids=$5::jsonb,updated_at=now() WHERE id=$1 AND project_id=$2 RETURNING id", [input.id, projectId, v.name, v.description, JSON.stringify(v.memberIds)]);
+    const r = await query("UPDATE cx_settings_user_groups SET name=$3,description=$4,member_ids=$5::jsonb,no_queue=$6,updated_at=now() WHERE id=$1 AND project_id=$2 RETURNING id", [input.id, projectId, v.name, v.description, JSON.stringify(v.memberIds), v.noQueue]);
     if (!r.length) throw new AppError("User group not found.", 404);
     await audit(projectId, actor, "usergroup.update", v.name, `${v.memberIds.length} members`);
     return input.id;
   }
   const id = randomUUID();
-  await query("INSERT INTO cx_settings_user_groups(id,project_id,name,description,member_ids,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6)", [id, projectId, v.name, v.description, JSON.stringify(v.memberIds), actor.id]);
+  await query("INSERT INTO cx_settings_user_groups(id,project_id,name,description,member_ids,no_queue,created_by) VALUES($1,$2,$3,$4,$5::jsonb,$6,$7)", [id, projectId, v.name, v.description, JSON.stringify(v.memberIds), v.noQueue, actor.id]);
   await audit(projectId, actor, "usergroup.create", v.name, `${v.memberIds.length} members`);
   return id;
 }

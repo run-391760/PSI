@@ -89,7 +89,11 @@ export function QueueSettingsPanel({ brand, settings, timer }: { brand: string; 
 
 const STATUS_TONE = { available: "good", break: "warning", offline: "neutral" } as const;
 
-export function QueueAgentsPanel({ brand, agents, statuses, pushBuffer = 0 }: { brand: string; agents: QueueAgentRow[]; statuses: UserStatus[]; pushBuffer?: number }) {
+export function QueueAgentsPanel({ brand, agents, statuses, pushBuffer = 0, outside = [] }: {
+  brand: string; agents: QueueAgentRow[]; statuses: UserStatus[]; pushBuffer?: number;
+  /** People a user group keeps out of the rotation, so their absence from this table reads as a setting. */
+  outside?: { name: string; groups: string[] }[];
+}) {
   const { run, busy, error, setError, messages } = useRun();
   const { confirm, confirmDialog } = useConfirm();
   const [edit, setEdit] = useState<QueueAgentRow | null>(null);
@@ -102,6 +106,12 @@ export function QueueAgentsPanel({ brand, agents, statuses, pushBuffer = 0 }: { 
       <CardHeader title="Agents" description="Live status, load and limits. Pausing stops new assignments without changing the agent's status." />
       <CardBody>
         {messages}
+        {outside.length > 0 && (
+          <p className="mb-3 rounded-md border border-border bg-surface-2 px-3 py-2 text-[12.5px] text-text-2">
+            Not in the rotation, by their user group: {outside.map((o) => `${o.name} (${o.groups.join(", ")})`).join(" · ")}.
+            They work tickets but are never handed one. Change this under Settings → Users → User groups.
+          </p>
+        )}
         <MiniTable
           columns={[{ header: "Agent" }, { header: "Status" }, { header: "Queue", align: "right" }, { header: "Hours" }, { header: "", align: "right" }]}
           empty="No agents in this brand yet."

@@ -235,7 +235,7 @@ export async function respondToAssigner(projectId: string, user: { id: string; n
     await insertMessage(q, t.ticket_id!, { direction: "note", authorName: user.name, authorUserId: user.id, body: `Response to ${t.created_by_name}: ${body}` });
     await logEvent(q, t.ticket_id!, user.name, "handoff", `responded to ${t.created_by_name} and handed the ticket back`);
   });
-  await updateTickets(projectId, [t.ticket_id], { assignee_id: to }, user.name);
+  await updateTickets(projectId, [t.ticket_id], { assignee_id: to }, user.name, { actorId: user.id });
   await createHandOffTasks(projectId, [t.ticket_id], user, to, body, `${user.name} responded to your question on this ticket and handed it back to you.`);
   const { notify } = await import("@/lib/jobs/queue");
   await notify({ ownerId: to, projectId, tool: "CX Tasks", severity: "info", title: `${user.name} responded on #${t.ticket_number}`.slice(0, 200), body: body.slice(0, 300), link: `/cx/tasks?brand=${projectId}&view=mine` }).catch(() => {});

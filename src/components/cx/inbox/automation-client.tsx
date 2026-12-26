@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, FlaskConical, Pencil, Plus, Trash, X } from "lucide-react";
+import { assignableAgents } from "@/lib/cx/inbox/model";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { deleteCannedAction, deleteRuleAction, moveRuleAction, saveCannedAction, saveRuleAction, testRulesAction, toggleRuleAction } from "@/app/(app)/cx/settings/automation/actions";
@@ -199,7 +200,7 @@ function RuleDialog({ draft, agents, teams, onClose, onSave, error, saving }: { 
           {d.kind === "route" ? (
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Team" htmlFor="r-team"><Input id="r-team" list="r-teams" value={d.team} onChange={(e) => setD({ ...d, team: e.target.value })} placeholder="e.g. Billing" /><datalist id="r-teams">{teams.map((t) => <option key={t} value={t} />)}</datalist></Field>
-              <Field label="Assign to" htmlFor="r-as"><Select id="r-as" value={d.assignee} onChange={(e) => setD({ ...d, assignee: e.target.value })}><option value="">Nobody (queue)</option>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
+              <Field label="Assign to" htmlFor="r-as"><Select id="r-as" value={d.assignee} onChange={(e) => setD({ ...d, assignee: e.target.value })}><option value="">Nobody (queue)</option>{assignableAgents(agents).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
               <Field label="Priority" htmlFor="r-pr"><Select id="r-pr" value={d.priority} onChange={(e) => setD({ ...d, priority: e.target.value })}><option value="">Keep default</option>{["urgent", "high", "normal", "low"].map((p) => <option key={p} value={p}>{p}</option>)}</Select></Field>
               <Field label="Add tags" htmlFor="r-tg"><Input id="r-tg" value={d.tags} onChange={(e) => setD({ ...d, tags: e.target.value })} placeholder="vip, churn" /></Field>
             </div>

@@ -1,8 +1,9 @@
 import { query } from "@/lib/db";
 import { MEDIA_SQL, MENTION_MEDIA_SQL } from "@/lib/cx/ops/media";
 import { listBookmarks } from "@/lib/cx/ops/bookmarks";
+import { parseMediaParam } from "@/lib/cx/ops/model";
 import { listTickets, type TicketListRow } from "./store";
-import { decodeScope, isEmptyScope, ticketScopeSql, type ResolvedScope } from "@/lib/cx/ops/scope-model";
+import { decodeScope, isEmptyScope, mentionScopeSql, ticketScopeSql, type ResolvedScope } from "@/lib/cx/ops/scope-model";
 import { resolveScope } from "@/lib/cx/ops/scope";
 import { cardFacets, filterCards, messageCard, mentionCard, rangeSql, sortCards, ticketCard, type CardItem, type MentionCardRow, type MessageCardRow, type StreamFilters } from "./stream";
 
@@ -123,9 +124,21 @@ export async function queuedStream(projectId: string, userId: string, f: ScopeF)
 
 /**
  * Listening mentions that never became tickets, as cards (inbox "All" view and Type → Listening): newest first,
- * in the date range, matching the search text, sentiment and topic when set.
+ * and matching every filter a mention can answer.
+ *
+ * That last part is the whole point. These cards sit in the same list as the tickets, so each filter must either
+ * narrow them too or keep them out altogether — see `listeningAllowed`, which decides the "altogether" half. A
+ * filter the mention query ignored used to leave, say, a Twitter mention sitting under "Instagram Mentions".
  */
-export async function listeningCards(projectId: string, f: { from?: string | null; to?: string | null; fromTime?: string | null; toTime?: string | null; q?: string | null; sentiment?: string | null; topic?: string | null }, limit = 300): Promise<CardItem[]> {
+export async function listeningCards(
+  projectId: string,
+  f: {
+    from?: string | null; to?: string | null; fromTime?: string | null; toTime?: string | null;
+    q?: string | null; sentiment?: string | null; topic?: string | null;
+    media?: string | null; scope?: string | null; lang?: string | null; channel?: string | null;
+  },
+  limit = 300,
+): Promise<CardItem[]> {
   const params: unknown[] = [projectId];
   const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
   const where = ["mn.project_id=$1", "mn.ticket_id IS NULL"];
@@ -133,6 +146,15 @@ export async function listeningCards(projectId: string, f: { from?: string | nul
   if (f.q?.trim()) where.push(`(mn.body ILIKE ${p(`%${f.q.trim()}%`)} OR mn.title ILIKE $${params.length} OR mn.author ILIKE $${params.length})`);
   if (f.sentiment) where.push(`mn.sentiment = ANY(${p(f.sentiment.split(","))})`);
   if (f.topic) where.push(`mn.topic_id = ${p(f.topic)}`);
+  // Media type, through the same mapping the cards show, so "Instagram Mentions" never lists a tweet.
+  const media = parseMediaParam(f.media);
+  if (media.length) where.push(`${MENTION_MEDIA_SQL} = ANY(${p(media)}::text[])`);
+  if (f.lang) where.push(`mn.language = ANY(${p(f.lang.split(","))})`);
+  if (f.channel) where.push(`mn.source = ANY(${p(f.channel.split(","))})`);
+  if (f.scope) {
+    const r = await scopeOf(projectId, { scope: f.scope } as ScopeF);
+    if (r) where.push(mentionScopeSql(r, p));
+  }
   const ids = await query<{ id: string }>(`SELECT mn.id FROM cx_mentions mn WHERE ${where.join(" AND ")} ORDER BY COALESCE(mn.published_at, mn.fetched_at) DESC LIMIT ${Math.min(500, limit)}`, params);
   const cards = await mentionCardsByIds(projectId, ids.map((r) => r.id));
   return cards.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));

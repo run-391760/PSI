@@ -20,7 +20,7 @@ export const changeUserRoleAction = async (brand: string, userId: string, role: 
 export const removeUserAction = async (brand: string, userId: string) => settingsAction(brand, TEAM, PATHS, async (u) => { await removeUser(brand, u, userId); return null; });
 export const uploadUsersAction = async (brand: string, csv: string) =>
   settingsAction(brand, TEAM, PATHS, async (u, p) => uploadUsers(brand, u, csv.slice(0, 500_000), await requestOrigin(), p.name));
-export const saveUserGroupAction = async (brand: string, input: { id?: string; name: string; description?: string; memberIds: string[] }) => settingsAction(brand, TEAM, PATHS, (u) => saveUserGroup(brand, u, input));
+export const saveUserGroupAction = async (brand: string, input: { id?: string; name: string; description?: string; memberIds: string[]; noQueue?: boolean }) => settingsAction(brand, TEAM, PATHS, (u) => saveUserGroup(brand, u, input));
 export const deleteUserGroupAction = async (brand: string, id: string) => settingsAction(brand, TEAM, PATHS, async (u) => { await deleteUserGroup(brand, u, id); return null; });
 
 export const saveIpAction = async (brand: string, input: { enabled: boolean; lines: string[] }) =>

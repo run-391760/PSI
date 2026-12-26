@@ -7,6 +7,7 @@ import { queuedTickets, unqueuedCount } from "@/lib/cx/ops/queued";
 import { waitLabel } from "@/lib/cx/ops/model";
 import { dateTimeLabel } from "@/lib/format";
 import { listeningCards } from "@/lib/cx/inbox/streams";
+import { listeningAllowed } from "@/lib/cx/inbox/listening-filters";
 import { BrandSwitcher } from "@/components/cx/brand-switcher";
 import { InboxClient } from "@/components/cx/inbox/inbox-client";
 import { NoBrand } from "@/components/cx/inbox/ui";
@@ -89,6 +90,10 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
   const agentIds = queue && who === "all" ? await queueAgentIds(brand.id) : [];
   const statsPeople = statsScope === "mine" ? [user.id] : statsScope === "people" ? pickedPeople : agentIds;
   const listFilters = scopedListFilters(listParams, { queue, who, isAgent, userId: user.id });
+  // Listening mentions share this list with the tickets, so a filter only a ticket can answer (status, assignee,
+  // priority…) must keep them out rather than let them through unfiltered beside it.
+  const listeningGate = listeningAllowed(listFilters, { viewChosen: !!s("view") });
+  const showListening = includeListening && listeningGate.show;
   // Pages of 300 (BUG-004, TQ-018). The list used to stop at 300 with no total and no way forward, so on a brand with
   // 3,360 open tickets nine in ten were simply unreachable and every count read "300".
   const perPage = PAGE_SIZE;
@@ -119,7 +124,11 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
     emailSuggestions(brand.id),
     emailChannel(brand.id),
     query<{ id: string; name: string }>("SELECT id,name FROM cx_topics WHERE project_id=$1 ORDER BY name", [brand.id]),
-    includeListening ? listeningCards(brand.id, { from: filters.from ?? null, to: filters.to ?? null, fromTime: filters.fromTime ?? null, toTime: filters.toTime ?? null, q: filters.q ?? null, sentiment: filters.sentiment ?? null, topic: filters.topic ?? null }).catch(() => []) : [],
+    showListening ? listeningCards(brand.id, {
+      from: filters.from ?? null, to: filters.to ?? null, fromTime: filters.fromTime ?? null, toTime: filters.toTime ?? null,
+      q: filters.q ?? null, sentiment: filters.sentiment ?? null, topic: filters.topic ?? null,
+      media: filters.media ?? null, scope: filters.scope ?? null, lang: filters.lang ?? null, channel: filters.channel ?? null,
+    }).catch(() => []) : [],
     listChannels(brand.id),
     listGroups(brand.id).catch(() => []),
     panelCounts(brand.id, user.id, listFilters, { fieldKeys }),
@@ -206,6 +215,7 @@ export async function InboxView({ sp, queue = false }: { sp: Record<string, stri
         scopeOptions={sd.scope}
         agentStates={sd.ctx.agentStates}
         listening={listening}
+        listeningHidden={includeListening && !listeningGate.show ? listeningGate.blockedBy : undefined}
         type={type}
         revision={revision}
         queue={qd ? { controls: qd.controls, positions: qd.positions } : undefined}

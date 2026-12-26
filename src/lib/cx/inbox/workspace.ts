@@ -291,7 +291,7 @@ export async function sendTicketEmail(projectId: string, ticketId: string, user:
 
 export async function assignWithNote(projectId: string, ticketId: string, user: { id: string; name: string }, input: { assigneeId: string | null; note: string; attachmentIds: string[] }) {
   const t = await head(projectId, ticketId);
-  await updateTickets(projectId, [ticketId], { assignee_id: input.assigneeId }, user.name);
+  await updateTickets(projectId, [ticketId], { assignee_id: input.assigneeId }, user.name, { actorId: user.id });
   const agents = await listAgents(projectId);
   const who = agents.find((a) => a.id === input.assigneeId)?.name ?? "nobody";
   const files = await getFiles(projectId, input.attachmentIds);
