@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { submitForm } from "@/lib/cx/inbox/chat";
 import { guarded, json, preflight } from "../../chat/cors";
+import { appOrigin } from "@/lib/google/signin";
 
 /**
  * Web form submissions. Accepts JSON (hosted form page / fetch) or a plain HTML form post
@@ -23,11 +24,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ channel
     try {
       const r = await submitForm(channelId, { ...data, pageUrl: data.pageUrl || req.headers.get("referer") || "" });
       if (isJson) return json(r);
-      return NextResponse.redirect(new URL(`/f/${channelId}?sent=1`, req.url), 303);
+      return NextResponse.redirect(new URL(`/f/${channelId}?sent=1`, appOrigin(new URL(req.url).origin)), 303);
     } catch (e) {
       if (isJson) throw e;
       const msg = e instanceof Error ? e.message : "Error";
-      return NextResponse.redirect(new URL(`/f/${channelId}?error=${encodeURIComponent(msg)}`, req.url), 303);
+      return NextResponse.redirect(new URL(`/f/${channelId}?error=${encodeURIComponent(msg)}`, appOrigin(new URL(req.url).origin)), 303);
     }
   });
 }

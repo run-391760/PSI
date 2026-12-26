@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { currentUser } from "@/lib/auth";
 import { AppError } from "@/lib/domain";
 import { finishGoogleAuth } from "@/lib/google/oauth";
+import { appOrigin } from "@/lib/google/signin";
 import { brandStateOf, finishBrandGoogle } from "@/lib/cx/google/connect";
 
 export const dynamic = "force-dynamic";
@@ -12,11 +13,13 @@ export const dynamic = "force-dynamic";
  * Profile), told apart by the state.
  */
 export async function GET(request: NextRequest) {
+  // Behind the proxy request.url is the container's own address (0.0.0.0:3200); send people to the public one.
+  const origin = appOrigin(request.nextUrl.origin);
   const user = await currentUser();
-  if (!user) return NextResponse.redirect(new URL("/login", request.url));
+  if (!user) return NextResponse.redirect(new URL("/login", origin));
   const sp = request.nextUrl.searchParams;
   const fail = (message: string, to = "/settings?tab=integrations") => {
-    const url = new URL(to, request.url);
+    const url = new URL(to, origin);
     url.searchParams.set("google_error", message);
     return NextResponse.redirect(url);
   };
@@ -28,7 +31,7 @@ export async function GET(request: NextRequest) {
     if (sp.get("error")) return fail(sp.get("error") === "access_denied" ? "Google access was not granted." : `Google sign-in failed: ${sp.get("error")}`, to);
     if (!code) return fail("Google sign-in returned no authorization code.", to);
     try {
-      const url = new URL(await finishBrandGoogle(user.id, code, state!, request.nextUrl.origin), request.url);
+      const url = new URL(await finishBrandGoogle(user.id, code, state!, request.nextUrl.origin), origin);
       url.searchParams.set("google", brand.purpose);
       return NextResponse.redirect(url);
     } catch (e) {
@@ -39,7 +42,7 @@ export async function GET(request: NextRequest) {
   if (!code || !state) return fail("Google sign-in returned no authorization code.");
   try {
     const returnTo = await finishGoogleAuth(user.id, code, state, request.nextUrl.origin);
-    const url = new URL(returnTo, request.url);
+    const url = new URL(returnTo, origin);
     url.searchParams.set("google", "connected");
     return NextResponse.redirect(url);
   } catch (e) {
