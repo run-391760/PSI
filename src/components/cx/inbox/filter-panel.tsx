@@ -277,7 +277,7 @@ function MoreFilters({ more }: { more: MoreConfig }) {
 // ---------------------------------------------------------------- counters
 
 /** Konnect counter card: uppercase title, total in green, rows in a white box. */
-export function CounterCard({ title, total, children, empty, totalParens }: { title: string; total?: number | null; children: ReactNode; empty?: string; totalParens?: boolean }) {
+export function CounterCard({ title, total, children, empty, totalParens, hint }: { title: string; total?: number | null; children: ReactNode; empty?: string; totalParens?: boolean; /** One line under the heading, for saying what the number counts. */ hint?: ReactNode }) {
   const rows = Array.isArray(children) ? children.flat().filter(Boolean) : children ? [children] : [];
   return (
     <section>
@@ -285,6 +285,7 @@ export function CounterCard({ title, total, children, empty, totalParens }: { ti
         <span>{title}</span>
         {total != null && <span className="text-good-ink tabular-nums">{totalParens ? `(${num(total)})` : num(total)}</span>}
       </h3>
+      {hint && <p className="mb-1.5 px-1 text-[11.5px] text-text-3">{hint}</p>}
       <ul className="rounded-md border border-border bg-surface px-2 py-2.5">
         {rows.length ? children : <li className="px-2 py-1 text-[12.5px] text-text-3">{empty ?? "Nothing in this scope."}</li>}
       </ul>
@@ -304,10 +305,30 @@ export function CounterRow({ label, n, href, active, icon, suffix }: { label: st
   );
 }
 
-/** Agent presence for ACTIVE USERS: green dot online, hollow circle offline, pause bars on break. */
-export function PresenceDot({ status }: { status?: string | null }) {
-  if (status === "available") return <span className="flex h-4 w-4 shrink-0 items-center justify-center" title="Online"><span className="h-3 w-3 rounded-full border-2 border-good bg-good-soft" /></span>;
-  return <Circle className="h-4 w-4 shrink-0 text-text-3" aria-label={status === "break" ? "On break" : "Offline"} />;
+/** How long ago, in words, for the presence tooltip. */
+function sinceLabel(at?: string | null) {
+  if (!at) return null;
+  const m = Math.floor((Date.now() - Date.parse(at)) / 60_000);
+  if (!Number.isFinite(m) || m < 0) return null;
+  return m < 1 ? "just now" : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`;
+}
+
+/**
+ * Presence beside a person's name: filled green only while their browser is actually reporting in, a hollow circle
+ * when they are off or away, and a faded dash when the app has never seen them in this brand. That last case used to
+ * draw the same circle as "offline", which claimed a colleague had logged out when nobody had ever asked.
+ */
+export function PresenceDot({ status, statusName, lastSeenAt, stale }: { status?: string | null; statusName?: string | null; lastSeenAt?: string | null; stale?: boolean }) {
+  const seen = sinceLabel(lastSeenAt);
+  if (status === "unknown" || !status) {
+    return <Minus className="h-4 w-4 shrink-0 text-text-3 opacity-50" aria-label="Presence unknown"><title>Not signed in to this brand, so there is no status to show</title></Minus>;
+  }
+  // Green only when the browser is still reporting in: `stale` is a stored "Available" nobody has backed up since.
+  if (status === "available" && !stale) {
+    return <span className="flex h-4 w-4 shrink-0 items-center justify-center" title={`${statusName || "Available"}${seen ? ` · seen ${seen}` : ""}`}><span className="h-3 w-3 rounded-full border-2 border-good bg-good-soft" /></span>;
+  }
+  const label = stale ? "Away: said Available but has not reported in" : statusName || (status === "break" ? "On break" : "Offline");
+  return <Circle className="h-4 w-4 shrink-0 text-text-3" aria-label={label}><title>{label}{stale ? " — said Available but has not reported in" : ""}{seen ? ` · last seen ${seen}` : " · never seen here"}</title></Circle>;
 }
 export function BreakIcon({ status, paused, name }: { status?: string | null; paused?: boolean; name?: string | null }) {
   if (status !== "break" && !paused) return null;

@@ -25,7 +25,7 @@ test("MONITOR sidebar matches the Konnect groups and routes, all visible by defa
   assert.deepEqual(
     monitorItems.map((i) => `${i.label}=${i.href}`),
     [
-      "Tickets=/cx/inbox", "Queued Tickets=/cx/inbox/queued", "Bookmarks=/cx/bookmarks",
+      "Tickets=/cx/inbox", "Queued Tickets=/cx/inbox/queued", "Bookmarks=/cx/bookmarks", "Download=/cx/download",
       "Social Listening=/cx/listening/platforms", "Crisis=/cx/crisis", "Streams=/cx/command/streams",
       "Settings=/cx/settings", "Tool activity=/cx/activity", "A/B Testing=/cx/ab-testing",
       "Reports=/cx/reports",

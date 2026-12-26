@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { getClassificationTree } from "@/lib/cx/admin/fields";
+import { peoplePresence } from "@/lib/cx/admin/presence";
 import { queueAgents } from "@/lib/cx/admin/queue";
 import { permissionsFor } from "@/lib/cx/admin/roles";
 import { languageName } from "@/lib/cx/listening/sources";
@@ -12,9 +13,11 @@ import { listAgents, listTags } from "./store";
  * tree, me, read-only), the user's view preferences, the Topic / Profile picker options and the More Filters options.
  */
 export async function streamPageData(brand: { id: string; role: string }, user: { id: string; name?: string | null; email: string }) {
-  const [agents, states, tree, prefs, scope, tags, langs, access] = await Promise.all([
+  const [agents, states, people, tree, prefs, scope, tags, langs, access] = await Promise.all([
     listAgents(brand.id),
     queueAgents(brand.id).catch(() => []),
+    // Presence for everyone who can hold a ticket, not only the queue's agents (see peoplePresence).
+    peoplePresence(brand.id).catch(() => []),
     getClassificationTree(brand.id).catch(() => []),
     getPrefs(user.id),
     scopeOptions(brand.id),
@@ -26,7 +29,7 @@ export async function streamPageData(brand: { id: string; role: string }, user: 
     brand: brand.id,
     me: { id: user.id, name: user.name || user.email },
     agents,
-    agentStates: states.map((a) => ({ id: a.id, name: a.name, status: a.status, statusName: a.statusName, paused: a.paused })),
+    agentStates: people.map((a) => ({ id: a.id, name: a.name, status: a.status, statusName: a.statusName, paused: a.paused, stale: a.stale, lastSeenAt: a.lastSeenAt, inQueue: a.inQueue, role: a.role })),
     tree: tree.map((n) => ({ id: n.id, parentId: n.parentId, label: n.label, level: n.level, hidden: n.hidden })),
     readOnly: brand.role === "viewer",
     perms: access.perms,

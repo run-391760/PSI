@@ -15,7 +15,18 @@ export const ACCENT_BG = "bg-brand text-white";
 export const ACCENT_TEXT = "text-link";
 export const ACTIVE_ROW = "bg-[var(--cx-active-bg,var(--brand-soft))] text-[var(--cx-active-ink,var(--link))]";
 
-export type AgentState = { id: string; name: string; status: string; statusName: string; paused: boolean };
+export type AgentState = {
+  id: string; name: string;
+  /** available | break | offline | unknown — "unknown" means nobody has been seen in this brand, not "logged off". */
+  status: string;
+  statusName: string; paused: boolean;
+  /** Said Available but nothing has reported in since: drawn as offline, with when they were really last seen. */
+  stale?: boolean;
+  lastSeenAt?: string | null;
+  /** In the assignment queue's rotation (agents only). */
+  inQueue?: boolean;
+  role?: string;
+};
 export type StreamCtx = {
   brand: string;
   me: { id: string; name: string };

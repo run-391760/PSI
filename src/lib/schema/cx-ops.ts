@@ -110,4 +110,36 @@ export const cxOpsSchema = [
     ["prefs", "jsonb NOT NULL DEFAULT '{}'"],
     ["updated_at", "timestamptz NOT NULL DEFAULT now()"],
   ]),
+
+  // Download centre: saved column sets, and a record of every file taken out of the platform.
+  table("cx_ops_download_sets", [["id", "text PRIMARY KEY"], PROJECT], [
+    ["name", "text NOT NULL DEFAULT ''"],
+    ["template", "text NOT NULL DEFAULT 'tickets'"],
+    ["columns", "jsonb NOT NULL DEFAULT '[]'"],
+    ["shared", "boolean NOT NULL DEFAULT true"],
+    ["created_by", "text REFERENCES users(id) ON DELETE SET NULL"],
+    ["created_at", "timestamptz NOT NULL DEFAULT now()"],
+    ["updated_at", "timestamptz NOT NULL DEFAULT now()"],
+  ], [
+    "CREATE UNIQUE INDEX IF NOT EXISTS cx_ops_download_sets_name ON cx_ops_download_sets(project_id, template, lower(name));",
+  ]),
+
+  // One row per download, with the whole spec, so months later the info button can say exactly which filters
+  // produced a file instead of anybody guessing from its name.
+  table("cx_ops_download_runs", [["id", "text PRIMARY KEY"], PROJECT], [
+    ["user_id", "text REFERENCES users(id) ON DELETE SET NULL"],
+    ["template", "text NOT NULL DEFAULT 'tickets'"],
+    ["spec", "jsonb NOT NULL DEFAULT '{}'"],
+    ["filename", "text NOT NULL DEFAULT ''"],
+    ["format", "text NOT NULL DEFAULT 'xlsx'"],
+    ["rows", "integer NOT NULL DEFAULT 0"],
+    ["total", "integer"],
+    ["truncated", "boolean NOT NULL DEFAULT false"],
+    ["everyone", "boolean NOT NULL DEFAULT false"],
+    ["ms", "integer NOT NULL DEFAULT 0"],
+    ["error", "text"],
+    ["created_at", "timestamptz NOT NULL DEFAULT now()"],
+  ], [
+    "CREATE INDEX IF NOT EXISTS cx_ops_download_runs_project ON cx_ops_download_runs(project_id, created_at DESC);",
+  ]),
 ].join("\n\n");

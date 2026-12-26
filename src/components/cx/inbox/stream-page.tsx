@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Filter, Inbox, Search, X } from "lucide-reac
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { cxLabel } from "@/components/shell/cx-labels";
 import { EmptyState } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import type { InboxPrefs } from "@/lib/cx/inbox/model";
@@ -19,7 +20,7 @@ import { StreamCard, type CardVariant } from "./stream-card";
 import { StreamProvider, useStreamHref, type StreamCtx } from "./stream-ui";
 import { useFeatures } from "./features";
 
-export type QueueUsers = { unassigned: number; agents: { id: string; name: string; status: string; statusName: string; paused: boolean; n: number }[] };
+export type QueueUsers = { unassigned: number; agents: { id: string; name: string; status: string; statusName: string; paused: boolean; n: number; stale?: boolean; lastSeenAt?: string | null }[] };
 
 /** Card-stream page body (All Messages, Bookmarks, Queued Tickets): cards + FILTER panel (drawer below lg). */
 export function CardStream(props: {
@@ -57,10 +58,13 @@ function CardStreamInner({ cards, facets, variant, scopeOptions, more, total, pa
   const counters = (
     <>
       {users && (
-        <CounterCard title="Active users" total={users.unassigned + users.agents.reduce((a, x) => a + x.n, 0)} totalParens>
-          <CounterRow label="Queue UnAssigned" n={users.unassigned} icon={<PresenceDot status={null} />} active={assignee === "none"} href={href({ assignee: assignee === "none" ? null : "none" })} />
+        <CounterCard
+          title={cxLabel("Active users")} total={users.unassigned + users.agents.reduce((a, x) => a + x.n, 0)} totalParens
+          hint={`waiting tickets · ${users.agents.filter((a) => a.status === "available" && !a.stale).length} of ${users.agents.length} online now`}
+        >
+          <CounterRow label={cxLabel("Queue UnAssigned")} n={users.unassigned} icon={<PresenceDot status="unknown" statusName="Nobody is holding these" />} active={assignee === "none"} href={href({ assignee: assignee === "none" ? null : "none" })} />
           {users.agents.map((a) => (
-            <CounterRow key={a.id} label={a.name} n={a.n} icon={<PresenceDot status={a.status} />} suffix={<BreakIcon status={a.status} paused={a.paused} name={a.statusName} />} active={assignee === a.id} href={href({ assignee: assignee === a.id ? null : a.id })} />
+            <CounterRow key={a.id} label={a.name} n={a.n} icon={<PresenceDot status={a.status} statusName={a.statusName} lastSeenAt={a.lastSeenAt} stale={a.stale} />} suffix={<BreakIcon status={a.status} paused={a.paused} name={a.statusName} />} active={assignee === a.id} href={href({ assignee: assignee === a.id ? null : a.id })} />
           ))}
         </CounterCard>
       )}

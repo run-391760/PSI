@@ -164,11 +164,13 @@ test("BUG-007: a reply the network refused does not mark the ticket Responded", 
   await query("INSERT INTO projects(id,owner_id,name,domain) VALUES($1,$2,'QA delivery',$3)", [pid, owner, `d-${tag}.test`]);
   try {
     await query("INSERT INTO cx_members(id,project_id,user_id,role) VALUES($1,$2,$3,'agent')", [randomUUID(), pid, agent]);
+    // The reply must be stamped after the question. Both messages defaulting to now() made the last-message test a
+    // coin flip: CRM_SQL breaks a tie on the message id, which is a random UUID.
     const mk = async (n: number, delivery: string) => {
       const t = randomUUID();
       await query("INSERT INTO cx_tickets(id,project_id,number,subject,status,channel_kind,assignee_id) VALUES($1,$2,$3,$4,'open','facebook',$5)", [t, pid, n, `T${n}`, agent]);
-      await query("INSERT INTO cx_messages(id,ticket_id,direction,author_name,body) VALUES($1,$2,'in','Customer','Hello')", [randomUUID(), t]);
-      await query("INSERT INTO cx_messages(id,ticket_id,direction,author_name,author_user_id,body,delivery) VALUES($1,$2,'out','Asha',$3,'Reply',$4)", [randomUUID(), t, agent, delivery]);
+      await query("INSERT INTO cx_messages(id,ticket_id,direction,author_name,body,created_at) VALUES($1,$2,'in','Customer','Hello',now() - interval '10 minutes')", [randomUUID(), t]);
+      await query("INSERT INTO cx_messages(id,ticket_id,direction,author_name,author_user_id,body,delivery,created_at) VALUES($1,$2,'out','Asha',$3,'Reply',$4,now())", [randomUUID(), t, agent, delivery]);
       return t;
     };
     await mk(1, "sent");

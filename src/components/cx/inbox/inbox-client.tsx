@@ -10,6 +10,7 @@ import { AlarmClock, ArrowUpRight, Download, Expand, Filter, GitBranch, Inbox, L
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, Menu } from "@/components/ui/dialog";
 import { Callout, EmptyState } from "@/components/ui/feedback";
@@ -28,6 +29,8 @@ import { FLOATING_STYLE, useFloating } from "@/components/ui/floating";
 import { Conversation } from "./conversation";
 import { BreakIcon, CounterCard, CounterRow, PresenceDot, ProfileIcon, StreamPanel, type MoreConfig, type ViewKind } from "./filter-panel";
 import { StreamCard } from "./stream-card";
+import { assignedToPanel } from "@/lib/cx/inbox/people-panel";
+import { fromInboxQuery } from "@/lib/cx/download/spec";
 import { StreamProvider, useNavPending, useStreamHref, type AgentState } from "./stream-ui";
 import { FeatureProvider, useFeatures } from "./features";
 import type { ScopeOptions } from "@/lib/cx/ops/scope-model";
@@ -131,6 +134,8 @@ function InboxInner(props: InboxProps) {
   const { prefs, setPrefs } = usePrefs();
   const { prefs: displayPrefs } = useUiPrefs();
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  /** "Assigned to" panel: show the whole team, including people with nothing open. */
+  const [allPeople, setAllPeople] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -276,12 +281,18 @@ function InboxInner(props: InboxProps) {
   const workWho = workIds.length === 1 && workIds[0] === props.me.id ? "my" : workIds.length === 1 ? `${props.agents.find((a) => a.id === workIds[0])?.name ?? "this person"}'s` : `${workIds.length} people's`;
   const workQs = new URLSearchParams(exportQs);
   workQs.set("assignee", workIds.join(","));
+  // The download centre, opened on this page's filters. It carries what it can express and names the rest, rather
+  // than handing back a wider file that looks like the list.
+  const centre = fromInboxQuery(exportQs.toString(), brand.id, { queue: !!queue });
+  if (centre.dropped.length) centre.params.set("dropped", centre.dropped.join(","));
   const menuItem = "block rounded px-2 py-1.5 text-text hover:bg-surface-3";
   const exportItems = (close: () => void) => (
     <>
       {has("export") && <>
         <a onClick={close} href={`/api/cx/inbox/export?${exportQs.toString()}`} className={menuItem}>Export matching tickets (Excel)</a>
         <a onClick={close} href={`/api/cx/inbox/export?${exportQs.toString()}&format=csv`} className={menuItem}>Export matching tickets (CSV)</a>
+        <a onClick={close} href={`/cx/download?${centre.params.toString()}`} className={menuItem}
+          title="Choose a template, columns and tabs, or take messages and activity for the same period">More download options…</a>
         <div className="my-1 border-t border-border" />
       </>}
       <a onClick={close} href={`/api/cx/inbox/work-export?${workQs.toString()}`} className={menuItem} title="Every reply, note and ticket action in these dates, with the ticket and the customer's message">Export {workWho} work (Excel)</a>
@@ -297,7 +308,11 @@ function InboxInner(props: InboxProps) {
   const pkey = selectedProfileKey(filters);
   const buckets = statusBuckets(pc.crm ?? {});
   const view = filters.view ?? "open";
-  const presence = (id: string) => props.agentStates.find((a) => a.id === id);
+  // Who open conversations are assigned to, and who is actually at the keyboard (see assignedToPanel).
+  const panelPeople = useMemo(
+    () => assignedToPanel(props.agentStates, pc.agents, { selected: filters.assignee, showAll: allPeople }),
+    [props.agentStates, pc.agents, filters.assignee, allPeople],
+  );
   const counters = (
     <>
       {!queue && <CounterCard title={cxLabel("Ticketing view")}>
@@ -313,12 +328,26 @@ function InboxInner(props: InboxProps) {
         {/* Closed tickets a Super Admin / admin has reviewed (the review is on the ticket). */}
         <CounterRow label="Reviewed" n={pc.reviewed ?? 0} active={filters.reviewed === "1"} href={href(filters.reviewed === "1" ? { reviewed: null, t: null } : { reviewed: "1", status: null, view: "all", t: null })} />
       </CounterCard>
-      <CounterCard title="Active users" total={pc.unassigned + pc.agents.reduce((a, x) => a + x.n, 0)}>
-        <CounterRow label={cxLabel("Queue UnAssigned")} n={pc.unassigned} icon={<PresenceDot status={null} />} active={filters.assignee === "none"} href={href({ assignee: filters.assignee === "none" ? null : "none", t: null })} />
-        {pc.agents.map((a) => {
-          const st = presence(a.id);
-          return <CounterRow key={a.id} label={a.name} n={a.n} icon={<PresenceDot status={st?.status} />} suffix={<BreakIcon status={st?.status} paused={st?.paused} name={st?.statusName} />} active={filters.assignee === a.id} href={href({ assignee: filters.assignee === a.id ? null : a.id, t: null })} />;
-        })}
+      <CounterCard
+        title={cxLabel("Active users")}
+        total={pc.unassigned + pc.agents.reduce((a, x) => a + x.n, 0)}
+        hint={`open conversations · ${panelPeople.online} of ${panelPeople.team} online now`}
+      >
+        <CounterRow label={cxLabel("Queue UnAssigned")} n={pc.unassigned} icon={<PresenceDot status="unknown" statusName="Nobody is holding these" />} active={filters.assignee === "none"} href={href({ assignee: filters.assignee === "none" ? null : "none", t: null })} />
+        {panelPeople.shown.map((a) => (
+          <CounterRow
+            key={a.id} label={a.name} n={a.n}
+            icon={<PresenceDot status={a.presence?.status ?? "unknown"} statusName={a.presence?.statusName} lastSeenAt={a.presence?.lastSeenAt} stale={a.presence?.stale} />}
+            suffix={<>
+              <BreakIcon status={a.presence?.status} paused={a.presence?.paused} name={a.presence?.statusName} />
+              {!a.member && <Badge tone="warning" title="Still holds open conversations but can no longer be assigned work here: removed from the team, or left as a viewer">Off the team</Badge>}
+            </>}
+            active={filters.assignee === a.id} href={href({ assignee: filters.assignee === a.id ? null : a.id, t: null })}
+          />
+        ))}
+        {panelPeople.hidden > 0 && (
+          <li><button type="button" onClick={() => setAllPeople(true)} className="w-full rounded px-2 py-1 text-left text-[12.5px] text-link hover:bg-surface-3">Show {panelPeople.hidden} more {panelPeople.hidden === 1 ? "person" : "people"} with nothing open</button></li>
+        )}
       </CounterCard>
       <CounterCard title="Media type" total={pc.total}>
         {MEDIA_TYPES.filter((m) => pc.media.some((x) => x.id === m.id && x.n > 0) || media.includes(m.id)).map((m) => (

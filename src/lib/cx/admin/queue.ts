@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { query } from "@/lib/db";
 import { AppError } from "@/lib/domain";
 import { agentsOf } from "@/lib/cx/insights/team";
+import { displayPresence } from "./presence";
 import { audit } from "./audit";
 import { sendAdminEmail } from "./mailer";
 import { breakOverrun, cleanupDue, distribute, distributeRouted, orderQueue, pushNow, segmentFor, type AssignmentType, type QueueAgent, type Segment } from "./pure/queue";
@@ -79,14 +80,20 @@ export async function deleteStatus(projectId: string, id: string) {
 
 export type QueueAgentRow = { id: string; name: string; email: string; role: string; team: string | null; status: "available" | "break" | "offline"; statusName: string; statusId: string | null; since: string; paused: boolean; /** Who paused them (themselves or an admin). */ pausedBy: string | null; capacity: number; officeStart: string | null; officeEnd: string | null; timezone: string | null; load: number; limit: number | null; overrun: boolean; lastAssignedAt: string | null;
   /** Of `load`, how many the queue pushed and they have not opened, replied to or picked themselves: what the push buffer caps. */ buffered: number;
-  /** "auto": the status follows the browser heartbeat; "manual": the agent picked it. */ presence: "auto" | "manual" };
+  /** "auto": the status follows the browser heartbeat; "manual": the agent picked it. */ presence: "auto" | "manual";
+  /** When their browser last reported in, for showing how current the status is. */ lastSeenAt: string | null;
+  /**
+   * The stored status says Available but nothing has reported in since. For display only: `status` is left exactly as
+   * stored, because the assignment engine reads it and must not start skipping people on the strength of a heartbeat
+   * that may simply have been rate-limited.
+   */ stale: boolean };
 
 export async function queueAgents(projectId: string): Promise<QueueAgentRow[]> {
   const [members, settings, statuses] = await Promise.all([agentsOf(projectId), getQueueSettings(projectId), listStatuses(projectId)]);
   // Only agents take queued tickets: the Super Admin (brand owner), Admins and Supervisors are never in the rotation.
   const agents = members.filter((m) => m.role === "agent" && !m.owner);
-  const rows = await query<{ user_id: string; status: string; status_id: string | null; since: string; paused: boolean; paused_by: string | null; capacity: number | null; office_start: string | null; office_end: string | null; timezone: string | null; last_assigned_at: string | null; presence: string | null }>(
-    "SELECT user_id,status,status_id,since,paused,paused_by,capacity,office_start,office_end,timezone,last_assigned_at,presence FROM cx_admin_agents WHERE project_id=$1", [projectId]);
+  const rows = await query<{ user_id: string; status: string; status_id: string | null; since: string; paused: boolean; paused_by: string | null; capacity: number | null; office_start: string | null; office_end: string | null; timezone: string | null; last_assigned_at: string | null; presence: string | null; last_seen_at: string | null }>(
+    "SELECT user_id,status,status_id,since,paused,paused_by,capacity,office_start,office_end,timezone,last_assigned_at,presence,last_seen_at FROM cx_admin_agents WHERE project_id=$1", [projectId]);
   // `buffered` is the push-buffer count: pushed by the queue (not picked by hand) and untouched since — the agent has
   // written nothing on it and never opened it. Anything they have started no longer holds a slot open.
   const loads = await query<{ agent: string; n: number; buffered: number }>(
@@ -108,6 +115,8 @@ export async function queueAgents(projectId: string): Promise<QueueAgentRow[]> {
       paused: r?.paused ?? false, pausedBy: r?.paused ? r.paused_by ?? null : null, capacity: r?.capacity ?? settings.maxPerAgent, officeStart: r?.office_start ?? tz?.start_time ?? null, officeEnd: r?.office_end ?? tz?.end_time ?? null, timezone: r?.timezone ?? tz?.timezone ?? null,
       load: loads.find((l) => l.agent === a.id)?.n ?? 0, buffered: loads.find((l) => l.agent === a.id)?.buffered ?? 0, limit: st?.limit_minutes ?? null, overrun: status === "break" && breakOverrun(since, st?.limit_minutes), lastAssignedAt: iso(r?.last_assigned_at),
       presence: r?.presence === "manual" ? "manual" : "auto",
+      lastSeenAt: iso(r?.last_seen_at),
+      stale: displayPresence({ status: r?.status, presence: r?.presence, lastSeenAt: iso(r?.last_seen_at), known: !!r }).stale,
     };
   });
 }

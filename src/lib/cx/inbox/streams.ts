@@ -113,7 +113,7 @@ export async function queuedStream(projectId: string, userId: string, f: ScopeF)
   const scoped = filterCards(await inScope(projectId, all, f), { ...f, assignee: undefined }, { skip: ["media", "profile"] });
   const users = {
     unassigned: scoped.filter((c) => !c.assigneeId).length,
-    agents: q.agents.map((a) => ({ id: a.id, name: a.name, status: a.status, statusName: a.statusName, paused: a.paused, n: scoped.filter((c) => c.assigneeId === a.id).length })),
+    agents: q.agents.map((a) => ({ id: a.id, name: a.name, status: a.status, statusName: a.statusName, paused: a.paused, stale: a.stale, lastSeenAt: a.lastSeenAt, n: scoped.filter((c) => c.assigneeId === a.id).length })),
   };
   const facetBase = filterCards(scoped, { assignee: f.assignee });
   const facets = cardFacets(facetBase);

@@ -110,6 +110,12 @@ export type TicketFilters = {
   actionable?: "actionable" | "nonactionable";
   /** WP-K1 Topic / Profile scope (`?scope=`, see ops/scope-model); `resolvedScope` skips re-resolving it. */
   scope?: string; resolvedScope?: ResolvedScope;
+  /**
+   * Which clock `from`/`to` are read against. Unset or "created" filters on when the ticket came in, which is what
+   * every caller before the download centre meant and the only honest basis for "how many arrived this month".
+   * "activity" keeps a ticket if anything happened on it in the period, so an old ticket with one new reply counts.
+   */
+  dateBasis?: "created" | "activity";
 };
 const normStatus = (v: string) => { const s = v.toLowerCase().replace(/[- ]/g, "_"); return s === "resolved" ? "solved" : s === "work_in_progress" ? "wip" : s === "followup" ? "follow_up" : s; };
 const isDate = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -192,7 +198,7 @@ async function ticketWhere(projectId: string, userId: string, f: TicketFilters, 
   }
   if (f.tag) where.push(`t.tags ?| ${p(csv(f.tag))}::text[]`);
   if (f.severity) where.push(`lower(tm.severity)=${p(f.severity.toLowerCase())}`);
-  where.push(...rangeSql("t.created_at", { from: isDate(f.from) ? f.from : null, to: isDate(f.to) ? f.to : null, fromTime: f.fromTime, toTime: f.toTime }, p));
+  where.push(...rangeSql(f.dateBasis === "activity" ? "GREATEST(t.updated_at, t.created_at)" : "t.created_at", { from: isDate(f.from) ? f.from : null, to: isDate(f.to) ? f.to : null, fromTime: f.fromTime, toTime: f.toTime }, p));
   if (f.profile && !omit.has("profile")) where.push(`t.channel_id=${p(f.profile)}`);
   if (f.topic && !omit.has("profile")) where.push(`EXISTS (SELECT 1 FROM cx_mentions mn WHERE mn.ticket_id=t.id AND mn.topic_id=${p(f.topic)})`);
   if (f.escalated === "1") where.push("tm.escalated_at IS NOT NULL");

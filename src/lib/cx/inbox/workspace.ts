@@ -3,18 +3,16 @@ import { query, transaction } from "@/lib/db";
 import { AppError } from "@/lib/domain";
 import { complete, languageOf } from "@/lib/cx/ai";
 import { isIndicLanguage, sarvamConfigured, sarvamDetectLanguage, sarvamTranslatePreserving, toSarvamCode } from "@/lib/providers/sarvam";
-import { getFieldDefs, getTicketFields } from "@/lib/cx/admin/fields";
 import { exportDateTime } from "@/lib/format";
 import type { EmailConfig } from "./channels";
 import { sendEmail } from "./email";
 import { asAttachment, claimFiles, getFiles, readFileBytes } from "./files";
 import { ticketLink as exportLink } from "./links";
 import {
-  blockedRecipients, composeSubject, crmLabel, findMentions, hms, lockState, parseAddresses, reminderError, toEmailHtml, toPlainText, transcriptText,
+  blockedRecipients, composeSubject, crmLabel, findMentions, lockState, parseAddresses, reminderError, toEmailHtml, toPlainText, transcriptText,
 } from "./model";
 import { getInboxSettings } from "./settings";
-import { CRM_SQL, insertMessage, iso, listAgents, listTickets, logEvent, projectOwner, ticketDue, updateTickets, type TicketFilters } from "./store";
-import { slaStatus } from "./sla";
+import { CRM_SQL, insertMessage, iso, listAgents, logEvent, projectOwner, ticketDue, updateTickets, type TicketFilters } from "./store";
 
 /**
  * Agent workspace (server only): reminders, parent–child tickets, collision lock, @mentions,
@@ -428,12 +426,12 @@ export async function summarizeTicket(projectId: string, ticketId: string) {
 
 /** Rows a closure event can read as: who ended the ticket and how. */
 const CLOSE_EVENT = `e.kind='update' AND (e.detail LIKE '%status → Closed%' OR e.detail LIKE '%status → Resolved%' OR e.detail LIKE 'Closed: clean-up of tickets%')`;
-type Attribution = {
+export type Attribution = {
   id: string; replies: number; notes: number; first_reply_by: string | null; first_reply_at: string | null; last_reply_by: string | null; last_reply_at: string | null;
   assigned_at: string | null; closed_by: string | null; closed_at: string | null; close_detail: string | null;
 };
 /** "Manual", "Reply", "Clean-up"… read off the closure event's wording. */
-function closeKind(detail: string | null) {
+export function closeKind(detail: string | null) {
   if (!detail) return "";
   if (detail.startsWith("Closed: clean-up of tickets")) return "Bulk clean-up";
   if (/answered from this account/.test(detail)) return "Answered in another ticket";
@@ -445,7 +443,7 @@ function closeKind(detail: string | null) {
  * the queue handed it over, and who closed it and how. Kept out of `listTickets` so the ticket list, which is read
  * far more often, carries none of this cost.
  */
-async function attributionOf(projectId: string, ids: string[]) {
+export async function attributionOf(projectId: string, ids: string[]) {
   if (!ids.length) return new Map<string, Attribution>();
   const rows = await query<Attribution>(
     `SELECT t.id,
@@ -465,54 +463,12 @@ async function attributionOf(projectId: string, ids: string[]) {
   return new Map(rows.map((r) => [r.id, r]));
 }
 /**
- * Header labels must be unique: a custom field called "Severity" or "Created" used to produce two columns with the
- * same name, and a reader had no way to tell which was which (TQ-013).
+ * The inbox toolbar's ticket export: the download centre's Tickets template with its default columns. One
+ * definition of what a ticket column is, so the two never drift apart (src/lib/cx/download/templates.ts).
  */
-function uniqueHeader(labels: string[]) {
-  const seen = new Map<string, number>();
-  return labels.map((label) => {
-    const n = (seen.get(label) ?? 0) + 1;
-    seen.set(label, n);
-    return n === 1 ? label : `${label} (${n})`;
-  });
-}
-
 export async function exportTicketRows(projectId: string, userId: string, f: TicketFilters, ids?: string[], limit = 5000) {
-  const defs = (await getFieldDefs(projectId).catch(() => [])).filter((d) => d.scope === "ticket" && !d.hidden && !d.encrypted);
-  const rows = await listTickets(projectId, userId, f, limit, { ids, fieldKeys: defs.map((d) => d.key) });
-  const header = uniqueHeader(["Ticket #", "Subject", "Link", "Status", "Priority", "Severity", "Channel", "Profile", "Customer", "Email", "Assignee", "Team", "Tags", "Sentiment", "Intent", "Language",
-    "Created (IST)", "Assigned at (IST)", "First response (IST)", "FRT (HH:MM:SS)", "First reply by", "Replies", "Private notes", "Last reply by", "Last reply (IST)",
-    "Resolved (IST)", "Resolution time (HH:MM:SS)", "Closed by", "Closed at (IST)", "How it was closed", "Responded",
-    "SLA", "CSAT", "Messages", "Attachments", "Parent", "Child tickets", "Escalated (IST)", "Emails sent", ...defs.map((d) => d.label)]);
-  const out: (string | number | null)[][] = [header];
-  const parents = new Map((await query<{ id: string; number: number }>("SELECT id,number FROM cx_tickets WHERE project_id=$1 AND id = ANY($2)", [projectId, rows.map((r) => r.parent_id).filter(Boolean)])).map((r) => [r.id, r.number]));
-  const attribution = await attributionOf(projectId, rows.map((r) => r.id));
-  for (const r of rows) {
-    const sla = slaStatus(r);
-    const a = attribution.get(r.id);
-    const replies = a?.replies ?? 0;
-    const done = r.status === "solved" || r.status === "closed";
-    // A ticket closed without ever answering the customer is not "OK", whatever the first-response clock says: with
-    // no reply there is nothing for that clock to measure, and reporting it as met hid 2,651 such tickets (TQ-014).
-    const slaCell = sla.breached.length ? `Breached (${sla.breached.join(", ").replace(/_/g, " ")})`
-      : done && !replies ? "Closed without a response"
-      : !done && !replies ? "Awaiting first response"
-      : "OK";
-    const values = defs.length ? (await getTicketFields(r.id).catch(() => ({ values: {} as Record<string, unknown> }))).values : {};
-    out.push([
-      r.number, r.subject, exportLink({ threadKey: r.external_thread_id, mentionUrl: r.mention_url, postUrl: r.post_url, firstBody: r.first_body, ticketId: r.id, brand: projectId }), crmLabel(r.crm_status), r.priority, r.severity ?? "", r.channel_kind, r.channel_name ?? "", r.contact_name ?? "", r.contact_email ?? "", r.assignee_name ?? "", r.team ?? "", r.tags.join(", "),
-      r.sentiment ?? "", r.intent ?? "", r.language ?? "",
-      exportDateTime(r.created_at), exportDateTime(a?.assigned_at), exportDateTime(r.first_response_at),
-      hms(r.first_response_at ? new Date(r.first_response_at).getTime() - new Date(r.created_at).getTime() : null),
-      a?.first_reply_by ?? "", replies, a?.notes ?? 0, a?.last_reply_by ?? "", exportDateTime(a?.last_reply_at),
-      exportDateTime(r.resolved_at), hms(r.resolved_at ? new Date(r.resolved_at).getTime() - new Date(r.created_at).getTime() : null),
-      a?.closed_by ?? "", exportDateTime(a?.closed_at), closeKind(a?.close_detail ?? null), replies ? "Yes" : "No",
-      slaCell, r.csat ?? "", r.messages, r.has_attachment ? "Yes" : "No",
-      r.parent_id ? `#${parents.get(r.parent_id) ?? ""}` : "", r.children || "", exportDateTime(r.escalated_at), r.emails_sent || "",
-      ...defs.map((d) => { const v = values[d.key]; return v == null ? "" : Array.isArray(v) ? v.join(", ") : String(v); }),
-    ]);
-  }
-  return out;
+  const { ticketRows } = await import("@/lib/cx/download/rows-tickets");
+  return ticketRows(projectId, userId, f, { ids, limit });
 }
 /**
  * The conversation as a download. `notes: false` leaves out private notes and the activity log, so a copy can be

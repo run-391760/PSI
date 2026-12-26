@@ -191,3 +191,38 @@ test("merge duplicates: when two agents both answered the same person, the clean
     await query("DELETE FROM users WHERE email LIKE $1", [`%-${tag}@p.test`]);
   }
 });
+
+test("merging by hand still reopens the ticket kept, and now carries the attachments and post key over", async () => {
+  const { query } = await import("../src/lib/db");
+  const { createTicket, mergeTickets } = await import("../src/lib/cx/inbox/store");
+  const tag = randomUUID().slice(0, 8);
+  const owner = randomUUID();
+  await query("INSERT INTO users(id,email,name,password_hash) VALUES($1,$2,'Owner','x')", [owner, `owner-${tag}@p.test`]);
+  const pid = randomUUID();
+  await query("INSERT INTO projects(id,owner_id,name,domain) VALUES($1,$2,'Hand merge',$3)", [pid, owner, `hand-${tag}.test`]);
+  const mk = async (subject: string) =>
+    (await createTicket({ projectId: pid, channelKind: "email", contact: { name: "Asha", email: `asha-${tag}@p.test` } as never, subject, body: `${subject} body` })) as { id: string; number: number };
+  try {
+    const keep = await mk("the one we keep");
+    const gone = await mk("the one folded in");
+    // The ticket being kept was closed, and the other carries a file and the post it came from.
+    await query("UPDATE cx_tickets SET status='closed' WHERE id=$1", [keep.id]);
+    const fileId = randomUUID();
+    await query("INSERT INTO cx_inbox_files(id,project_id,ticket_id,filename,mime,size,file,public_token) VALUES($1,$2,$3,'a.pdf','application/pdf',9,'x',$4)", [fileId, pid, gone.id, randomUUID()]);
+    await query("INSERT INTO cx_ops_ticket_posts(ticket_id,project_id,post_key,post_url) VALUES($1,$2,$3,$4)", [gone.id, pid, `pk-${tag}`, `https://x.test/${tag}`]);
+
+    assert.equal(await mergeTickets(pid, keep.id, [gone.id], "Owner"), 1);
+
+    // Unchanged: a merge by hand wakes the ticket being kept, because an agent is about to work in it.
+    assert.equal((await query<{ status: string }>("SELECT status FROM cx_tickets WHERE id=$1", [keep.id]))[0].status, "open");
+    assert.equal((await query<{ status: string }>("SELECT status FROM cx_tickets WHERE id=$1", [gone.id]))[0].status, "closed");
+    // New: the attachment and the post follow the conversation, so a later comment on that post does not revive the
+    // ticket that was merged away.
+    assert.equal((await query<{ ticket_id: string }>("SELECT ticket_id FROM cx_inbox_files WHERE id=$1", [fileId]))[0].ticket_id, keep.id);
+    const posts = await query<{ ticket_id: string }>("SELECT ticket_id FROM cx_ops_ticket_posts WHERE project_id=$1 AND post_key=$2", [pid, `pk-${tag}`]);
+    assert.deepEqual(posts.map((p) => p.ticket_id), [keep.id]);
+  } finally {
+    await query("DELETE FROM projects WHERE id=$1", [pid]);
+    await query("DELETE FROM users WHERE email LIKE $1", [`%-${tag}@p.test`]);
+  }
+});
