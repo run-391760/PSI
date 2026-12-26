@@ -59,6 +59,8 @@ fi
 umask 077
 {
   echo "APP_ORIGIN=https://$DOMAIN"
+  # Public base URL for short links and media that networks fetch (Instagram, Threads); synapseseo-env can override it.
+  echo "APP_URL=https://$DOMAIN"
   echo "APP_SECRET=$(cat "$CONF_DIR/app-secret")"
   echo "ALLOW_SIGNUPS=false"
   echo "SIGNUP_INVITE_CODE=$INVITE"
