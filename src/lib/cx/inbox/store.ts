@@ -792,7 +792,8 @@ export async function getTicket(projectId: string, id: string) {
     t.contact_id
       ? query<{ id: string; number: number; subject: string; status: string; channel_kind: string; created_at: string }>("SELECT id,number,subject,status,channel_kind,created_at FROM cx_tickets WHERE project_id=$1 AND contact_id=$2 AND id<>$3 ORDER BY created_at DESC LIMIT 8", [projectId, t.contact_id, id])
       : [],
-    query<{ id: string; source: string; url: string | null; title: string; author: string; published_at: string | null }>("SELECT id,source,url,title,author,published_at FROM cx_mentions WHERE ticket_id=$1 AND project_id=$2 ORDER BY published_at DESC NULLS LAST LIMIT 10", [id, projectId]),
+    // external_id comes along so the workspace can tell a mention it can reply to on the network from one it cannot.
+    query<{ id: string; source: string; external_id: string | null; url: string | null; title: string; author: string; published_at: string | null }>("SELECT id,source,external_id,url,title,author,published_at FROM cx_mentions WHERE ticket_id=$1 AND project_id=$2 ORDER BY published_at DESC NULLS LAST LIMIT 10", [id, projectId]),
     query<{ visitor_seen_at: string; visitor_typing_at: string | null; page_url: string | null }>("SELECT visitor_seen_at,visitor_typing_at,page_url FROM cx_inbox_chat_sessions WHERE ticket_id=$1 ORDER BY visitor_seen_at DESC LIMIT 1", [id]),
     query<{ id: string; remind_at: string; note: string; user_ids: string[]; created_by: string | null; created_by_name: string; fired_at: string | null }>(
       "SELECT id,remind_at,note,user_ids,created_by,created_by_name,fired_at FROM cx_inbox_reminders WHERE ticket_id=$1 ORDER BY remind_at", [id],

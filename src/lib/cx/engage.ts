@@ -100,7 +100,7 @@ async function likeItemRaw(projectId: string, t: EngageTarget): Promise<{ as: st
       const me = c.externalId && /^\d+$/.test(c.externalId) ? c.externalId : String((await http("https://api.x.com/2/users/me", { headers: { authorization: `Bearer ${c.token}` } })).data?.id ?? "");
       if (!me) throw new AppError("Could not tell which X account the token belongs to.", 400);
       await http(`https://api.x.com/2/users/${me}/likes`, { method: "POST", headers: { authorization: `Bearer ${c.token}` }, json: { tweet_id: t.id } });
-      return { as: "your X account" };
+      return { as: await xActingAs(projectId) };
     }
   }
   throw new AppError("This item cannot be liked from the platform.", 400);
@@ -130,13 +130,22 @@ async function replyItemRaw(projectId: string, t: EngageTarget, text: string): P
     if (body.length > X_LIMIT) throw new AppError(`X posts are limited to ${X_LIMIT} characters and this reply is ${body.length}. Shorten it by ${body.length - X_LIMIT}.`, 400);
     const j = await http("https://api.x.com/2/tweets", { method: "POST", headers: { authorization: `Bearer ${c.token}` }, json: { text: body, reply: { in_reply_to_tweet_id: t.id } } });
     const id = j.data?.id ? String(j.data.id) : null;
-    return { as: "your X account", url: id ? `https://x.com/i/web/status/${id}` : null, id };
+    return { as: await xActingAs(projectId), url: id ? `https://x.com/i/web/status/${id}` : null, id };
   }
   throw new AppError("Reply to Facebook and LinkedIn items from the inbox (open the ticket).", 400);
 }
 
 /** X's own hard limit on a post. */
 export const X_LIMIT = 280;
+
+/**
+ * Which X account a reply actually went out as. "your X account" hides exactly the mistake worth catching —
+ * a pasted token belonging to someone's personal account — so the handle is named whenever it is known.
+ */
+async function xActingAs(projectId: string): Promise<string> {
+  const [link] = await query<{ username: string }>("SELECT username FROM cx_x_links WHERE project_id=$1", [projectId]).catch(() => []);
+  return link?.username ? `@${link.username}` : "your X account";
+}
 
 const NETWORK_NAME: Record<string, string> = { facebook: "Facebook", linkedin: "LinkedIn", youtube: "YouTube", x: "X", instagram: "Instagram" };
 /**

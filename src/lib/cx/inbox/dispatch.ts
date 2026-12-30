@@ -297,7 +297,8 @@ async function deliver(projectId: string, t: T, body: string, extra: Extra = {})
     if (plain.length > X_LIMIT)
       return { result: { delivery: "stored", note: `X allows ${X_LIMIT} characters and this reply is ${plain.length}. It was stored, not posted — shorten it by ${plain.length - X_LIMIT} and send again.` }, externalId: null };
     const r = await replyItem(projectId, target, plain);
-    return { result: { delivery: "sent", note: `Posted on X as ${r.as}.` }, externalId: r.id ?? null };
+    // The link is part of the note so "sent" can be checked against the post itself, not taken on trust.
+    return { result: { delivery: "sent", note: `Posted on X as ${r.as}.${r.url ? ` ${r.url}` : ""}` }, externalId: r.id ?? null };
   }
   if (kind === "discord" || kind === "discourse" || kind === "telegram") {
     const { sendConnectorReply } = await import("@/lib/cx/admin/connectors");

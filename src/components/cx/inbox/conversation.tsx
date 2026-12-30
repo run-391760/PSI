@@ -37,6 +37,7 @@ import { playAlert, usePrefs } from "./prefs";
 import { AssignDialog, ChildDialog, CoachDialog, EmailDialog, FieldsPanel, fmtSize, ParentDialog, ReminderDialog, type EmailKind } from "./ticket-dialogs";
 import { Ago, SlaClockRow, useNow } from "./time";
 import { Avatar, ChannelIcon, channelLabel, KeyValue, SentimentBadge, statusLabel, StatusBadge } from "./ui";
+import { engageSupport } from "@/lib/cx/engage-support";
 
 export type ConversationProps = Pick<InboxProps, "brand" | "me" | "agents" | "teams" | "ai" | "settings" | "act" | "canned" | "emailSuggestions" | "fieldDefs" | "hasEmail" | "hasSignature" | "ops" | "quickActions" | "replyRights" | "role" | "severities" | "signals" | "tickets" | "tree">;
 /** `fullPage`: rendered by the One Ticket View (/cx/ticket/[id]); related-ticket links then stay in that view. */
@@ -170,10 +171,12 @@ export function Conversation(props: Props) {
   const done = ["solved", "closed", "ignored"].includes(t.crm_status);
   // Closed / Ignored: a closed case. Nothing can be done on it until someone reopens it (Reopen is logged).
   const closedCase = CLOSED_CASE.has(t.crm_status);
-  // A listening mention (hashtag/tag post found by discovery) is read-only: you can't reply to a
-  // stranger's post through the platform's API. Use the "View mention" link to respond on the platform.
-  const isListening = (t.tags ?? []).includes("listening");
-  const disabled = readOnly ? "Viewers can't reply." : isListening ? "Listen-only — this is a listening mention. Open the original post to respond on the platform." : detail.locked ? `Locked: resolved more than ${settings.lockDays} days ago, so it can't be edited or reopened.` : closedCase ? "This ticket is closed. Reopen it to reply, add a note or make changes." : live.lockedBy ? `${live.lockedBy.name} is working on this ticket. Press Continue to take over.` : null;
+  // A listening mention (hashtag/tag post found by discovery) is read-only on a network the platform cannot
+  // post to. Where it can — X, once the account is connected — the reply goes out on the original post, so
+  // the agent is not sent off to x.com to do by hand what the ticket can do itself.
+  const replyableMention = (detail.mentions ?? []).some((m) => engageSupport({ network: m.source, id: m.external_id ?? "" }).reply);
+  const isListening = (t.tags ?? []).includes("listening") && !replyableMention;
+  const disabled = readOnly ? "Viewers can't reply." : isListening ? "Listen-only — this is a listening mention on a network the platform can't post to. Open the original post to respond there." : detail.locked ? `Locked: resolved more than ${settings.lockDays} days ago, so it can't be edited or reopened.` : closedCase ? "This ticket is closed. Reopen it to reply, add a note or make changes." : live.lockedBy ? `${live.lockedBy.name} is working on this ticket. Press Continue to take over.` : null;
   const reopenDisabled = readOnly || detail.locked || !!live.lockedBy;
   const editDisabled = reopenDisabled || closedCase;
   // Admins/supervisors (and the owner) can leave a private coaching note for the handling agent.

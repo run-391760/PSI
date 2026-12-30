@@ -79,7 +79,9 @@ export function Composer(p: ComposerProps) {
   const recRef = useRef<Speech | null>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const uploads = useUploads(brand.id);
-  const canSend = SENDS.has(t.channel_kind) || ["whatsapp", "facebook", "instagram", "linkedin", "discord", "discourse", "telegram"].includes(t.channel_kind);
+  // "x" belongs here: deliver() posts the reply on the original post through the brand's X connection, so
+  // telling the agent there is no reply integration would contradict what the server actually does.
+  const canSend = SENDS.has(t.channel_kind) || ["whatsapp", "facebook", "instagram", "linkedin", "discord", "discourse", "telegram", "x"].includes(t.channel_kind);
   const isEmail = t.channel_kind === "email" || t.channel_kind === "webform";
   // Comment / mention / tag threads on Facebook and Instagram are answered in public on the post.
   const threadKey = (t as unknown as { external_thread_id?: string | null }).external_thread_id ?? "";
