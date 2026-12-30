@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS oauth_states (
   return_to text NOT NULL DEFAULT '/settings?tab=integrations',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+-- PKCE code verifier, for providers that need one (X / Twitter OAuth 2.0). Null for Google.
+ALTER TABLE oauth_states ADD COLUMN IF NOT EXISTS verifier text;
 CREATE TABLE IF NOT EXISTS google_connections (
   user_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   email text NOT NULL DEFAULT '',

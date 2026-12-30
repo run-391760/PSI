@@ -4,6 +4,7 @@ import { query } from "@/lib/db";
 import { AppError } from "@/lib/domain";
 import { localRedirect } from "@/lib/local-redirect";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
+import { googleAuthProblem, googleClient } from "./credentials";
 
 /**
  * Google OAuth 2.0 (web server flow) for Search Console and Analytics, read-only scopes.
@@ -20,7 +21,7 @@ const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 
-export const oauthConfigured = () => Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+export const oauthConfigured = () => Boolean(googleClient().id && googleClient().secret);
 export const googleConfigured = () => oauthConfigured() || !!serviceAccount("gsc") || !!serviceAccount("ga4");
 
 // ------------------------------------------------------------------ service account (server-wide)
@@ -135,7 +136,7 @@ export async function startGoogleAuth(userId: string, returnTo: string, requestO
   await query("DELETE FROM oauth_states WHERE created_at < now() - interval '1 hour'");
   await query("INSERT INTO oauth_states(state,user_id,provider,return_to) VALUES($1,$2,'google',$3)", [state, userId, safeReturn(returnTo)]);
   const params = new URLSearchParams({
-    client_id: process.env.GOOGLE_CLIENT_ID!,
+    client_id: googleClient().id,
     redirect_uri: redirectUri(requestOrigin),
     response_type: "code",
     scope: GOOGLE_SCOPES.join(" "),
@@ -153,7 +154,7 @@ async function tokenRequest(body: Record<string, string>) {
   const res = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID!, client_secret: process.env.GOOGLE_CLIENT_SECRET!, ...body }),
+    body: new URLSearchParams({ client_id: googleClient().id, client_secret: googleClient().secret, ...body }),
     cache: "no-store",
     signal: AbortSignal.timeout(20_000),
   });
@@ -169,7 +170,7 @@ export async function finishGoogleAuth(userId: string, code: string, state: stri
   );
   if (!row || row.user_id !== userId) throw new AppError("The Google sign-in link expired or was not started from this account. Try connecting again.", 400);
   const { ok, data } = await tokenRequest({ code, grant_type: "authorization_code", redirect_uri: redirectUri(requestOrigin) });
-  if (!ok || !data.access_token) throw new AppError(`Google did not accept the sign-in: ${data.error_description ?? data.error ?? "unknown error"}.`, 502);
+  if (!ok || !data.access_token) throw new AppError(googleAuthProblem(data, redirectUri(requestOrigin)), 502);
   let refresh = data.refresh_token;
   if (!refresh) {
     // Google only returns a refresh token on first consent; keep the stored one when reconnecting.

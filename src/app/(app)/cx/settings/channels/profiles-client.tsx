@@ -21,15 +21,19 @@ import { syncConnectorAction } from "./connector-actions";
 import { checkLinkedInAction } from "@/app/(app)/cx/inbox/actions";
 import { ConnectorDialog, type ConnectorDef } from "./connectors-client";
 import { GoogleConnectDialog } from "./google-client";
+import { XConnectDialog } from "./x-client";
 import type { GoogleLink } from "@/lib/cx/google/connect";
 import type { GooglePurpose } from "@/lib/cx/google/model";
+import type { XLink } from "@/lib/cx/x/connect";
 
 export type ApiInfo = { kind: string; name: string; api: string; cost: string; costNote: string; env: string[]; setup: string; configured: boolean };
-type Props = { brand: string; origin: string; env: Env; profiles: Profile[]; connectors: ConnectorDef[]; apiInfo: ApiInfo[]; canEdit: boolean; google: { links: GoogleLink[]; oauthReady: boolean } };
+export type XProps = { link: XLink | null; oauthReady: boolean; notes: string[]; callback: string };
+type Props = { brand: string; origin: string; env: Env; profiles: Profile[]; connectors: ConnectorDef[]; apiInfo: ApiInfo[]; canEdit: boolean; google: { links: GoogleLink[]; oauthReady: boolean; notes: string[] }; x: XProps };
 type Open =
   | { t: "add" }
   | { t: "api"; info: ApiInfo }
   | { t: "google"; purpose: GooglePurpose }
+  | { t: "x" }
   | { t: "channel"; kind: EditKind; profile?: Profile }
   | { t: "connector"; def: ConnectorDef; profile?: Profile }
   | { t: "details"; profile: Profile }
@@ -43,7 +47,7 @@ const isGoogleKind = (k: string): k is GooglePurpose => (GOOGLE_KINDS as readonl
 const INBOX_KINDS = ["email", "livechat", "webform", "whatsapp", "facebook", "instagram", "linkedin"];
 const asRow = (p: Profile, brand: string): ChannelRow => ({ ...p, project_id: brand });
 
-export function ProfilesClient({ brand, origin, env, profiles, connectors, apiInfo, canEdit, google }: Props) {
+export function ProfilesClient({ brand, origin, env, profiles, connectors, apiInfo, canEdit, google, x }: Props) {
   const router = useRouter();
   const sp = useSearchParams();
   const [open, setOpenState] = useState<Open>(null);
@@ -70,8 +74,17 @@ export function ProfilesClient({ brand, origin, env, profiles, connectors, apiIn
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [googleParam]);
 
+  // Back from X: reopen its dialog so the connected account is there to see, or show why it failed.
+  const xParam = sp.get("x");
+  const xError = sp.get("x_error");
+  useEffect(() => {
+    if (xParam === "connected") setOpen({ t: "x" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [xParam]);
+
   function startAdd(n: NetworkDef) {
     if (isGoogleKind(n.kind)) return setOpen({ t: "google", purpose: n.kind });
+    if (n.connect === "x") return setOpen({ t: "x" });
     if (n.connect === "inbox" && INBOX_KINDS.includes(n.kind)) setOpen({ t: "channel", kind: n.kind as EditKind });
     else if (n.connect === "connector") {
       const def = connectors.find((c) => c.kind === n.kind);
@@ -83,6 +96,7 @@ export function ProfilesClient({ brand, origin, env, profiles, connectors, apiIn
   }
   function edit(p: Profile) {
     if (isGoogleKind(p.kind)) return setOpen({ t: "google", purpose: p.kind });
+    if (p.kind === "x") return setOpen({ t: "x" });
     if (INBOX_KINDS.includes(p.kind)) setOpen({ t: "channel", kind: p.kind as EditKind, profile: p });
     else {
       const def = connectors.find((c) => c.kind === p.kind);
@@ -93,6 +107,7 @@ export function ProfilesClient({ brand, origin, env, profiles, connectors, apiIn
     if (p.kind === "email") return run(`r-${p.id}`, syncEmailAction(brand, p.id), (d) => `${p.name}: ${d.imported} new tickets, ${d.threaded} replies threaded.`);
     // LinkedIn has no webhooks: Reconnect checks it now and reports what came in, or LinkedIn's reason.
     if (isGoogleKind(p.kind)) return setOpen({ t: "google", purpose: p.kind });
+    if (p.kind === "x") return setOpen({ t: "x" });
     if (p.kind === "linkedin") return run(`r-${p.id}`, () => checkLinkedInAction(brand), (m: string) => m).then(() => router.refresh());
     if (connectors.some((c) => c.kind === p.kind)) return run(`r-${p.id}`, syncConnectorAction(brand, p.id), (d: { created: number; threaded: number }) => `${p.name}: ${d.created} new tickets, ${d.threaded} replies threaded.`);
     if (p.status === "error" || p.last_error) return run(`r-${p.id}`, channelStatusAction(brand, p.id, "active"), () => `${p.name} reactivated. Re-enter the access token if replies keep failing.`).then(() => edit(p));
@@ -102,7 +117,22 @@ export function ProfilesClient({ brand, origin, env, profiles, connectors, apiIn
 
   return (
     <div className="space-y-4">
-      {googleError && <Callout tone="critical" title="Google connection">{googleError}</Callout>}
+      {xError && (
+        <Callout tone="critical" title="X connection">
+          {xError}
+          {/* The refusal is usually the app's own settings, not the person signing in: say what we can see of them. */}
+          {x.notes.length > 0 && <ul className="mt-2 list-disc space-y-0.5 pl-5 text-[12.5px]">{x.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+        </Callout>
+      )}
+      {googleError && (
+        <Callout tone="critical" title="Google connection">
+          {googleError}
+          {/* The refusal is about the server's settings, not about the person signing in: say what we can see of them. */}
+          {google.notes.length > 0 && (
+            <ul className="mt-2 list-disc space-y-0.5 pl-5 text-[12.5px]">{google.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+          )}
+        </Callout>
+      )}
       <section className="rounded-lg border border-border bg-surface shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
           <button type="button" onClick={() => setCollapsed((c) => !c)} aria-expanded={!collapsed} className="flex items-center gap-2 text-[12px] font-semibold tracking-[0.08em] text-text-2 uppercase hover:text-text">
@@ -194,7 +224,7 @@ export function ProfilesClient({ brand, origin, env, profiles, connectors, apiIn
             {PROFILE_NETWORKS.map((n) => {
               const info = apiInfo.find((a) => a.kind === n.kind);
               const count = profiles.filter((p) => p.kind === n.kind).length;
-              const tag = isGoogleKind(n.kind) ? <Badge tone={google.links.some((l) => l.purpose === n.kind) ? "good" : "info"}>{google.links.some((l) => l.purpose === n.kind) ? "Google connected" : "Connect with Google"}</Badge> : n.connect === "api" ? (info?.configured ? <Badge tone="info">Keys set</Badge> : <Badge tone={info?.cost === "paid" ? "warning" : "neutral"}>{info?.cost === "paid" ? "Paid API" : "Needs API"}</Badge>) : <Badge tone="good">{n.connect === "connector" ? "Free connector" : n.group === "owned" ? "Built in" : "Connect"}</Badge>;
+              const tag = isGoogleKind(n.kind) ? <Badge tone={google.links.some((l) => l.purpose === n.kind) ? "good" : "info"}>{google.links.some((l) => l.purpose === n.kind) ? "Google connected" : "Connect with Google"}</Badge> : n.connect === "x" ? <Badge tone={x.link ? "good" : "info"}>{x.link ? "X connected" : "Connect with X"}</Badge> : n.connect === "api" ? (info?.configured ? <Badge tone="info">Keys set</Badge> : <Badge tone={info?.cost === "paid" ? "warning" : "neutral"}>{info?.cost === "paid" ? "Paid API" : "Needs API"}</Badge>) : <Badge tone="good">{n.connect === "connector" ? "Free connector" : n.group === "owned" ? "Built in" : "Connect"}</Badge>;
               return (
                 <button key={n.kind} type="button" onClick={() => startAdd(n)} className="flex items-center gap-3 rounded-md border border-border p-3 text-left hover:border-link hover:bg-surface-2">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-3 text-text"><NetworkIcon kind={n.kind} className="h-4.5 w-4.5" /></span>
@@ -226,7 +256,10 @@ export function ProfilesClient({ brand, origin, env, profiles, connectors, apiIn
         </Dialog>
       )}
       {open?.t === "google" && (
-        <GoogleConnectDialog brand={brand} purpose={open.purpose} link={google.links.find((l) => l.purpose === open.purpose) ?? null} oauthReady={google.oauthReady} onClose={closeAndRefresh} />
+        <GoogleConnectDialog brand={brand} purpose={open.purpose} link={google.links.find((l) => l.purpose === open.purpose) ?? null} oauthReady={google.oauthReady} notes={google.notes} onClose={closeAndRefresh} />
+      )}
+      {open?.t === "x" && (
+        <XConnectDialog brand={brand} link={x.link} oauthReady={x.oauthReady} notes={x.notes} callback={x.callback} onClose={closeAndRefresh} />
       )}
       {open?.t === "channel" && (
         <>

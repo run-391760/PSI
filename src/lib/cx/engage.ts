@@ -36,7 +36,7 @@ async function http(url: string, init: RequestInit & { json?: unknown } = {}) {
 
 const NEED = {
   youtube: "Connect the YouTube channel with Google (Settings → Omni-Channel Setup → Add profile → YouTube) to like and reply as your channel.",
-  x: "Add the X account's user access token (likes.write, tweet.write) in Publishing → Channels & roles → X to like and reply as your account.",
+  x: "Connect the X account (Settings → Omni-Channel Setup → X → Connect with X) to like and reply as your account. A token pasted in Publishing → Channels & roles works too, but X expires those after about two hours.",
   facebook: "Connect the Facebook Page (Omni-Channel Setup or Publishing → Channels & roles) to act as the Page.",
   linkedin: "Connect the LinkedIn page (Omni-Channel Setup or Publishing → Channels & roles) to act as the page.",
 };
@@ -108,7 +108,7 @@ async function likeItemRaw(projectId: string, t: EngageTarget): Promise<{ as: st
 
 /** Reply / comment as the brand (YouTube and X; Facebook and LinkedIn replies go through the inbox composer). */
 export const replyItem = (projectId: string, t: EngageTarget, text: string) => plainErrors(t.network, () => replyItemRaw(projectId, t, text));
-async function replyItemRaw(projectId: string, t: EngageTarget, text: string): Promise<{ as: string; url: string | null }> {
+async function replyItemRaw(projectId: string, t: EngageTarget, text: string): Promise<{ as: string; url: string | null; id?: string | null }> {
   const body = text.trim();
   if (!body) throw new AppError("Write a reply.", 400);
   if (!engageSupport(t).reply) throw new AppError(engageSupport(t).why ?? "Replies are not available here.", 400);
@@ -125,11 +125,18 @@ async function replyItemRaw(projectId: string, t: EngageTarget, text: string): P
   }
   if (t.network === "x") {
     const c = await creds(projectId, "x");
-    const j = await http("https://api.x.com/2/tweets", { method: "POST", headers: { authorization: `Bearer ${c.token}` }, json: { text: body.slice(0, 280), reply: { in_reply_to_tweet_id: t.id } } });
-    return { as: "your X account", url: j.data?.id ? `https://x.com/i/web/status/${j.data.id}` : null };
+    // X refuses anything over 280 characters outright; truncating an agent's answer and calling it sent
+    // would be worse than refusing, so the caller is told the real length.
+    if (body.length > X_LIMIT) throw new AppError(`X posts are limited to ${X_LIMIT} characters and this reply is ${body.length}. Shorten it by ${body.length - X_LIMIT}.`, 400);
+    const j = await http("https://api.x.com/2/tweets", { method: "POST", headers: { authorization: `Bearer ${c.token}` }, json: { text: body, reply: { in_reply_to_tweet_id: t.id } } });
+    const id = j.data?.id ? String(j.data.id) : null;
+    return { as: "your X account", url: id ? `https://x.com/i/web/status/${id}` : null, id };
   }
   throw new AppError("Reply to Facebook and LinkedIn items from the inbox (open the ticket).", 400);
 }
+
+/** X's own hard limit on a post. */
+export const X_LIMIT = 280;
 
 const NETWORK_NAME: Record<string, string> = { facebook: "Facebook", linkedin: "LinkedIn", youtube: "YouTube", x: "X", instagram: "Instagram" };
 /**

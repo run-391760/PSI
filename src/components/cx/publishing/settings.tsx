@@ -12,13 +12,13 @@ import { Callout } from "@/components/ui/feedback";
 import { Checkbox, Field, Input, Select } from "@/components/ui/input";
 import { ChannelChip } from "./shared";
 
-export type ConnectionItem = { kind: string; name: string; api: string; costNote: string; env: string[]; setup: string; envReady: boolean; account: string | null; connected: boolean; reason: string | null; publishApi: boolean; label: string };
+export type ConnectionItem = { kind: string; name: string; api: string; costNote: string; env: string[]; setup: string; envReady: boolean; account: string | null; connected: boolean; reason: string | null; publishApi: boolean; label: string; oauth?: boolean };
 
 const ID_HINT: Record<string, { label: string; placeholder: string; token: string | null; help: string }> = {
   facebook: { label: "Page ID", placeholder: "104857389201234", token: "Page access token", help: "Long-lived Page token with pages_manage_posts + pages_read_engagement." },
   instagram: { label: "Instagram business account ID", placeholder: "17841400000000000", token: "Page access token (of the linked Page)", help: "Needs instagram_content_publish + instagram_basic." },
   linkedin: { label: "Author URN", placeholder: "urn:li:organization:123456", token: "Access token", help: "Member token with w_organization_social (+ r_organization_social for analytics)." },
-  x: { label: "User ID", placeholder: "2244994945", token: "OAuth 2.0 user access token", help: "User-context token with tweet.write, tweet.read, users.read, media.write, like.write. Used for publishing, analytics, and liking / replying to X mentions from the platform." },
+  x: { label: "User ID", placeholder: "2244994945", token: "OAuth 2.0 user access token", help: "User-context token with tweet.write, tweet.read, users.read, media.write, like.write. X expires these after about two hours: for anything beyond a one-off test, connect the account in Settings → Omni-Channel Setup → X instead, where access renews itself." },
   youtube: { label: "Channel ID or @handle", placeholder: "UC_x5XG1OV2P6uZZ5FSM9Ttw", token: "OAuth token (optional)", help: "Channel analytics use the YouTube Data API key. With an OAuth token from the channel's owner, the platform also uploads videos (youtube.upload) and likes videos and replies to comments as your channel (youtube.force-ssl)." },
   threads: { label: "Threads user ID", placeholder: "17841400000000000", token: "Threads access token", help: "Long-lived token with threads_basic, threads_content_publish (and threads_delete to delete posts)." },
   gbp: { label: "Location", placeholder: "accounts/123/locations/456", token: "OAuth access token", help: "Token with the business.manage scope for this location." },
@@ -44,6 +44,14 @@ function AccountForm({ brandId, c, canEdit }: { brandId: string; c: ConnectionIt
   const [pending, start] = useTransition();
   const { confirm, confirmDialog } = useConfirm();
   if (!canEdit) return null;
+  // The account authorized itself: there is nothing to paste, and a pasted token would only be a stale fallback.
+  if (c.oauth)
+    return (
+      <div className="mt-3 border-t border-border pt-3 text-[12.5px] text-text-2">
+        Connected by the account itself, and access renews automatically — nothing to paste here. Manage it in{" "}
+        <a className="text-link hover:underline" href="/cx/settings/channels">Settings → Omni-Channel Setup → X</a>.
+      </div>
+    );
   return (
     <div className="mt-3 grid gap-2 border-t border-border pt-3">
       <div className="grid gap-2 sm:grid-cols-2">

@@ -154,7 +154,7 @@ function catalogue(kind: string) {
  * `connected`: usable for publishing (and insights). `insights`: usable for insights, which is also true with
  * only an app-only key (X_BEARER_TOKEN reads public metrics but cannot post).
  */
-export type Connection = { kind: PubChannel; name: string; api: string; costNote: string; env: string[]; setup: string; envReady: boolean; account: string | null; connected: boolean; insights: boolean; reason: string | null; publishApi: boolean };
+export type Connection = { kind: PubChannel; name: string; api: string; costNote: string; env: string[]; setup: string; envReady: boolean; account: string | null; connected: boolean; insights: boolean; reason: string | null; publishApi: boolean; /** The account authorized itself (OAuth) and access renews — no token to paste or re-paste here. */ oauth?: boolean };
 
 type InboxRow = { kind: string; account_id: string | null; secret_enc: string };
 /** The brand's CX inbox channels whose token Publishing can reuse (SHARED_TOKEN_KINDS: Facebook/Instagram Page, LinkedIn organization). Not decrypted. */
@@ -173,8 +173,21 @@ async function inboxRows(projectId: string, kind?: string): Promise<(InboxRow & 
  * API call uses (META_APP_ID, LINKEDIN_CLIENT_ID…) never block a brand that has one.
  */
 export async function connections(projectId: string): Promise<Connection[]> {
-  const [accounts, inbox] = await Promise.all([listAccounts(projectId), inboxRows(projectId)]);
+  const [accounts, inbox, xLinked] = await Promise.all([
+    listAccounts(projectId),
+    inboxRows(projectId),
+    query<{ account_id: string; username: string; last_error: string | null }>("SELECT account_id, username, last_error FROM cx_x_links WHERE project_id=$1", [projectId]).catch(() => []),
+  ]);
+  const xl = xLinked[0] ?? null;
   return PUB_CHANNELS.map((c) => {
+    if (c.kind === "x" && xl) {
+      const info = catalogue(c.kind);
+      return {
+        kind: c.kind, name: c.name, api: info.api, costNote: info.costNote, env: info.env, setup: info.setup, envReady: true,
+        account: xl.username ? `@${xl.username}` : xl.account_id, connected: !xl.last_error, insights: true,
+        reason: xl.last_error, publishApi: c.publishApi, oauth: true,
+      };
+    }
     const info = catalogue(c.kind);
     const acc = accounts.find((a) => a.kind === c.kind);
     // Token presence only: connections never decrypt.
@@ -189,7 +202,9 @@ export async function connections(projectId: string): Promise<Connection[]> {
     const reason = connected
       ? null
       : insightsOnly
-        ? `${c.name} publishing needs a user access token; ${APP_KEY_NAME[c.kind] ?? "the server app key"} only reads insights.`
+        ? c.kind === "x"
+          ? "X publishing needs the account itself to authorize: Omni-Channel Setup → X → Connect with X. X_BEARER_TOKEN is app-only and reads insights only."
+          : `${c.name} publishing needs a user access token; ${APP_KEY_NAME[c.kind] ?? "the server app key"} only reads insights.`
         : c.kind === "youtube" && account && !info.ready
           ? `${info.api} is not configured on this server (${info.env.join(", ")}) and this channel has no OAuth token.`
           : !envReady && !account
@@ -224,6 +239,18 @@ async function inboxCred(projectId: string, kind: string, externalId: string | n
  * (AppError) only when nothing else works.
  */
 export async function credsFor(projectId: string, kind: PubChannel): Promise<Creds | null> {
+  // X: the brand's "Connect with X" authorization renews itself, so it is preferred over a pasted token —
+  // an X user token lasts about two hours, and a stale one fails every reply with "the token was refused".
+  if (kind === "x") {
+    const { brandXToken } = await import("@/lib/cx/x/connect");
+    const [link] = await query<{ account_id: string }>("SELECT account_id FROM cx_x_links WHERE project_id=$1", [projectId]);
+    if (link) {
+      const token = await brandXToken(projectId).catch(() => null);
+      if (token) return { externalId: link.account_id, token };
+      // Connected but refused: fall through to a pasted token rather than stopping, and the connection's
+      // own banner (cx_x_links.last_error) says why it needs attention.
+    }
+  }
   const [acc] = await query<{ external_id: string; token_enc: string | null }>("SELECT external_id, token_enc FROM cx_pub_accounts WHERE project_id=$1 AND kind=$2", [projectId, kind]);
   let token: string | null = null;
   let tokenError: unknown = null;

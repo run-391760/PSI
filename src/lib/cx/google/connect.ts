@@ -3,6 +3,7 @@ import { query } from "@/lib/db";
 import { AppError } from "@/lib/domain";
 import { localRedirect } from "@/lib/local-redirect";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
+import { googleAuthProblem, googleClient } from "@/lib/google/credentials";
 import { oauthConfigured, redirectUri } from "@/lib/google/oauth";
 import { GOOGLE_PURPOSES, googleProblem, parseStateProvider, scopesFor, stateProvider, type GooglePurpose } from "./model";
 
@@ -23,7 +24,7 @@ export async function startBrandGoogle(userId: string, projectId: string, purpos
   await query("DELETE FROM oauth_states WHERE created_at < now() - interval '1 hour'");
   await query("INSERT INTO oauth_states(state,user_id,provider,return_to) VALUES($1,$2,$3,$4)", [state, userId, stateProvider(purpose, projectId), localRedirect(returnTo, fallback(projectId))]);
   const params = new URLSearchParams({
-    client_id: process.env.GOOGLE_CLIENT_ID!,
+    client_id: googleClient().id,
     redirect_uri: redirectUri(origin),
     response_type: "code",
     scope: scopesFor(purpose).join(" "),
@@ -46,7 +47,7 @@ async function tokenRequest(body: Record<string, string>) {
   const res = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID!, client_secret: process.env.GOOGLE_CLIENT_SECRET!, ...body }),
+    body: new URLSearchParams({ client_id: googleClient().id, client_secret: googleClient().secret, ...body }),
     cache: "no-store",
     signal: AbortSignal.timeout(20_000),
   });
@@ -65,7 +66,7 @@ export async function finishBrandGoogle(userId: string, code: string, state: str
   const { projectId, purpose } = target;
   const back = localRedirect(row.return_to, fallback(projectId));
   const { ok, data } = await tokenRequest({ code, grant_type: "authorization_code", redirect_uri: redirectUri(origin) });
-  if (!ok || !data.access_token) throw new AppError(`Google did not accept the sign-in: ${data.error_description ?? data.error ?? "unknown error"}.`, 502);
+  if (!ok || !data.access_token) throw new AppError(googleAuthProblem(data, redirectUri(origin)), 502);
   const need = GOOGLE_PURPOSES[purpose];
   if (!(data.scope ?? "").split(" ").includes(need.scope)) throw new AppError(`Google didn't grant the ${need.label} permission. Connect again and tick it on Google's screen.`, 400);
   let refresh = data.refresh_token;

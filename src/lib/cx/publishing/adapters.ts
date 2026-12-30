@@ -275,7 +275,7 @@ export function xTweetRequest(c: Creds, text: string, opts: { mediaIds?: string[
   return { method: "POST", url: `${X_API}/tweets`, headers: { authorization: `Bearer ${c.token}` }, body };
 }
 
-const X_USER_TOKEN_NEEDED = "X publishing needs the account's user access token (OAuth 2.0 with tweet.write) or X_USER_ACCESS_TOKEN; X_BEARER_TOKEN is app-only and only reads insights.";
+const X_USER_TOKEN_NEEDED = "X publishing needs the account itself to authorize: Settings → Omni-Channel Setup → X → Connect with X (access then renews itself). A user access token pasted in Channels & roles, or X_USER_ACCESS_TOKEN, also works but X expires those after about two hours. X_BEARER_TOKEN is app-only and only reads insights.";
 
 async function sendX(c: Creds, input: PublishInput): Promise<PublishOutput> {
   if (c.appOnly) throw new ApiError(X_USER_TOKEN_NEEDED);

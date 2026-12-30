@@ -24,9 +24,14 @@ export function colorFor(id: string) {
  *   connector – free bot/API connector (Discord, Discourse, Telegram)
  *   api       – needs a platform API that isn't connected yet (shown with what it needs)
  */
-export type NetworkDef = { kind: string; name: string; connect: "inbox" | "connector" | "api"; group: "social" | "messaging" | "owned" | "community" };
+/**
+ * How a network is connected: a token pasted on an inbox channel ("inbox"), a hosted connector
+ * ("connector"), the account authorizing itself through OAuth ("x", "google"), or server API keys alone
+ * ("api", which offers nothing to click beyond the key list).
+ */
+export type NetworkDef = { kind: string; name: string; connect: "inbox" | "connector" | "api" | "x"; group: "social" | "messaging" | "owned" | "community" };
 export const PROFILE_NETWORKS: NetworkDef[] = [
-  { kind: "x", name: "X (Twitter)", connect: "api", group: "social" },
+  { kind: "x", name: "X (Twitter)", connect: "x", group: "social" },
   { kind: "facebook", name: "Facebook", connect: "inbox", group: "social" },
   { kind: "youtube", name: "YouTube", connect: "api", group: "social" },
   { kind: "instagram", name: "Instagram", connect: "inbox", group: "social" },

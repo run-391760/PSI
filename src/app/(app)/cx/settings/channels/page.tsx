@@ -9,6 +9,8 @@ import { googleLinks } from "@/lib/cx/google/connect";
 import { oauthConfigured } from "@/lib/google/oauth";
 import { requestOrigin, settingsPage, SettingsHeader } from "../_admin/settings-page";
 import { ProfilesClient, type ApiInfo } from "./profiles-client";
+import { googleClientNotes } from "@/lib/google/credentials";
+import { xClientNotes, xLink, xOauthConfigured, xRedirectUri } from "@/lib/cx/x/connect";
 
 export const metadata: Metadata = { title: "Omni-Channel Setup" };
 
@@ -16,7 +18,7 @@ export const metadata: Metadata = { title: "Omni-Channel Setup" };
 export default async function ChannelsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { el, ctx } = await settingsPage(await searchParams, { title: "Omni-Channel Setup", path: "/cx/settings/channels", perm: "page:settings.channels" });
   if (!ctx) return el;
-  const [profiles, origin, links] = await Promise.all([listProfiles(ctx.brand.id), requestOrigin(), googleLinks(ctx.brand.id)]);
+  const [profiles, origin, links, xlink] = await Promise.all([listProfiles(ctx.brand.id), requestOrigin(), googleLinks(ctx.brand.id), xLink(ctx.brand.id)]);
   // Replies go out from each WhatsApp profile's own phone number id (WHATSAPP_PHONE_NUMBER_ID is the fallback),
   // and Meta API calls only need the Page token; META_APP_SECRET + META_VERIFY_TOKEN are for webhooks.
   const whatsapp = profiles.filter((p) => p.kind === "whatsapp");
@@ -51,7 +53,8 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
         connectors={CONNECTORS.map((c) => ({ ...c }))}
         apiInfo={apiInfo}
         canEdit={ctx.canEdit}
-        google={{ links, oauthReady: oauthConfigured() }}
+        google={{ links, oauthReady: oauthConfigured(), notes: ctx.canEdit ? googleClientNotes() : [] }}
+        x={{ link: xlink, oauthReady: xOauthConfigured(), notes: ctx.canEdit ? xClientNotes() : [], callback: xRedirectUri(origin) }}
       />
     </Page>
   );

@@ -74,7 +74,7 @@ export function categoryOf(action: string): ActivityCategory {
 const LABELS: Record<string, string> = {
   "auth.signin": "Signed in", "auth.signout": "Signed out", "auth.password": "Changed their password", "auth.password_reset": "Reset their password with an email code",
   "channel.create": "Connected a profile", "channel.update": "Updated a profile", "channel.token": "Changed a profile's access token", "channel.delete": "Deleted a profile",
-  "channel.pause": "Paused a profile", "channel.resume": "Resumed a profile", "google.connect": "Connected with Google", "google.disconnect": "Disconnected Google", "gbp.locations": "Added Google Business locations",
+  "channel.pause": "Paused a profile", "channel.resume": "Resumed a profile", "google.connect": "Connected with Google", "google.disconnect": "Disconnected Google", "x.connect": "Connected with X", "x.disconnect": "Disconnected X", "gbp.locations": "Added Google Business locations",
   "social.collect": "Refreshed social analytics", "linkedin.name": "Named a LinkedIn member", "topic.save": "Saved a listening topic", "topic.create": "Created a listening topic", "topic.delete": "Deleted a listening topic", "topic.duplicate": "Duplicated a listening topic",
   "topic.pause": "Paused a listening topic", "topic.resume": "Resumed a listening topic",
   "member.invite": "Invited a user", "member.add": "Added a user", "member.create": "Created a user", "member.remove": "Removed a user", "member.role": "Changed a user's role",

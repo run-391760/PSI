@@ -19,7 +19,7 @@ type Loc = GbpLocation & { account: string; added: boolean };
  * that owns the channel / manages the locations; access then renews itself. For Business Profile, pick which
  * locations' reviews come into Tickets.
  */
-export function GoogleConnectDialog({ brand, purpose, link, oauthReady, onClose }: { brand: string; purpose: GooglePurpose; link: GoogleLink | null; oauthReady: boolean; onClose: () => void }) {
+export function GoogleConnectDialog({ brand, purpose, link, oauthReady, notes = [], onClose }: { brand: string; purpose: GooglePurpose; link: GoogleLink | null; oauthReady: boolean; notes?: string[]; onClose: () => void }) {
   const info = GOOGLE_PURPOSES[purpose];
   const { run, busy, messages } = useRun();
   const [locs, setLocs] = useState<Loc[] | null>(null);
@@ -41,7 +41,12 @@ export function GoogleConnectDialog({ brand, purpose, link, oauthReady, onClose 
     <Dialog open onClose={onClose} size="lg" title={`${info.label}: Connect with Google`} description={info.why}>
       <div className="space-y-4 text-[13px]">
         {messages}
-        {!oauthReady && <Callout tone="warning" title="Google sign-in isn't set up on the server">Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (the same OAuth client as Search Console), then come back.</Callout>}
+        {!oauthReady && (
+          <Callout tone="warning" title="Google sign-in isn't set up on the server">
+            Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET (the same OAuth client as Search Console), then come back.
+            {notes.length > 0 && <ul className="mt-2 list-disc space-y-0.5 pl-5 text-[12.5px]">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+          </Callout>
+        )}
 
         {link ? (
           <div className="flex items-center gap-3 rounded-md border border-border p-3">

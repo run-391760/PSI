@@ -345,10 +345,10 @@ export const CREDENTIALS: Credential[] = [
     storage: "env",
     kind: "key",
     env: [["X_BEARER_TOKEN"], ["X_CONSUMER_KEY", "X_CONSUMER_SECRET"]],
-    optional: ["X_USER_ID", "X_USER_ACCESS_TOKEN"],
+    optional: ["X_CLIENT_ID", "X_CLIENT_SECRET", "X_USER_ID", "X_USER_ACCESS_TOKEN"],
     configured: () => channelAvailable("x"),
-    powers: [cx("Listening: X mentions", "/cx/listening/platforms"), cx("Publishing: X posts and insights", "/cx/publishing")],
-    note: "X shows a Bearer Token only once, when it is generated. If it was not copied then, set X_CONSUMER_KEY and X_CONSUMER_SECRET instead (Keys & Tokens in the portal) and the bearer token is minted from them — no need to rotate a live token. Posting also needs a user token, saved in Publishing or set as X_USER_ACCESS_TOKEN.",
+    powers: [cx("Listening: X mentions", "/cx/listening/platforms"), cx("Publishing: X posts and insights", "/cx/publishing"), cx("Connect with X (reply and like as the account)", "/cx/settings/channels")],
+    note: "Two different credentials. Reading mentions uses the app itself: X shows a Bearer Token only once, so set X_CONSUMER_KEY and X_CONSUMER_SECRET from Keys and tokens instead and the bearer token is minted from them. Acting as the account — replying, liking, posting — needs the account's own permission: set X_CLIENT_ID and X_CLIENT_SECRET from the app's User authentication settings, then Omni-Channel Setup → X → Connect with X, and access renews itself. A user token pasted in Publishing (or X_USER_ACCESS_TOKEN) also works, but X expires those after about two hours.",
     docs: "https://developer.x.com/",
   },
   {

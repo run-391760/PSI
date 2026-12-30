@@ -4,6 +4,7 @@ import { query } from "@/lib/db";
 import { AppError } from "@/lib/domain";
 import { localRedirect } from "@/lib/local-redirect";
 import { oauthConfigured } from "./oauth";
+import { googleAuthProblem, googleClient } from "./credentials";
 
 /**
  * "Continue with Google" sign-in (OpenID Connect, authorization-code flow with PKCE + state + nonce).
@@ -43,7 +44,7 @@ export function startSignIn(requestOrigin: string, next: unknown): { url: string
   const cookie: SignInState = { state: b64url(randomBytes(24)), verifier: b64url(randomBytes(48)), nonce: b64url(randomBytes(24)), next: safeNext(next) };
   const domains = signupDomains();
   const params = new URLSearchParams({
-    client_id: process.env.GOOGLE_CLIENT_ID ?? "",
+    client_id: googleClient().id,
     redirect_uri: signInRedirectUri(requestOrigin),
     response_type: "code",
     scope: "openid email profile",
@@ -103,8 +104,8 @@ export async function finishSignIn(requestOrigin: string, code: string, returned
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       code,
-      client_id: process.env.GOOGLE_CLIENT_ID ?? "",
-      client_secret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+      client_id: googleClient().id,
+      client_secret: googleClient().secret,
       redirect_uri: signInRedirectUri(requestOrigin),
       grant_type: "authorization_code",
       code_verifier: saved.verifier,
@@ -113,8 +114,8 @@ export async function finishSignIn(requestOrigin: string, code: string, returned
     signal: AbortSignal.timeout(20_000),
   });
   const data = (await res.json().catch(() => ({}))) as { id_token?: string; error?: string; error_description?: string };
-  if (!res.ok || !data.id_token) throw new AppError(`Google sign-in failed: ${data.error_description ?? data.error ?? `HTTP ${res.status}`}.`, 502);
-  const who = identityFromIdToken(data.id_token, { clientId: process.env.GOOGLE_CLIENT_ID ?? "", nonce: saved.nonce });
+  if (!res.ok || !data.id_token) throw new AppError(googleAuthProblem(data, signInRedirectUri(requestOrigin)), 502);
+  const who = identityFromIdToken(data.id_token, { clientId: googleClient().id, nonce: saved.nonce });
   await rateLimit(`login:${hash(who.email)}`, 10, 900);
 
   const [existing] = await query<{ id: string }>("SELECT id FROM users WHERE email=$1", [who.email]);

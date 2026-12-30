@@ -28,6 +28,8 @@ export const CONFIGURABLE = new Set<string>([
   "PAGESPEED_API_KEY",
   // Social channel server keys (configurable in-app so no redeploy is needed to connect them).
   "X_BEARER_TOKEN", "X_CONSUMER_KEY", "X_CONSUMER_SECRET", "X_USER_ID", "X_USER_ACCESS_TOKEN",
+  // "Connect with X": the app's OAuth 2.0 client, so the brand's account can authorize itself and access renews.
+  "X_CLIENT_ID", "X_CLIENT_SECRET",
   "YOUTUBE_API_KEY", "YOUTUBE_UPLOAD_ACCESS_TOKEN",
   "META_APP_SECRET", "META_VERIFY_TOKEN", "META_PAGE_ACCESS_TOKEN",
   "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_VERIFY_TOKEN",

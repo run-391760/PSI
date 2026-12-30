@@ -287,6 +287,18 @@ async function deliver(projectId: string, t: T, body: string, extra: Extra = {})
     const externalId = await replyToReview(projectId, review, plain);
     return { result: { delivery: "sent", note: prior ? "Google keeps one reply per review: this replaced the earlier reply." : null }, externalId };
   }
+  if (kind === "x") {
+    // Replying to an X ticket posts a real reply to the post the ticket came from, as the connected account.
+    // The same code the Listening screen's Reply uses, so there is one X reply path and one set of errors.
+    const { replyItem, ticketTarget, X_LIMIT } = await import("@/lib/cx/engage");
+    const target = await ticketTarget(projectId, t.id).catch(() => null);
+    if (!target?.id || target.network !== "x")
+      return { result: { delivery: "stored", note: "This X ticket has no post to reply to (the original may have been deleted). The reply was stored; answer on X using the link in the ticket." }, externalId: null };
+    if (plain.length > X_LIMIT)
+      return { result: { delivery: "stored", note: `X allows ${X_LIMIT} characters and this reply is ${plain.length}. It was stored, not posted — shorten it by ${plain.length - X_LIMIT} and send again.` }, externalId: null };
+    const r = await replyItem(projectId, target, plain);
+    return { result: { delivery: "sent", note: `Posted on X as ${r.as}.` }, externalId: r.id ?? null };
+  }
   if (kind === "discord" || kind === "discourse" || kind === "telegram") {
     const { sendConnectorReply } = await import("@/lib/cx/admin/connectors");
     const externalId = await sendConnectorReply(projectId, t.id, plain);
