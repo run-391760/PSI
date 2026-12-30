@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Callout } from "@/components/ui/feedback";
 import type { XLink } from "@/lib/cx/x/connect";
-import { X_SCOPES } from "@/lib/cx/x/model";
+import { X_OPTIONAL_SCOPES, X_REQUIRED_SCOPES, X_SCOPES, xScopeLimits } from "@/lib/cx/x/model";
 import { useRun } from "../_admin/ui";
 import { xCheckAction, xDisconnectAction } from "./x-actions";
 
@@ -20,6 +20,7 @@ export function XConnectDialog({ brand, link, oauthReady, notes = [], callback, 
 }) {
   const { run, busy, messages } = useRun();
   const start = `/api/cx/x/start?brand=${encodeURIComponent(brand)}`;
+  const limits = link ? xScopeLimits(link.scopes) : [];
 
   return (
     <Dialog open onClose={onClose} size="lg" title="X (Twitter): Connect with X"
@@ -61,13 +62,21 @@ export function XConnectDialog({ brand, link, oauthReady, notes = [], callback, 
 
         {link?.last_error && <Callout tone="critical" title="X stopped accepting this connection">{link.last_error}</Callout>}
 
+        {limits.length > 0 && (
+          <Callout tone="warning" title="Connected, with one thing it cannot do">
+            <ul className="list-disc space-y-0.5 pl-5">{limits.map((l) => <li key={l}>{l}</li>)}</ul>
+            <p className="mt-1.5">X withholds these on some apps and plans. If the app gains the permission later, reconnect to pick it up.</p>
+          </Callout>
+        )}
+
         <div className="rounded-md border border-border bg-surface-2 p-3 text-[12.5px] text-text-2">
           <div className="font-medium text-text">What the account is asked to allow</div>
           <p className="mt-1 font-mono text-[12px] break-all text-text-3">{X_SCOPES.join(" · ")}</p>
           <p className="mt-1.5">
-            <b>offline.access</b> is what keeps it connected: without it X issues no refresh token and access stops after about two hours. X grants
-            permissions when the account authorizes, so a connection made before a permission was added does not gain it — connect again after changing
-            the app&apos;s settings.
+            <b>{X_REQUIRED_SCOPES.join(", ")}</b> and <b>offline.access</b> are needed: the first three to reply as the account, the last to stay
+            connected — without it X issues no refresh token and access stops after about two hours. <b>{X_OPTIONAL_SCOPES.join(" and ")}</b> are asked
+            for too, but the connection is kept if X withholds them. X grants permissions when the account authorizes, so a connection made before a
+            permission was added does not gain it — connect again after changing the app&apos;s settings.
           </p>
         </div>
 

@@ -24,6 +24,27 @@ test("the scopes asked for cover replying, liking and staying connected", async 
   assert.deepEqual(missingScopes("  tweet.read   users.read  "), missingScopes("tweet.read users.read"), "extra spacing is X's, not a missing scope");
 });
 
+test("a scope X withholds costs one action, not the whole connection", async () => {
+  const { missingRequiredScopes, xScopeLimits, xScopeRefusal } = await import("../src/lib/cx/x/model");
+
+  // X refused media.write on a real connect: replying still works, so the authorization must be kept.
+  const granted = "tweet.read tweet.write users.read like.write offline.access";
+  assert.deepEqual(missingRequiredScopes(granted), [], "replying needs none of the optional scopes");
+  const limits = xScopeLimits(granted);
+  assert.equal(limits.length, 1);
+  assert.match(limits[0], /media\.write/);
+  assert.match(limits[0], /Replying and liking from a ticket are unaffected/, "says what still works");
+
+  assert.deepEqual(xScopeLimits("tweet.read tweet.write users.read offline.access").length, 2, "like.write counts too");
+  assert.deepEqual(xScopeLimits(null).length, 2, "nothing granted means both are named");
+
+  // Without tweet.write the connection cannot do its job, so it is refused — and the reason names OAuth 2.0.
+  assert.deepEqual(missingRequiredScopes("tweet.read users.read offline.access"), ["tweet.write"]);
+  const why = xScopeRefusal(["tweet.write"]);
+  assert.match(why, /tweet\.write/);
+  assert.match(why, /OAuth 2\.0 scopes/, "the Read-and-write radio is OAuth 1.0a and misleads on newer apps");
+});
+
 test("the state tells an X authorization from the Google ones sharing the same table", async () => {
   const { parseXState, xStateProvider } = await import("../src/lib/cx/x/model");
 

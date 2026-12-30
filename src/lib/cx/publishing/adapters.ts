@@ -292,6 +292,12 @@ async function sendX(c: Creds, input: PublishInput): Promise<PublishOutput> {
     form.set("media_category", "tweet_image");
     const res = await fetch(`${X_API}/media/upload`, { method: "POST", headers: { authorization: `Bearer ${c.token}` }, body: form, signal: AbortSignal.timeout(120_000) });
     const j = (await res.json().catch(() => ({}))) as { data?: { id?: string } };
+    // 403 here is almost always the connection lacking media.write: say that rather than quoting X's "Forbidden".
+    if (res.status === 403)
+      throw new ApiError(
+        `X refused the image upload. The connected account did not grant media.write, so posts to X cannot carry an image — publish it as text, ` +
+          `or reconnect from Omni-Channel Setup → X once the app offers that permission.`,
+      );
     if (!res.ok || !j.data?.id) throw new ApiError(apiErrorMessage(j, res.status));
     mediaIds.push(j.data.id);
   }

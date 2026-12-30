@@ -4,7 +4,7 @@ import { AppError } from "@/lib/domain";
 import { localRedirect } from "@/lib/local-redirect";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { cleanEnvValue, isDoubled } from "@/lib/google/credentials";
-import { missingScopes, OFFLINE_SCOPE, parseXState, xAuthProblem, xRefreshProblem, xScopeString, xStateProvider } from "./model";
+import { OFFLINE_SCOPE, missingRequiredScopes, parseXState, xAuthProblem, xRefreshProblem, xScopeRefusal, xScopeString, xStateProvider } from "./model";
 
 /**
  * "Connect with X" for a brand (Omni-Channel Setup): the account's holder authorizes once, the refresh token
@@ -129,9 +129,10 @@ export async function finishXConnect(userId: string, code: string, state: string
   // Without offline.access X issues no refresh token, and the connection would die in two hours looking fine.
   if (!data.refresh_token)
     throw new AppError(`X granted access but no refresh token, so access would stop in about two hours. Tick ${OFFLINE_SCOPE} in the app's User authentication settings, then connect again.`, 400);
-  const missing = missingScopes(data.scope).filter((s) => s !== OFFLINE_SCOPE);
-  if (missing.length)
-    throw new AppError(`X did not grant ${missing.join(", ")}. Set the app's permission to Read and write in its User authentication settings, then connect again.`, 400);
+  // Only the scopes without which nothing works refuse the connection; a missing like.write or media.write
+  // costs one action and is shown on the connection's own card instead (xScopeLimits).
+  const missing = missingRequiredScopes(data.scope);
+  if (missing.length) throw new AppError(xScopeRefusal(missing), 400);
 
   const me = await xApiGet("https://api.x.com/2/users/me?user.fields=profile_image_url,username,name", data.access_token);
   const u = (me.data ?? {}) as Obj;

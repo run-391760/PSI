@@ -5,19 +5,29 @@
  */
 
 /**
- * What the platform needs the account's permission for. X grants scopes at authorization time, so a token
+ * What the platform asks the account's permission for. X grants scopes at authorization time, so a token
  * issued before a scope was added never gains it — the account has to authorize again.
+ *
+ * Required, because without any one of them the connection cannot do its job:
  * - tweet.read / users.read: read posts and tell which account authorized.
  * - tweet.write: reply and post as the account.
- * - like.write: like a post from a ticket.
- * - media.write: attach an image to a post (X API v2 media upload).
- * - offline.access: the refresh token itself. Without it X issues none and access dies after ~2 hours.
  */
-export const X_SCOPES = ["tweet.read", "tweet.write", "users.read", "like.write", "media.write", "offline.access"] as const;
-export const xScopeString = () => X_SCOPES.join(" ");
+export const X_REQUIRED_SCOPES = ["tweet.read", "tweet.write", "users.read"] as const;
+
+/**
+ * Asked for, but not worth refusing the whole connection over: each one's absence costs a single action,
+ * and X withholds them on some apps and plans.
+ * - like.write: like a post from a ticket.
+ * - media.write: attach an image to a published post (X API v2 media upload).
+ */
+export const X_OPTIONAL_SCOPES = ["like.write", "media.write"] as const;
 
 /** The one scope whose absence silently breaks everything else later. */
 export const OFFLINE_SCOPE = "offline.access";
+
+/** Everything the authorization asks for, in the order X is asked. */
+export const X_SCOPES = [...X_REQUIRED_SCOPES, ...X_OPTIONAL_SCOPES, OFFLINE_SCOPE] as const;
+export const xScopeString = () => X_SCOPES.join(" ");
 
 /** oauth_states.provider for a brand's X authorization, kept apart from Google's own entries. */
 export const X_STATE_PREFIX = "cx-x:";
@@ -36,6 +46,35 @@ export const missingScopes = (scope: string | null | undefined) => {
   const got = grantedScopes(scope);
   return X_SCOPES.filter((s) => !got.has(s));
 };
+
+/** The ones whose absence means the connection cannot work at all, so the authorization is refused. */
+export const missingRequiredScopes = (scope: string | null | undefined) => {
+  const got = grantedScopes(scope);
+  return X_REQUIRED_SCOPES.filter((s) => !got.has(s));
+};
+
+/**
+ * What a connection cannot do, because X withheld an optional scope. Said plainly and with what still
+ * works, so a missing permission reads as one lost action rather than a broken connection.
+ */
+const OPTIONAL_LIMIT: Record<(typeof X_OPTIONAL_SCOPES)[number], string> = {
+  "like.write": "X did not grant like.write, so liking a post from a ticket will be refused. Replying is unaffected.",
+  "media.write":
+    "X did not grant media.write, so a post published to X cannot carry an image or video. Replying and liking from a ticket are unaffected.",
+};
+export const xScopeLimits = (scope: string | null | undefined): string[] => {
+  const got = grantedScopes(scope);
+  return X_OPTIONAL_SCOPES.filter((s) => !got.has(s)).map((s) => OPTIONAL_LIMIT[s]);
+};
+
+/**
+ * Why an authorization was refused, naming what to change. X's own app screen says OAuth 1.0a permissions
+ * do not apply to apps created from December 2026, so pointing only at the Read-and-write radio misleads.
+ */
+export const xScopeRefusal = (missing: readonly string[]) =>
+  `X did not grant ${missing.join(", ")}. These are OAuth 2.0 scopes, granted when the account presses Authorize app — ` +
+  `if the app's "User authentication settings" changed after an earlier attempt, connect again. On an older app that still ` +
+  `offers OAuth 1.0a permissions, set App permissions to Read and write first.`;
 
 type TokenError = { error?: string; error_description?: string; errors?: { message?: string }[]; title?: string; detail?: string };
 
