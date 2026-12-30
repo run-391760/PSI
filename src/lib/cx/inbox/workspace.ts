@@ -115,6 +115,9 @@ export async function createChildTicket(projectId: string, parentId: string, use
   if (!input.subject.trim()) throw new AppError("Give the child ticket a subject.");
   const due = await ticketDue(projectId, p.priority, new Date());
   const assignee = input.assigneeId && (await listAgents(projectId)).some((a) => a.id === input.assigneeId) ? input.assigneeId : null;
+  const { handOffRefusal } = await import("@/lib/cx/admin/rotation");
+  const refusal = await handOffRefusal(projectId, assignee, user.id);
+  if (refusal) throw new AppError(refusal, 409);
   const r = await transaction(async (q) => {
     const [{ n }] = await q<{ n: number }>("SELECT COALESCE(MAX(number),0)+1 AS n FROM cx_tickets WHERE project_id=$1", [projectId]);
     const id = randomUUID();

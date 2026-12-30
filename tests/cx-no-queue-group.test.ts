@@ -156,3 +156,47 @@ test("the queue never pushes to an exempt person, and never takes back what they
     await query("DELETE FROM users WHERE id = ANY($1::text[])", [[owner, asha, meera]]);
   }
 });
+
+test("no side door hands an exempt person a ticket: routing rules, child tickets, compose checks, SLA escalation", async () => {
+  const { query } = await import("../src/lib/db");
+  const { saveUserGroup } = await import("../src/lib/cx/admin/users");
+  const { handOffRefusal } = await import("../src/lib/cx/admin/rotation");
+  const { createTicket } = await import("../src/lib/cx/inbox/store");
+  const { createChildTicket } = await import("../src/lib/cx/inbox/workspace");
+  const { saveEscalation } = await import("../src/lib/cx/admin/sla");
+  const tag = randomUUID().slice(0, 8);
+  const user = async (name: string) => { const id = randomUUID(); await query("INSERT INTO users(id,email,name,password_hash) VALUES($1,$2,$3,'x')", [id, `${name}-${tag}@p.test`, name]); return id; };
+  const owner = await user("owner"), asha = await user("Asha"), meera = await user("Meera");
+  const pid = randomUUID();
+  await query("INSERT INTO projects(id,owner_id,name,domain) VALUES($1,$2,'Side doors test',$3)", [pid, owner, `s-${tag}.test`]);
+  try {
+    for (const u of [asha, meera]) await query("INSERT INTO cx_members(id,project_id,user_id,role) VALUES($1,$2,$3,'agent')", [randomUUID(), pid, u]);
+    await saveUserGroup(pid, { id: owner, name: "owner" }, { name: "Grievance team", memberIds: [meera], noQueue: true });
+
+    // The shared check: refused when handed, allowed when taken, silent for everyone else.
+    assert.match((await handOffRefusal(pid, meera, asha))!, /Meera.*Grievance team/);
+    assert.match((await handOffRefusal(pid, meera))!, /Grievance team/, "a rule or the SLA acts as nobody");
+    assert.equal(await handOffRefusal(pid, meera, meera), null);
+    assert.equal(await handOffRefusal(pid, asha, owner), null);
+
+    // A routing rule saved before she joined the group: the new ticket arrives unassigned instead of on her plate.
+    await query("INSERT INTO cx_inbox_rules(id,project_id,kind,name,position,active,match,conditions,actions) VALUES($1,$2,'route','to Meera',1,true,'all','[]'::jsonb,$3::jsonb)",
+      [randomUUID(), pid, JSON.stringify({ assignee: meera })]);
+    const t = (await createTicket({ projectId: pid, channelKind: "email", contact: { name: "Cust", email: `c-${tag}@p.test` } as never, subject: "Complaint", body: "Bad" })) as { id: string };
+    const [row] = await query<{ assignee_id: string | null }>("SELECT assignee_id FROM cx_tickets WHERE id=$1", [t.id]);
+    assert.equal(row.assignee_id, null, "a rule cannot route a new ticket to the grievance team");
+
+    // Child tickets: a colleague may not hand her one; she may create one for herself.
+    await assert.rejects(() => createChildTicket(pid, t.id, { id: asha, name: "Asha" }, { subject: "Follow up", body: "", assigneeId: meera }), /Grievance team/);
+    await createChildTicket(pid, t.id, { id: meera, name: "Meera" }, { subject: "Mine", body: "", assigneeId: meera });
+
+    // An escalation matrix may not reassign to her.
+    await assert.rejects(
+      () => saveEscalation(pid, { name: "Breach", match: "all", conditions: [], prebreach: [80], levels: [{ afterMinutes: 0, notifyUserIds: [], emails: [], reassignTo: meera, priority: null }], active: true } as never, { id: owner, name: "owner" }),
+      /Level 1: .*Grievance team/,
+    );
+  } finally {
+    await query("DELETE FROM projects WHERE id=$1", [pid]);
+    await query("DELETE FROM users WHERE id = ANY($1::text[])", [[owner, asha, meera]]);
+  }
+});

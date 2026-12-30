@@ -35,6 +35,9 @@ export async function composeEmail(projectId: string, user: { id: string; name: 
   if (!ch || (input.channelId && ch.id !== input.channelId)) throw new AppError("Connect an active email channel (Settings → Channels) to compose email.");
   const assignee = input.assigneeId ? ((await listAgents(projectId)).some((a) => a.id === input.assigneeId) ? input.assigneeId : null) : user.id;
   if (input.assigneeId && !assignee) throw new AppError("That agent is not on this brand.");
+  const { handOffRefusal } = await import("@/lib/cx/admin/rotation");
+  const refusal = await handOffRefusal(projectId, assignee, user.id);
+  if (refusal) throw new AppError(refusal, 409);
   const files = await getFiles(projectId, input.attachmentIds);
   const due = await ticketDue(projectId, input.priority, new Date());
   const a = analyzeText(`${input.subject}\n${input.body}`);

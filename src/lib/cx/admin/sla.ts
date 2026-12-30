@@ -62,6 +62,12 @@ export async function saveEscalation(projectId: string, e: Omit<Escalation, "id"
   const prebreach = [...new Set(e.prebreach.map(Number).filter((n) => n > 0 && n < 100))].sort((a, b) => a - b).slice(0, 4);
   const levels = e.levels.slice(0, 5).map((l) => ({ afterMinutes: Math.max(0, Math.round(Number(l.afterMinutes) || 0)), notifyUserIds: l.notifyUserIds ?? [], emails: (l.emails ?? []).map((x) => x.trim()).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)), reassignTo: l.reassignTo || null, priority: l.priority || null }));
   const conditions = e.conditions.filter((c) => c.value.trim() || c.op === "empty" || c.op === "not_empty");
+  // An escalation is not a person taking a case, so it may not reassign to a group that takes no assigned tickets.
+  const { handOffRefusal } = await import("./rotation");
+  for (const [i, l] of levels.entries()) {
+    const refusal = await handOffRefusal(projectId, l.reassignTo);
+    if (refusal) throw new AppError(`Level ${i + 1}: ${refusal}`, 409);
+  }
   if (e.id) await query("UPDATE cx_admin_escalations SET name=$3,match=$4,conditions=$5::jsonb,prebreach=$6::jsonb,levels=$7::jsonb,active=$8 WHERE id=$1 AND project_id=$2", [e.id, projectId, name, e.match, JSON.stringify(conditions), JSON.stringify(prebreach), JSON.stringify(levels), e.active]);
   else await query("INSERT INTO cx_admin_escalations(id,project_id,name,match,conditions,prebreach,levels,active) VALUES($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,$8)", [randomUUID(), projectId, name, e.match, JSON.stringify(conditions), JSON.stringify(prebreach), JSON.stringify(levels), e.active]);
   await audit(projectId, actor, e.id ? "escalation.update" : "escalation.create", name, `${levels.length} levels, pre-breach ${prebreach.join("/")}%`);
@@ -130,6 +136,8 @@ export async function slaTick(projectId: string) {
     `SELECT t.id,t.number,t.subject,t.created_at,t.first_response_at,t.first_response_due,t.resolution_due,s.next_response_due,s.prebreach_sent,s.escalation_level,s.assigned_at
        FROM cx_tickets t LEFT JOIN cx_admin_ticket_state s ON s.ticket_id=t.id WHERE t.project_id=$1 AND t.status NOT IN ('solved','closed') ORDER BY t.updated_at DESC LIMIT 1000`, [projectId]);
   const users = await query<{ id: string; email: string; name: string }>("SELECT u.id,u.email,u.name FROM users u WHERE u.id IN (SELECT user_id FROM cx_members WHERE project_id=$1 UNION SELECT owner_id FROM projects WHERE id=$1)", [projectId]);
+  const { queueExemptIds } = await import("./rotation");
+  const exempt = await queueExemptIds(projectId).catch(() => new Set<string>());
   const now = new Date();
   let warnings = 0, escalated = 0;
   for (const t of tickets) {
@@ -179,9 +187,11 @@ export async function slaTick(projectId: string) {
       for (const u of l.notifyUserIds.length ? l.notifyUserIds : [p.owner_id]) await notify({ ownerId: u, projectId, tool: "CX SLA", severity: "critical", title: `Escalation L${i + 1}: #${t.number}`, body: text, link: `/cx/inbox?brand=${projectId}&ticket=${t.id}` });
       const emails = [...l.emails, ...users.filter((u) => l.notifyUserIds.includes(u.id)).map((u) => u.email)];
       if (emails.length) await sendAdminEmail(projectId, { to: emails, subject: `[${p.name}] Escalation L${i + 1}: ticket #${t.number}`, text });
-      if (l.reassignTo) await query("UPDATE cx_tickets SET assignee_id=$2, updated_at=now() WHERE id=$1", [t.id, l.reassignTo]);
+      // A matrix saved before its target joined a no-queue group must not push the ticket at them now.
+      const reassign = l.reassignTo && !exempt.has(l.reassignTo) ? l.reassignTo : null;
+      if (reassign) await query("UPDATE cx_tickets SET assignee_id=$2, updated_at=now() WHERE id=$1", [t.id, reassign]);
       if (l.priority) await query("UPDATE cx_tickets SET priority=$2, updated_at=now() WHERE id=$1", [t.id, l.priority]);
-      await query("INSERT INTO cx_inbox_events(id,ticket_id,actor,kind,detail) VALUES($1,$2,'SLA','escalation',$3)", [randomUUID(), t.id, `Escalated to level ${i + 1}${emails.length ? `; emailed ${emails.join(", ")}` : ""}${l.reassignTo ? "; reassigned" : ""}${l.priority ? `; priority → ${l.priority}` : ""}`]);
+      await query("INSERT INTO cx_inbox_events(id,ticket_id,actor,kind,detail) VALUES($1,$2,'SLA','escalation',$3)", [randomUUID(), t.id, `Escalated to level ${i + 1}${emails.length ? `; emailed ${emails.join(", ")}` : ""}${reassign ? "; reassigned" : l.reassignTo ? "; not reassigned (that person takes no assigned tickets)" : ""}${l.priority ? `; priority → ${l.priority}` : ""}`]);
       await emitEvent(projectId, "sla.breached", { ticket_id: t.id, number: t.number, level: i + 1, breached_at: breachedAt });
     }
   }

@@ -648,9 +648,13 @@ export async function createTicket(input: InboundInput) {
   const priority = actions.priority ?? (a.intent === "cancellation" && a.sentiment === "negative" ? "high" : "normal");
   const createdAt = input.createdAt && new Date(input.createdAt) < new Date() ? new Date(input.createdAt) : new Date();
   const due = await ticketDue(input.projectId, priority, createdAt);
+  // A rule may not hand a new ticket to a group that takes no assigned tickets (admin/rotation): it arrives
+  // unassigned instead, and the queue deals it out as usual.
+  const { queueExemptIds } = await import("@/lib/cx/admin/rotation");
+  const ruleAssignee = actions.assignee && !(await queueExemptIds(input.projectId)).has(actions.assignee) ? actions.assignee : null;
   const result = await transaction(async (q) => {
     const contactId = await upsertContact(q, input.projectId, input.contact);
-    let assignee = actions.assignee;
+    let assignee = ruleAssignee;
     if (assignee) {
       const [ok] = await q("SELECT 1 FROM users WHERE id=$1", [assignee]);
       if (!ok) assignee = null;

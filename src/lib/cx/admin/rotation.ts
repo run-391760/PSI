@@ -48,3 +48,16 @@ export function cannotAssign(name: string, groups: string[], self: boolean): str
   if (self || !groups.length) return null;
   return `${name} is in ${groups.length === 1 ? `the ${groups[0]} group` : `the groups ${groups.join(", ")}`}, which does not take assigned tickets. They pick up the cases they handle themselves.`;
 }
+
+/**
+ * The same refusal for paths that write an assignee without going through updateTickets (ticket creation, child
+ * tickets, compose, SLA escalation): the sentence to show, or null when the hand-off is allowed. `actorId` is the
+ * person doing it, when it is a person; taking a case yourself is always allowed.
+ */
+export async function handOffRefusal(projectId: string, assigneeId: string | null | undefined, actorId?: string | null): Promise<string | null> {
+  if (!assigneeId || assigneeId === actorId) return null;
+  const groups = await exemptGroupsOf(projectId, assigneeId);
+  if (!groups.length) return null;
+  const [u] = await query<{ name: string | null; email: string }>("SELECT name, email FROM users WHERE id=$1", [assigneeId]).catch(() => []);
+  return cannotAssign(u?.name || u?.email || "That person", groups, false);
+}

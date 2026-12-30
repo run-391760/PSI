@@ -32,6 +32,10 @@ function validate(r: RuleInput) {
 
 export async function saveRule(projectId: string, r: RuleInput) {
   const { conditions, actions } = validate(r);
+  // A rule acts as nobody, so it may not route to a group that takes no assigned tickets (admin/rotation).
+  const { handOffRefusal } = await import("@/lib/cx/admin/rotation");
+  const refusal = await handOffRefusal(projectId, (actions as { assignee?: string | null }).assignee);
+  if (refusal) throw new AppError(refusal, 409);
   if (r.id) {
     await query("UPDATE cx_inbox_rules SET name=$3,active=$4,match=$5,conditions=$6::jsonb,actions=$7::jsonb WHERE id=$1 AND project_id=$2", [r.id, projectId, r.name.trim().slice(0, 120), r.active, r.match, JSON.stringify(conditions), JSON.stringify(actions)]);
     return r.id;
