@@ -62,7 +62,9 @@ test("LinkedIn refusals say what to fix and keep LinkedIn's own message", () => 
   assert.match(e403, /super admin of this page/);
   assert.match(e403, /r_organization_social/);
   assert.match(e403, /LinkedIn said: "Not enough permissions/);
-  assert.match(li.linkedInError(401, ""), /expired or revoked.*OAuth Token Tools/);
+  assert.match(li.linkedInError(401, ""), /expired or revoked[\s\S]*OAuth Token Tools/);
+  // The profile's own token beats the shared connection, so a 401 must say so or the fix looks like a no-op.
+  assert.match(li.linkedInError(401, ""), /in preference to the shared LinkedIn connection/);
   assert.match(li.linkedInError(404, ""), /Organization URN/);
   assert.match(li.linkedInError(426, "Requested version 202509 is not active"), /LINKEDIN_API_VERSION/);
   assert.equal(li.linkedInError(500, ""), "LinkedIn API error 500.");

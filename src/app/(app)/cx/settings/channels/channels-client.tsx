@@ -281,6 +281,7 @@ export function SocialDialog({ brand, kind, channel, onClose }: { brand: string;
   const [name, setName] = useState(channel?.name ?? SOCIAL_NAME[kind]);
   const [accountId, setAccountId] = useState(String(cfg.accountId ?? ""));
   const [token, setToken] = useState("");
+  const [clearToken, setClearToken] = useState(false);
   const [humanAgent, setHumanAgent] = useState(!!cfg.humanAgent);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -296,7 +297,7 @@ export function SocialDialog({ brand, kind, channel, onClose }: { brand: string;
     if (kind === "facebook" || kind === "instagram") config.humanAgent = humanAgent;
     setBusy(true); setError(null);
     try {
-      const r = await saveChannelAction(brand, kind, name, config, channel?.id, token || undefined);
+      const r = await saveChannelAction(brand, kind, name, config, channel?.id, token || undefined, clearToken);
       if (r.ok) { onClose(); router.refresh(); } else setError(r.error);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
@@ -314,8 +315,18 @@ export function SocialDialog({ brand, kind, channel, onClose }: { brand: string;
         </Field>
         {kind !== "whatsapp" && (
           <Field label={kind === "linkedin" ? "Access token (optional)" : "Page access token (to send replies)"} htmlFor="s-t" hint={TOKEN_HINT[kind]}>
-            <Input id="s-t" type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" />
+            <Input id="s-t" type="password" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" disabled={clearToken}
+              placeholder={channel?.has_secret ? "A token is stored — type to replace it" : undefined} />
           </Field>
+        )}
+        {kind !== "whatsapp" && channel?.has_secret && (
+          <label className="flex items-start gap-2 text-[12.5px] text-text-2">
+            <input type="checkbox" checked={clearToken} onChange={(e) => { setClearToken(e.target.checked); if (e.target.checked) setToken(""); }} className="mt-0.5 accent-brand" />
+            <span>
+              Remove this profile&apos;s own token and use the {kind === "linkedin" ? "shared LinkedIn connection" : "brand's connection"} instead.
+              A token saved here is used in preference to it, so a stale one keeps failing however often the shared one is replaced.
+            </span>
+          </label>
         )}
         {(kind === "facebook" || kind === "instagram") && (
           <label className="flex items-start gap-2 text-[12.5px] text-text-2">

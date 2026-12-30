@@ -84,7 +84,7 @@ export async function syncEmailAction(brand: string, channelId: string): Promise
   }
 }
 
-export async function saveChannelAction(brand: string, kind: "livechat" | "webform" | "whatsapp" | "facebook" | "instagram" | "linkedin", name: string, config: Record<string, unknown>, channelId?: string, secret?: string): Promise<ActionResult<string>> {
+export async function saveChannelAction(brand: string, kind: "livechat" | "webform" | "whatsapp" | "facebook" | "instagram" | "linkedin", name: string, config: Record<string, unknown>, channelId?: string, secret?: string, clearSecret?: boolean): Promise<ActionResult<string>> {
   try {
     const { user } = await brandUser(brand);
     const clean: Record<string, unknown> = {};
@@ -93,7 +93,7 @@ export async function saveChannelAction(brand: string, kind: "livechat" | "webfo
     if (["whatsapp", "facebook", "instagram", "linkedin"].includes(kind) && !String(clean.accountId ?? "").trim()) throw new AppError("Enter the account / page id.");
     if (kind === "linkedin" && !/^urn:li:organization:\d+$/.test(String(clean.accountId).trim())) throw new AppError("Enter the organization as urn:li:organization:123456.");
     let id = channelId;
-    if (id) await updateChannel(brand, id, { name, config: clean, secret: secret || null });
+    if (id) await updateChannel(brand, id, { name, config: clean, secret: secret || null, clearSecret: !!clearSecret && !secret });
     else id = await createChannel(brand, kind, name, clean, secret || null);
     await claimProfile(brand, id, user.id);
     await ensureInboxJobs(brand, user.id, false);

@@ -60,16 +60,21 @@ export async function createChannel(projectId: string, kind: string, name: strin
   await track(projectId, "channel.create", `${kind}: ${name.trim().slice(0, 80) || kind}`, secret ? "with an access token" : "");
   return id;
 }
-export async function updateChannel(projectId: string, id: string, patch: { name?: string; config?: Record<string, unknown>; status?: "active" | "paused"; secret?: string | null }) {
+/**
+ * `secret` left out keeps the stored token; `clearSecret` removes it, which is the only way back to the
+ * brand's shared connection. Without it a token saved once could be replaced but never withdrawn, and a
+ * stale one would keep winning over a freshly set shared credential — refusing every call, invisibly.
+ */
+export async function updateChannel(projectId: string, id: string, patch: { name?: string; config?: Record<string, unknown>; status?: "active" | "paused"; secret?: string | null; clearSecret?: boolean }) {
   const ch = await getChannel(projectId, id);
   const config = patch.config ? { ...ch.config, ...patch.config } : ch.config;
   await query(
-    "UPDATE cx_channels SET name=$3, config=$4::jsonb, status=COALESCE($5,status), secret_enc=COALESCE($6,secret_enc), last_error=CASE WHEN $5='active' THEN NULL ELSE last_error END WHERE id=$1 AND project_id=$2",
-    [id, projectId, patch.name?.trim().slice(0, 80) || ch.name, JSON.stringify(config), patch.status ?? null, patch.secret ? encryptSecret(patch.secret) : null],
+    "UPDATE cx_channels SET name=$3, config=$4::jsonb, status=COALESCE($5,status), secret_enc=CASE WHEN $7 THEN NULL ELSE COALESCE($6,secret_enc) END, last_error=CASE WHEN $5='active' OR $7 THEN NULL ELSE last_error END WHERE id=$1 AND project_id=$2",
+    [id, projectId, patch.name?.trim().slice(0, 80) || ch.name, JSON.stringify(config), patch.status ?? null, patch.secret ? encryptSecret(patch.secret) : null, !!patch.clearSecret],
   );
   const { track } = await import("@/lib/cx/admin/activity");
-  const what = patch.secret ? "channel.token" : patch.status === "paused" ? "channel.pause" : patch.status === "active" && ch.status !== "active" ? "channel.resume" : "channel.update";
-  await track(projectId, what, `${ch.kind}: ${patch.name?.trim() || ch.name}`);
+  const what = patch.clearSecret ? "channel.token" : patch.secret ? "channel.token" : patch.status === "paused" ? "channel.pause" : patch.status === "active" && ch.status !== "active" ? "channel.resume" : "channel.update";
+  await track(projectId, what, `${ch.kind}: ${patch.name?.trim() || ch.name}`, patch.clearSecret ? "own token removed; uses the shared connection" : "");
 }
 export async function deleteChannel(projectId: string, id: string) {
   const [ch] = await query<{ kind: string; name: string }>("SELECT kind, name FROM cx_channels WHERE id=$1 AND project_id=$2", [id, projectId]);
