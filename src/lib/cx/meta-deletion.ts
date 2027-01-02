@@ -48,7 +48,7 @@ export type DeletionStatus = { code: string; status: "received" | "completed"; r
 export async function handleDeletionRequest(userId: string, source = "meta"): Promise<{ code: string; status: DeletionStatus["status"]; deleted: number }> {
   const code = confirmationCode();
   const contacts = await query<{ id: string }>(
-    "SELECT id FROM cx_contacts WHERE handles->>'facebook'=$1 OR handles->>'instagram'=$1 OR handles->>'messenger'=$1",
+    "SELECT id FROM cx_contacts WHERE handles->>'facebook'=$1 OR handles->>'instagram'=$1 OR handles->>'messenger'=$1 OR handles->>'threads'=$1",
     [userId],
   );
   const ids = contacts.map((c) => c.id);
@@ -80,4 +80,25 @@ export async function deletionStatus(code: string): Promise<DeletionStatus | nul
     [code],
   );
   return r ?? null;
+}
+
+
+/**
+ * Read Meta's `signed_request` off a request, whichever way it was sent, and verify it.
+ *
+ * Meta posts form-encoded from its own servers and JSON from some test tools, and every callback it asks an
+ * app to expose — data deletion, and Threads' deletion and deauthorize — carries the same field signed with
+ * the same app secret. Returns null when there is no secret, nothing to read, or the signature does not hold:
+ * the caller decides which of those deserves which status.
+ */
+export async function readSignedRequest(req: Request, secret: string): Promise<SignedPayload | null> {
+  let signed: string | null = null;
+  const type = req.headers.get("content-type") ?? "";
+  try {
+    if (type.includes("application/json")) signed = String(((await req.json()) as { signed_request?: unknown }).signed_request ?? "");
+    else signed = (await req.formData()).get("signed_request")?.toString() ?? null;
+  } catch {
+    return null;
+  }
+  return parseSignedRequest(signed, secret);
 }

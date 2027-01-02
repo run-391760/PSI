@@ -58,3 +58,26 @@ test("a request deletes the matching contact's conversations; an unknown ID is r
   assert.equal(await deletionStatus("DEL-ZZZZZZZZZZ"), null);
   await query("DELETE FROM data_deletion_requests WHERE code = ANY($1::text[])", [[done.code, other.code]]);
 });
+
+test("readSignedRequest accepts Meta's form post and its JSON, and refuses a bad signature", async () => {
+  const { readSignedRequest } = await import("../src/lib/cx/meta-deletion");
+  const secret = "app-secret-for-the-test";
+  const payload = Buffer.from(JSON.stringify({ user_id: "1784920", algorithm: "HMAC-SHA256" }))
+    .toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const sig = createHmac("sha256", secret).update(payload).digest("base64")
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const signed = `${sig}.${payload}`;
+
+  // Meta's own servers post form-encoded; some test tools post JSON. Both are the same request.
+  const form = new Request("https://x.test/cb", { method: "POST", body: new URLSearchParams({ signed_request: signed }) });
+  assert.equal((await readSignedRequest(form, secret))?.user_id, "1784920");
+
+  const json = new Request("https://x.test/cb", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ signed_request: signed }) });
+  assert.equal((await readSignedRequest(json, secret))?.user_id, "1784920");
+
+  // A signature made with another secret is refused, not merely decoded.
+  assert.equal(await readSignedRequest(new Request("https://x.test/cb", { method: "POST", body: new URLSearchParams({ signed_request: signed }) }), "a-different-secret"), null);
+
+  // Nothing to read is a refusal too, never a throw.
+  assert.equal(await readSignedRequest(new Request("https://x.test/cb", { method: "POST", body: new URLSearchParams({}) }), secret), null);
+});
