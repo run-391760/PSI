@@ -86,3 +86,24 @@ test("LinkedIn page mentions use the share URN (generatedActivity), not the acti
   assert.equal(li.mentionPostUrn({ sourcePost: "urn:li:activity:7538331177619976192" }), "urn:li:activity:7538331177619976192", "activity only: kept, so the mention is still recorded with its link");
   assert.equal(li.mentionPostUrn({}), null);
 });
+
+test("a webhook field Meta withholds is named, not left silent", async () => {
+  const { PAGE_WEBHOOK_FIELDS, missingWebhookFields, webhookGapNote } = await import("../src/lib/cx/inbox/social");
+
+  // Everything granted: nothing to say on the profile.
+  assert.deepEqual(missingWebhookFields([...PAGE_WEBHOOK_FIELDS]), []);
+  assert.equal(webhookGapNote([...PAGE_WEBHOOK_FIELDS]), null);
+
+  // The state the nine subscribed Pages were actually found in: messages and feed only.
+  assert.deepEqual(missingWebhookFields(["messages", "feed"]), ["mention", "ratings"]);
+  const note = webhookGapNote(["messages", "feed"]);
+  assert.ok(note && /mention, ratings/.test(note), "names the fields Meta withheld");
+  assert.ok(note && /mentions of the Page/.test(note) && /Facebook reviews/.test(note), "says what stops arriving");
+
+  // Meta's casing and spacing are not ours to depend on.
+  assert.deepEqual(missingWebhookFields([" Messages ", "FEED", "Mention", "ratings"]), []);
+
+  // A Page subscribed to nothing is the loudest case, and must still name every field.
+  const none = webhookGapNote([]);
+  for (const f of PAGE_WEBHOOK_FIELDS) assert.ok(none && none.includes(f), `names ${f}`);
+});

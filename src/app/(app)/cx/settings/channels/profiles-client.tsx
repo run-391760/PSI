@@ -15,7 +15,7 @@ import { PROFILE_NETWORKS, profileSections, profileState, type NetworkDef } from
 import { cn } from "@/lib/utils";
 import { ColorDialog, ColorDot, GearMenu, KAvatar, KButton, KDate, runOk } from "../_admin/k-ui";
 import { useRun } from "../_admin/ui";
-import { channelStatusAction, deleteChannelAction, profileColorAction, syncEmailAction } from "./actions";
+import { channelStatusAction, deleteChannelAction, profileColorAction, resubscribeWebhooksAction, syncEmailAction } from "./actions";
 import { ChannelDialog, ProfileDetails, WebhookEndpoints, type EditKind, type Env } from "./channels-client";
 import { syncConnectorAction } from "./connector-actions";
 import { checkLinkedInAction } from "@/app/(app)/cx/inbox/actions";
@@ -56,6 +56,8 @@ export function ProfilesClient({ brand, origin, env, profiles, connectors, apiIn
   // A dialog never opens showing an older action's error.
   const setOpen = (o: Open) => { if (o) setError(null); setOpenState(o); };
   const sections = profileSections(profiles);
+  // Only Facebook and Instagram profiles hold a Page webhook subscription.
+  const metaProfiles = profiles.filter((p) => p.kind === "facebook" || p.kind === "instagram").length;
 
   // ?add=<kind> (from All Apps) opens the matching connect flow once.
   const addParam = sp.get("add");
@@ -140,7 +142,17 @@ export function ProfilesClient({ brand, origin, env, profiles, connectors, apiIn
             Profiles with login credentials
             <span className="font-normal tracking-normal text-text-3 normal-case">({profiles.length})</span>
           </button>
-          {canEdit && <KButton onClick={() => setOpen({ t: "add" })}><Plus className="h-3.5 w-3.5" />Add profile</KButton>}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Meta only delivers a webhook field a Page is subscribed to, and a Page is subscribed only when
+                one is asked for. This asks again for every Facebook and Instagram profile at once, and says
+                on each what Meta granted — a field it withholds is otherwise silent. */}
+            {canEdit && metaProfiles > 0 && (
+              <KButton variant="ghost" loading={busy === "resub"} onClick={() => run("resub", () => resubscribeWebhooksAction(brand), (m: string) => m)}>
+                <RefreshCw className="h-3.5 w-3.5" />Re-subscribe Meta webhooks
+              </KButton>
+            )}
+            {canEdit && <KButton onClick={() => setOpen({ t: "add" })}><Plus className="h-3.5 w-3.5" />Add profile</KButton>}
+          </div>
         </div>
         {!collapsed && (
           <div className="space-y-4 px-3 pb-4 sm:px-5">

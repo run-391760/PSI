@@ -97,11 +97,12 @@ export async function saveChannelAction(brand: string, kind: "livechat" | "webfo
     else id = await createChannel(brand, kind, name, clean, secret || null);
     await claimProfile(brand, id, user.id);
     await ensureInboxJobs(brand, user.id, false);
-    if (kind === "facebook" && secret) {
-      // Subscribe the Page to messages, comments/posts and mentions; a failure is shown on the channel, not fatal.
-      const { subscribePage } = await import("@/lib/cx/inbox/social");
-      const { setChannelResult } = await import("@/lib/cx/inbox/channels");
-      await subscribePage(String(clean.accountId), secret).then(() => setChannelResult(id!, null), (e) => setChannelResult(id!, `Webhook subscription: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300)));
+    if (kind === "facebook" || kind === "instagram") {
+      // Subscribe the Page to messages, comments/posts, mentions and reviews, and record what Meta granted.
+      // The token need not be in this save: a profile edited without retyping it keeps the stored one. Gating
+      // on a freshly typed token is how Pages ended up subscribed to only some of their fields, or to none —
+      // and Instagram never subscribed at all, so its comments and mentions never arrived.
+      await subscribeChannelWebhooks(brand, id, kind, String(clean.accountId), secret);
     }
     if (kind === "instagram" || kind === "linkedin" || kind === "whatsapp") {
       // The profile's own photo for its card right away (Instagram photo, LinkedIn page logo, WhatsApp business
@@ -145,6 +146,65 @@ export async function profileColorAction(brand: string, channelId: string, color
     await setProfileColor(brand, channelId, color);
     done();
     return { ok: true, data: null };
+  } catch (e) {
+    return actionError(e);
+  }
+}
+
+
+/**
+ * Subscribe one profile's Page and record the outcome on it. Never fatal: a profile that cannot subscribe is
+ * still saved, with the reason shown on its card. Returns what happened, for the caller to report.
+ */
+async function subscribeChannelWebhooks(
+  brand: string,
+  channelId: string,
+  kind: string,
+  accountId: string,
+  secret?: string,
+): Promise<"ok" | "gap" | "failed" | "no-token"> {
+  const { subscribeForChannel, webhookGapNote } = await import("@/lib/cx/inbox/social");
+  const { setChannelResult } = await import("@/lib/cx/inbox/channels");
+  let token = secret?.trim() || "";
+  if (!token) {
+    const row = await getChannel(brand, channelId).catch(() => null);
+    token = (row && channelSecret(row)) || "";
+  }
+  if (!token) return "no-token";
+  try {
+    const { granted } = await subscribeForChannel(kind, accountId, token);
+    const note = webhookGapNote(granted);
+    await setChannelResult(channelId, note);
+    return note ? "gap" : "ok";
+  } catch (e) {
+    await setChannelResult(channelId, `Webhook subscription: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300));
+    return "failed";
+  }
+}
+
+/**
+ * Re-subscribe every Facebook and Instagram profile that has a stored token, or one of them.
+ *
+ * Needed because subscription used to run only when a token was typed into the save, so profiles whose token
+ * was entered once and never retyped stayed subscribed to whatever they had — or to nothing.
+ */
+export async function resubscribeWebhooksAction(brand: string, channelId?: string): Promise<ActionResult<string>> {
+  try {
+    await brandUser(brand);
+    const { listChannels } = await import("@/lib/cx/inbox/channels");
+    const rows = (await listChannels(brand)).filter(
+      (c) => (c.kind === "facebook" || c.kind === "instagram") && c.has_secret && (!channelId || c.id === channelId),
+    );
+    if (!rows.length)
+      throw new AppError(channelId ? "This profile has no stored access token, so there is nothing to subscribe." : "No Facebook or Instagram profile has a stored access token yet.");
+    const counts = { ok: 0, gap: 0, failed: 0, "no-token": 0 };
+    for (const c of rows) counts[await subscribeChannelWebhooks(brand, c.id, c.kind, String(c.config?.accountId ?? ""))]++;
+    done();
+    const parts = [`${counts.ok + counts.gap} profile${counts.ok + counts.gap === 1 ? "" : "s"} subscribed`];
+    if (counts.gap) parts.push(`${counts.gap} granted less than asked — see the profile`);
+    if (counts.failed) parts.push(`${counts.failed} refused by Meta`);
+    if (counts["no-token"]) parts.push(`${counts["no-token"]} had no usable token`);
+    return { ok: true, data: parts.join(". ") + "." };
   } catch (e) {
     return actionError(e);
   }

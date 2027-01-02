@@ -277,9 +277,65 @@ export async function pollInstagramTags(projectId: string) {
   return stored;
 }
 
-/** Subscribe the app to a Page's webhook fields (messages, comments/posts, mentions). */
+/** The webhook fields the inbox actually reads: messages, comments and posts, Page mentions, reviews. */
+export const PAGE_WEBHOOK_FIELDS = ["messages", "feed", "mention", "ratings"] as const;
+
+const FIELD_MEANS: Record<string, string> = {
+  messages: "messages",
+  feed: "comments on your posts",
+  mention: "mentions of the Page",
+  ratings: "Facebook reviews",
+};
+
+/** Of the fields we asked for, the ones Meta did not grant. Pure. */
+export function missingWebhookFields(granted: readonly string[]): string[] {
+  const got = new Set(granted.map((f) => String(f).trim().toLowerCase()).filter(Boolean));
+  return PAGE_WEBHOOK_FIELDS.filter((f) => !got.has(f));
+}
+
+/**
+ * What to show on the profile when Meta grants less than we asked for — a silent gap otherwise, since the
+ * events simply never arrive. Null when everything was granted. Pure.
+ */
+export function webhookGapNote(granted: readonly string[]): string | null {
+  const missing = missingWebhookFields(granted);
+  if (!missing.length) return null;
+  const means = missing.map((f) => FIELD_MEANS[f] ?? f).join(", ");
+  return `Webhook subscription: Meta did not grant ${missing.join(", ")} on this profile, so ${means} will not arrive as tickets. Re-save the access token to ask again; if it keeps refusing, the token is missing a permission.`;
+}
+
+/** Subscribe the app to a Page's webhook fields (messages, comments/posts, mentions, reviews). */
 export async function subscribePage(pageId: string, token: string) {
-  await graph(`${pageId}/subscribed_apps`, token, { subscribed_fields: "messages,feed,mention,ratings" });
+  await graph(`${pageId}/subscribed_apps`, token, { subscribed_fields: PAGE_WEBHOOK_FIELDS.join(",") });
+}
+
+/** The fields Meta says this app holds on a Page, read back after subscribing. */
+export async function subscribedFields(pageId: string, token: string): Promise<string[]> {
+  const d = await graph(`${pageId}/subscribed_apps?fields=subscribed_fields`, token);
+  const rows = Array.isArray(d.data) ? (d.data as Obj[]) : [];
+  const fields = rows.flatMap((r) => (Array.isArray(r.subscribed_fields) ? (r.subscribed_fields as unknown[]).map(String) : []));
+  return [...new Set(fields)];
+}
+
+/**
+ * Subscribe a profile's Page and report what Meta actually granted.
+ *
+ * An Instagram profile stores the Instagram account id, not a Page id — but its token is the linked Page's
+ * token, so the Page is read from the token itself. Instagram webhooks are delivered through that Page, which
+ * is why an Instagram profile that never subscribed one receives no comments or mentions.
+ */
+export async function subscribeForChannel(kind: string, accountId: string, token: string): Promise<{ pageId: string; granted: string[] }> {
+  let pageId = String(accountId ?? "").trim();
+  if (kind === "instagram") {
+    const me = await graph("me?fields=id", token);
+    pageId = me.id ? String(me.id) : "";
+    if (!pageId)
+      throw new Error("This token does not belong to a Facebook Page, so Instagram webhooks cannot be subscribed. Use the Page token of the Page linked to this Instagram account.");
+  }
+  if (!pageId) throw new Error("No Page id on this profile.");
+  await subscribePage(pageId, token);
+  const granted = await subscribedFields(pageId, token).catch(() => []);
+  return { pageId, granted };
 }
 
 export type Moderation = "hide" | "unhide" | "delete";
